@@ -1,0 +1,103 @@
+# Gun & Parry: release notes
+
+© 2026–2027 Cinqic. All rights reserved. Developed by Markus Gillyard.
+
+This file ships beside every release package. `VERSION.txt` next to it names the exact commit, and
+`SHA256SUMS` lists a checksum for every file. Full evidence is in `Docs/Validation.md` in the
+repository.
+
+## 0.10.0: the feel pass (2026-12-01)
+
+After Markus's first play: shooting should feel more satisfying, movement less robotic, the hands
+less jerky.
+
+- **Shooting:** each Finger Gun shot kicks the hand up and back and nudges the view, with a little
+  random flick so no two shots look alike. The thumb drops like a hammer. The Hand Cannon kicks
+  much harder. In Rage the two hands kick in turn.
+- **Hits you can feel:** a hit marker on the crosshair (crimson and larger on a kill), a thwack on
+  every hit, a deeper crunch on a kill, and a 35 ms pause when the Finger Gun kills. Shadows jolt
+  back when shot.
+- **Your hands:** they move on springs instead of snapping. They trail your look a little, lean
+  into a strafe, bob with each step, sink when you land, rise to your face to reload and breathe
+  when you stand still. The fingers are real now: the left hand closes into a fist to defend.
+- **Your view:** a small step bob, a lean into strafes, a dip on landing, and the shot kick. The
+  aim never moves; every shot still goes down the crosshair. Settings → Camera Kick turns all of
+  it off.
+- **Footsteps and landings** have sounds. The Finger Gun shot has a low punch under it.
+- **The Shadows:** they blend between movements instead of cutting, turn toward you at a body's
+  pace instead of snapping, and every clip was reworked. Hips lead and arms follow, strikes
+  overshoot and settle, runs bob and sway, and the idle breathes and shifts its weight.
+- Scores and rules are unchanged (ruleset 1).
+
+## 0.9.2 (2026-12-01)
+
+- **Button prompts:** Settings → Controls → Button prompts: Auto, PlayStation or Xbox. Auto
+  follows the controller plugged in, so a DualShock shows CROSS, SQUARE, R1, R2, OPTIONS and so on.
+  Every prompt follows the choice, including Rage Ready, the opening's skip hint, the results
+  screen and the rebinding note.
+
+## 0.9.1 (2026-12-01)
+
+- The opening and the title now show Markus's drawn stills and logo once they are imported
+  (`SourceArt/Opening`, `SourceArt/UI`, `Tools/editor/import_art.py`). Until then, the placeholders
+  stay.
+- `Docs/Playtest.md` lists what to try by hand.
+- Otherwise the same as 0.9.0.
+
+## 0.9.0: Linux build of a small learning project (2026-12-01)
+
+A free, first-person score-attack shooter, made as a learning project. Linux only; there is no
+Windows or Steam release. Parry everything, counter with the Hand Cannon and chase
+the high score through endless waves.
+
+### In this build
+
+- **First person only.** Third person is set aside as a possible future feature.
+- **The loop:**
+  - Finger Gun, Defend (tap to parry, hold to block), counters and bounce.
+  - Red Eyes, Green Eyes and the Boss.
+  - Shadow Rage up to 5x.
+  - Combo, endless waves, and one-press retry.
+- **Onboarding** on the first run, replayable from Extras.
+- **The opening** with its content note, skippable and replayable from Extras. It uses placeholder
+  text cards until the drawn stills exist.
+- **Title screen:** Play, Records (the bests on this computer), Settings, Extras (Opening,
+  Onboarding, Stats and achievements, Credits), Quit.
+- **Ten achievements**, saved on this computer. The game is offline only.
+- **Settings:**
+  - Remappable controls, with a bumper-jumper preset.
+  - Aim assist for sticks.
+  - Display: window mode, resolution, VSync, frame cap, LOW to EPIC presets, render scale and
+    brightness.
+  - Accessibility: reduced flashes, patterned eyes, high-contrast crosshair, captions, mono, HUD
+    scale, wide parry and 80% speed. Assisted runs keep a separate best.
+- **Pauses** when the window loses focus or the controller in use disconnects.
+- **Saves:** written atomically with a backup. A damaged file falls back to the backup, and a file
+  from a newer version is set aside rather than overwritten.
+
+### Verified on this build's code (Linux, RTX 2060, Shipping)
+
+- **Tests:** core rules 243/243 and engine tests 8/8.
+- **Colors:** every pixel of the color proof is one of the five colors or a grey between ink and
+  chalk (45/45 swatches).
+- **Wave-20 Rage stress at 1080p and 3440 x 1440:**
+  - 99% of frames at the 6.06 ms cap and 0 stalls over 50 ms.
+  - GPU p99 3.0 ms and 5.6 ms.
+  - About 1.3 GB system memory and under 1.2 GB on the GPU.
+- **Soak and start-and-quit loop:** results are in `Docs/Validation.md` under "Release-candidate
+  checks".
+- **Wave stall fixed:** two Shadows spawned on one pool used to freeze a wave.
+- **Pad disconnect:** pauses, checked with a virtual Xbox 360 pad in a real window.
+- **Package size:** 191 MB on disk.
+
+### Not verified
+
+- **Real controllers:** not tried with a person's hands. That covers a DualShock 4, an Xbox pad,
+  rumble and prompt switching.
+- **By hand:** no key was rebound by hand. Window-mode changes and the 12 s undo were not tried by
+  hand. VSync was not checked on a real display.
+- **Other hardware:** nothing below an RTX 2060. The minimum specification is not published until
+  it is tested.
+- **Playtesting:** no outside players have tried this build, and balance has not been tuned from
+  playtests.
+- **Art:** the opening stills and the hand-drawn title logo are not made yet.

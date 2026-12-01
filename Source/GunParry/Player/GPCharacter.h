@@ -1,0 +1,261 @@
+// Copyright 2026-2027 Cinqic. All rights reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Character.h"
+#include "GPCore/GPFeel.h"
+#include "Shadows/GPShadowLook.h"
+#include "GPCharacter.generated.h"
+
+class AGPShadow;
+class UCameraComponent;
+class UGPDefendComponent;
+class UGPHealthComponent;
+class UGPInput;
+class UGPRageComponent;
+class UGPTuning;
+class UGPWeaponComponent;
+class UStaticMeshComponent;
+struct FGPShotResult;
+struct FInputActionValue;
+enum class EGPAttackResult : uint8;
+
+/**
+ * The player (sections 5, 6, 7, 10 and 13). A 40 x 92 cm capsule seen in first person only
+ * (Markus, 2026-11-30: third person is out of scope and kept as a possible future feature; see
+ * Docs/DECISIONS.md). The camera's ray finds the aim point, a trace from the chest decides the hit;
+ * the parry arc follows the aim.
+ *
+ * The bounce: BounceVelocity up; gravity x GravityRising while rising, x GravityTop near the top,
+ * x GravityFalling coming down; coyote time and a jump buffer (the "pogo").
+ *
+ * Shadow Rage (section 10): press Rage with a full meter for 0.25 s of slow motion and
+ * invulnerability, then two Hand Cannons (4 shots/s, no ammo) and +25% speed. A Rage parry also
+ * shoots every Shadow within 8 m in sight (up to 8) and hops the player 0.4 s out of danger,
+ * untouchable for 0.6 s, at most once every 1.5 s.
+ *
+ * -GPBot=parry|block|idle|play plays unattended for evidence runs: it faces the nearest Shadow and
+ * parries (or blocks, or ignores) every lunge and bolt using their exact contact times; "play" also
+ * shoots and uses Rage, for whole-run soak tests. Every mode retries from the death screen.
+ */
+UCLASS()
+class GUNPARRY_API AGPCharacter : public ACharacter
+{
+	GENERATED_BODY()
+
+public:
+	AGPCharacter();
+
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaTime) override;
+	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+
+	/** An attack from Attacker (may be null if it has died) lands at ContactTime for Damage, coming from FromLocation. */
+	void ReceiveAttack(AActor* Attacker, double ContactTime, int32 Damage, const FVector& FromLocation);
+	/** A Shadow died: its eye light streaks in (Red: health, Green: ammo, Boss: everything). */
+	void OnShadowKilled(AGPShadow* Shadow);
+	/** In-place retry: back to the start with full health and ammo. */
+	void ResetForRetry(const FTransform& Start);
+	/** Onboarding's "READY": health and ammo back to their starting values. */
+	void RefillForWaveOne();
+	/** Re-reads the settings (FOV, look, assists). */
+	void ApplySettings();
+
+	bool IsAlive() const;
+	UGPDefendComponent* GetDefend() const { return Defend; }
+	UGPWeaponComponent* GetWeapon() const { return Weapon; }
+	UGPHealthComponent* GetHealth() const { return Health; }
+	double GetLastParryRealTime() const { return LastParryRealTime; }
+	double GetLastHurtRealTime() const { return LastHurtRealTime; }
+	bool IsShotBlockedByCover() const { return bAimBlocked; }
+	/** The last shot that hit a Shadow, for the HUD's hit marker: real time, and whether it killed. */
+	double GetLastHitRealTime() const { return LastHitRealTime; }
+	bool WasLastHitKill() const { return bLastHitKill; }
+	bool WasLastHitHead() const { return bLastHitHead; }
+
+	static constexpr float EyeHeight = 64.f;
+
+private:
+	void OnMove(const FInputActionValue& Value);
+	void OnLookMouse(const FInputActionValue& Value);
+	void OnLookStick(const FInputActionValue& Value);
+	void OnFire();
+	void OnFireHeld();
+	void OnParryPressed();
+	void OnDefendPressed();
+	void OnDefendReleased();
+	void OnBouncePressed();
+	void OnReload();
+	void OnRetryPressed();
+	void OnRetryReleased();
+	void OnRagePressed();
+
+	void OnAttackResolved(EGPAttackResult Result, AActor* Attacker);
+	void OnCounterDue(AActor* Target);
+	void OnFingerShot(const FGPShotResult& Result);
+	void OnCannonShot(const FGPShotResult& Result);
+	void OnRageShot(const FGPShotResult& Result);
+	void OnDied(AActor* Killer);
+
+	void UpdateBounce(double Now);
+	void UpdateRage(double Now, double RealNow);
+	/**
+	 * The first-person feel (the arms and the camera), all on springs (GP::Feel): Defend raises the
+	 * forearm, shots kick the hand and the view, the arms lag behind the look and the movement,
+	 * bob with each step, dip on landing, and lift to the face to reload. Camera motion follows
+	 * the Camera Kick setting; the aim itself never moves (shots still go down the crosshair).
+	 */
+	void UpdateHands(double RealNow, float DeltaTime);
+	/** Landing and footsteps: the dip, the step sounds. */
+	void UpdateFooting(float DeltaTime);
+	/** A hit on a Shadow: the marker, the sound, and on a kill a short pause. */
+	void OnShotHit(const FGPShotResult& Result, bool bCannon);
+	/** The fingers: which clip each hand plays, crossfaded. */
+	void UpdateHandClips();
+	void PlayHandClip(class USkeletalMeshComponent* Hand, int32 Clip, bool bLoop, float Blend, int32& Current, bool bRestart);
+	/** A shot from one hand: the hammer-thumb clip. */
+	void HandShot(bool bLeft);
+	/** The hidden body's clip (it casts the player's shadow): Defend, Point after a shot, Run or Idle. */
+	void UpdateBody(double Now);
+	/** Section 15's warnings: low ammo, low health, Rage ready, each once as it happens. */
+	void UpdateWarnings();
+	/** The muzzle star and, on a hit, the ink splash (section 14's effects). */
+	void ShotEffects(const struct FGPShotResult& Result, bool bCannon);
+	void UpdateAimCover();
+	void UpdateBot(double Now);
+	/** Stick aim assist (section 17): slowdown near a Shadow, a pull while moving, airborne magnetism. */
+	void UpdateAimAssist(float RealDt);
+	/** Controller vibration, when the setting is on. */
+	void Rumble(float Intensity, float Duration, bool bLarge, bool bSmall);
+	void StartHitStop(float Seconds);
+	float BaseDilation() const;
+	bool CanAct() const;
+
+	UPROPERTY(VisibleAnywhere, Category = "Camera")
+	TObjectPtr<UCameraComponent> FirstPersonCamera;
+	UPROPERTY(VisibleAnywhere, Category = "Combat")
+	TObjectPtr<UGPDefendComponent> Defend;
+	UPROPERTY(VisibleAnywhere, Category = "Combat")
+	TObjectPtr<UGPWeaponComponent> Weapon;
+	UPROPERTY(VisibleAnywhere, Category = "Combat")
+	TObjectPtr<UGPRageComponent> Rage;
+	UPROPERTY(VisibleAnywhere, Category = "Combat")
+	TObjectPtr<UGPHealthComponent> Health;
+	/** Generates the Shadows' navigation mesh around the player at runtime. */
+	UPROPERTY(VisibleAnywhere, Category = "Navigation")
+	TObjectPtr<class UNavigationInvokerComponent> NavInvoker;
+
+	// The player's own Shadow body, never seen by the player but casting the player's shadow.
+	UPROPERTY()
+	FGPShadowLook PlayerLook;
+	double LastShotTime = -1e9;
+	double LastParryTime = -1e9;
+	bool bEffectsDemo = false;   // -GPEffectsDemo: every effect in a row ahead, for a capture
+	double LastEffectsDemo = -1e9;
+	bool bHideHands = false;     // -GPHideHands: no first-person hands, for the color proof capture
+	double LastHurtTime = -1e9;
+	bool bWarnedAmmo = false;
+	bool bWarnedHealth = false;
+	bool bWarnedRage = false;
+
+	// Placeholder first-person hands: the left forearm defends, the right hand is the Finger Gun.
+	// Both hang from HandsRoot, which carries the shared sway, bob and the camera's kick.
+	UPROPERTY(VisibleAnywhere, Category = "Hands")
+	TObjectPtr<USceneComponent> HandsRoot;
+	// Skinned arms (SK_Shadow_Arms on the Shadow's own skeleton), one component per side, each
+	// hiding the other arm; their fingers play the FP* clips (the thumb drops like a hammer on a
+	// shot, the left hand closes to defend).
+	UPROPERTY(VisibleAnywhere, Category = "Hands")
+	TObjectPtr<class USkeletalMeshComponent> LeftForearm;
+	UPROPERTY(VisibleAnywhere, Category = "Hands")
+	TObjectPtr<class USkeletalMeshComponent> RightHand;
+	UPROPERTY(VisibleAnywhere, Category = "Hands")
+	TObjectPtr<UStaticMeshComponent> MuzzleStar;
+	UPROPERTY(VisibleAnywhere, Category = "Hands")
+	TObjectPtr<UStaticMeshComponent> CannonRing;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UGPInput> Input;
+	/** The hands' clips, indexed by EHandClip in GPCharacter.cpp. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<class UAnimSequence>> HandClips;
+	FVector LeftShoulder = FVector::ZeroVector;   // the shoulder joints in the arms mesh, for placing
+	FVector RightShoulder = FVector::ZeroVector;  // each arm with its pivot at the shoulder
+	int32 LeftClip = -1;
+	int32 RightClip = -1;
+	double LeftShotUntil = -1.0;   // game time a hand's shot clip ends
+	double RightShotUntil = -1.0;
+	/** Azure for the parry flash and Rage; the arms' normal material otherwise. */
+	UPROPERTY(Transient)
+	TObjectPtr<class UMaterialInstanceDynamic> AzureArm;
+	UPROPERTY(Transient)
+	TObjectPtr<class UMaterialInterface> ArmMaterial;
+	UPROPERTY(Transient)
+	TObjectPtr<const UGPTuning> Tuning;
+
+	// Settings
+	float MouseSensitivity = 0.07f;
+	float StickSensitivity = 1.f;
+	bool bInvertY = false;
+	bool bToggleBlock = false;
+	bool bHoldToFire = false;
+	bool bVibration = true;
+	float AimAssist = 0.5f;
+	bool bLookByStick = false;   // the last look input came from a stick (aim assist never helps the mouse)
+	float AssistAngle = -1.f;    // degrees from the crosshair to the assisted Shadow, -1 for none
+	bool bHitStopOn = true;
+	bool bCameraKick = true;
+	bool bSlowGame = false;
+	float Fov = 95.f;
+
+	// Bounce
+	double LastGroundedTime = -1e9;
+	double LastBouncePressTime = -1e9;
+	double LastBounceTime = -1e9;
+	bool bBouncedSinceGround = false;
+
+	// Feel
+	double HitStopEndReal = 0.0;
+	double LastParryRealTime = -1e9;
+	double LastHurtRealTime = -1e9;
+	int32 ParryChain = 0;
+	double MuzzleUntil = 0.0;
+	double CannonUntil = 0.0;
+	double ForearmFlashUntil = 0.0;
+	float FovPunch = 0.f;
+	bool bAimBlocked = false;
+	double LastHitRealTime = -1e9;
+	bool bLastHitKill = false;
+	bool bLastHitHead = false;
+
+	// Feel springs (degrees for angles, centimetres for offsets). See UpdateHands.
+	GP::Feel::FSpring DefendRaise;                            // 0 at rest, 1 raised
+	GP::Feel::FSpring SwayYaw, SwayPitch, SwayRoll;           // the arms lag the look and lean with the move
+	GP::Feel::FSpring HandX, HandY, HandZ;                    // the arms' offset: run, air, landing
+	GP::Feel::FSpring RecoilPitch, RecoilYaw, RecoilBack;     // the right hand's kick
+	GP::Feel::FSpring LeftPitch, LeftYaw, LeftBack;           // the left hand's kick (parry whip, Rage, block)
+	GP::Feel::FSpring CamPitch, CamYaw, CamRoll, CamZ;        // the view's kick, bob and landing dip
+	GP::Feel::FStride Stride;
+	FRotator LastControlRotation = FRotator::ZeroRotator;
+	bool bHaveControlRotation = false;
+	float FallSpeed = 0.f;      // fastest downward speed in this fall, cm/s
+	bool bWasFalling = false;
+	double FeelClock = 0.0;     // real seconds, for the breath
+
+	// Rage
+	bool bRageOn = false;
+	double RageSlowEndReal = 0.0;
+	double UntouchableUntil = -1.0;
+	double LastRageParry = -1e9;
+
+	// Retry
+	double RetryHeldSince = -1.0;
+	double DeathRealTime = -1.0;
+
+	// Bot
+	int32 BotMode = 0; // 0 off, 1 parry, 2 block, 3 idle, 4 play
+	TSet<uint32> BotHandledProjectiles;
+	double BotHandledContact = -1.0;
+	double BotReleaseAt = -1.0;
+};

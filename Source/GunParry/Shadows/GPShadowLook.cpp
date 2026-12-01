@@ -1,0 +1,251 @@
+// Copyright 2026-2027 Cinqic. All rights reserved.
+
+#include "Shadows/GPShadowLook.h"
+
+#include "Shadows/GPShadowAnim.h"
+
+#include "Animation/AnimSequence.h"
+#include "Animation/AnimSingleNodeInstance.h"
+#include "AnimationRuntime.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "GameFramework/Actor.h"
+#include "GPCollision.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Save/GPProfile.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+	// From Tools/blender/build_shadow.py (SourceArt/Shadow/shadow_report.json): feet at the mesh
+	// origin, 1.84 m tall, facing the mesh's +Y. The faceless head is an oval centred at Blender
+	// (0, -0.0464, 1.7273) m with radii (0.07, 0.088, 0.1127) m: in the mesh's Unreal space (Y
+	// flipped, centimetres) that is centre (0, 4.64, 172.73), radii (7, 8.8, 11.27).
+	const FVector LookHeadCentre(0.f, 4.64f, 172.73f);
+	const FVector LookHeadRadii(7.f, 8.8f, 11.27f);
+	constexpr float LookFeet = -92.f; // capsule half-height
+	const FName LookHeadTag(TEXT("Head"));
+	const FName LookHeadBone(TEXT("head"));
+
+	const TCHAR* const LookClipNames[] = {
+		TEXT("Idle"), TEXT("Run"), TEXT("WindUpRed"), TEXT("LungeRed"), TEXT("WindUpGreen"), TEXT("Shoot"),
+		TEXT("WindUpBoss"), TEXT("WindUpBossTwin"), TEXT("Stagger"), TEXT("Defend"), TEXT("Point"),
+		TEXT("Reload"), TEXT("Death"), TEXT("Transition"), TEXT("Bounce"), TEXT("StrafeLeft"), TEXT("StrafeRight"), TEXT("RunShoot"),
+		TEXT("Parry"), TEXT("Hurt")};
+	static_assert(UE_ARRAY_COUNT(LookClipNames) == static_cast<int32>(EGPClip::Count), "one name per clip");
+
+	/**
+	 * How long each clip takes to blend in. Strikes and reactions come in within a few frames (a
+	 * lunge has to read as sudden, and the wind-ups are timed to the strike); the calm states blend
+	 * slowly so the body flows between them.
+	 */
+	float LookBlendIn(EGPClip Clip)
+	{
+		switch (Clip)
+		{
+		case EGPClip::LungeRed: case EGPClip::Shoot: case EGPClip::Parry: return 0.04f;
+		case EGPClip::Hurt: case EGPClip::Stagger: case EGPClip::Death: case EGPClip::Defend: return 0.06f;
+		case EGPClip::Point: return 0.08f;
+		case EGPClip::WindUpRed: case EGPClip::WindUpGreen: case EGPClip::WindUpBoss: case EGPClip::WindUpBossTwin:
+		case EGPClip::Transition: return 0.1f;
+		case EGPClip::Reload: case EGPClip::Bounce: return 0.12f;
+		case EGPClip::Run: case EGPClip::StrafeLeft: case EGPClip::StrafeRight: case EGPClip::RunShoot: return 0.2f;
+		case EGPClip::Idle: return 0.25f;
+		default: return 0.1f;
+		}
+	}
+
+	UStaticMeshComponent* LookPart(AActor* Owner, const FString& Name, UStaticMesh* Mesh, USceneComponent* Parent, FName Socket = NAME_None)
+	{
+		UStaticMeshComponent* Part = Owner->CreateDefaultSubobject<UStaticMeshComponent>(*Name);
+		Part->SetupAttachment(Parent, Socket);
+		Part->SetStaticMesh(Mesh);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetGenerateOverlapEvents(false);
+		return Part;
+	}
+
+	FLinearColor LookColor(GP::EPaletteColor Color)
+	{
+		const GP::FColor8 C = GP::Palette::Get(Color);
+		return FLinearColor(FColor(C.R, C.G, C.B, 255));
+	}
+}
+
+FGPShadowLook FGPShadowLook::Create(AActor* Owner, USceneComponent* Parent, const TCHAR* Prefix, bool bHeadCollider)
+{
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> BodyMesh(TEXT("/Game/GunParry/Characters/SK_Shadow.SK_Shadow"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> BodyMaterial(TEXT("/Game/GunParry/Look/M_ShadowBody.M_ShadowBody"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Unlit(TEXT("/Game/GunParry/Look/M_Swatch_Unlit.M_Swatch_Unlit"));
+
+	FGPShadowLook Look;
+	const FString P(Prefix);
+	Look.Body = Owner->CreateDefaultSubobject<USkeletalMeshComponent>(*(P + TEXT("Body")));
+	Look.Body->SetupAttachment(Parent);
+	Look.Body->SetSkeletalMesh(BodyMesh.Object);
+	Look.Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Look.Body->SetGenerateOverlapEvents(false);
+	// A native anim instance that crossfades clips (no Animation Blueprint asset needed).
+	Look.Body->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+	Look.Body->SetAnimInstanceClass(UGPShadowAnimInstance::StaticClass());
+	// Shadows off screen still keep their pose (the head collider follows the head bone).
+	Look.Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	Look.Body->SetRelativeLocation(FVector(0.f, 0.f, LookFeet));
+	Look.Body->SetRelativeRotation(FRotator(0.f, -90.f, 0.f)); // the mesh faces +Y; the actor faces +X
+	Look.Body->SetMaterial(0, BodyMaterial.Object);
+
+	// Placed on the head bone in Setup, once the bone's rest transform can be read.
+	Look.Head = LookPart(Owner, P + TEXT("Head"), Sphere.Object, Look.Body, LookHeadBone);
+	Look.Head->SetHiddenInGame(true);
+	if (bHeadCollider)
+	{
+		Look.Head->ComponentTags.Add(LookHeadTag);
+		Look.Head->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		Look.Head->SetCollisionResponseToAllChannels(ECR_Ignore);
+		Look.Head->SetCollisionResponseToChannel(GPCollision::PlayerShot, ECR_Block);
+	}
+	Look.Crack = LookPart(Owner, P + TEXT("Crack"), Cube.Object, Look.Body, LookHeadBone);
+	Look.Crack->SetMaterial(0, Unlit.Object);
+	Look.Crack->SetCastShadow(false);
+	return Look;
+}
+
+void FGPShadowLook::Setup(GP::EPaletteColor LeftEye, GP::EPaletteColor RightEye, bool bCrack)
+{
+	// Loaded here rather than in the constructor: a clip loaded while class defaults are built
+	// arrives before its skeleton. Config/DefaultGame.ini always cooks /Game/GunParry/Characters.
+	Clips.Reset();
+	for (const TCHAR* Name : LookClipNames)
+	{
+		Clips.Add(LoadObject<UAnimSequence>(nullptr, *FString::Printf(TEXT("/Game/GunParry/Characters/AN_Shadow_%s.AN_Shadow_%s"), Name, Name)));
+	}
+	UMaterialInterface* EyeBase = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/GunParry/Look/M_Eye.M_Eye"));
+	const GP::EPaletteColor Eyes[2] = {LeftEye, RightEye};
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		if (UMaterialInstanceDynamic* Eye = EyeBase ? UMaterialInstanceDynamic::Create(EyeBase, Body) : nullptr)
+		{
+			Eye->SetVectorParameterValue(TEXT("Color"), LookColor(Eyes[Index]));
+			// Patterned eye cores (section 17): the pattern follows the color, so red and green
+			// differ by shape too. The player's azure eyes stay plain.
+			const UWorld* World = Body->GetWorld();
+			const UGPProfile* Profile = World && World->GetGameInstance() ? World->GetGameInstance()->GetSubsystem<UGPProfile>() : nullptr;
+			const bool bPatterns = Profile && Profile->Settings.bPatternedEyes;
+			const float Pattern = !bPatterns ? 0.f : Eyes[Index] == GP::EPaletteColor::Crimson ? 1.f : Eyes[Index] == GP::EPaletteColor::Emerald ? 2.f : 0.f;
+			Eye->SetScalarParameterValue(TEXT("Pattern"), Pattern);
+			Body->SetMaterial(1 + Index, Eye); // slots: 0 Body, 1 EyeLeft, 2 EyeRight
+		}
+	}
+
+	// The head parts are authored in the mesh's space; express them relative to the head bone's
+	// rest transform so they follow the head through every clip.
+	FTransform BoneRest = FTransform::Identity;
+	if (const USkeletalMesh* Mesh = Body->GetSkeletalMeshAsset())
+	{
+		const FReferenceSkeleton& Ref = Mesh->GetRefSkeleton();
+		const int32 Bone = Ref.FindBoneIndex(LookHeadBone);
+		if (Bone != INDEX_NONE)
+		{
+			BoneRest = FAnimationRuntime::GetComponentSpaceTransformRefPose(Ref, Bone);
+		}
+	}
+	const auto Place = [&BoneRest](UStaticMeshComponent* Part, const FVector& Location, const FVector& Scale)
+	{
+		Part->SetRelativeTransform(FTransform(FQuat::Identity, Location, Scale).GetRelativeTransform(BoneRest));
+	};
+	// The engine sphere is 100 cm across: scale it to the head oval, a touch generous for headshots.
+	Place(Head, LookHeadCentre, LookHeadRadii * 2.f * 1.1f / 100.f);
+	// The crack: from the crown down the face between the eyes (on the mesh's +Y, the front).
+	Place(Crack, LookHeadCentre + FVector(1.5f, LookHeadRadii.Y - 0.2f, 3.f), FVector(0.006f, 0.006f, 0.17f));
+
+	Crack->SetCustomPrimitiveDataFloat(0, static_cast<float>(GP::EPaletteColor::Chalk));
+	Crack->SetCustomPrimitiveDataFloat(1, 4.f);
+	bHasCrack = bCrack;
+	Crack->SetVisibility(bCrack);
+	Restart(EGPClip::Idle, true);
+}
+
+void FGPShadowLook::Play(EGPClip Clip, bool bLoop, float Rate)
+{
+	if (Clip == Current && bLoop == bCurrentLoops)
+	{
+		if (UGPShadowAnimInstance* Anim = Cast<UGPShadowAnimInstance>(Body->GetAnimInstance()))
+		{
+			Anim->SetRate(Rate);
+		}
+		return;
+	}
+	Restart(Clip, bLoop, Rate);
+}
+
+void FGPShadowLook::Restart(EGPClip Clip, bool bLoop, float Rate)
+{
+	const int32 Index = static_cast<int32>(Clip);
+	UAnimSequence* Sequence = Clips.IsValidIndex(Index) ? Clips[Index].Get() : nullptr;
+	if (!Sequence)
+	{
+		return;
+	}
+	UGPShadowAnimInstance* Anim = Cast<UGPShadowAnimInstance>(Body->GetAnimInstance());
+	if (!Anim)
+	{
+		return;
+	}
+	// The first clip ever snaps in (nothing to blend from); a restart of the same clip blends from
+	// its own end pose quickly.
+	const float Blend = Current == EGPClip::Count ? 0.f : Clip == Current ? 0.05f : LookBlendIn(Clip);
+	Current = Clip;
+	bCurrentLoops = bLoop;
+	Anim->PlayClip(Sequence, bLoop, Rate, Blend);
+}
+
+float FGPShadowLook::GetLength(EGPClip Clip) const
+{
+	const int32 Index = static_cast<int32>(Clip);
+	const UAnimSequence* Sequence = Clips.IsValidIndex(Index) ? Clips[Index].Get() : nullptr;
+	return Sequence ? Sequence->GetPlayLength() : 0.f;
+}
+
+void FGPShadowLook::SetPose(float InLean, float InTwist, float Lower, float Dt)
+{
+	if (Dt <= 0.f)
+	{
+		Lean.Reset(InLean);
+		Twist.Reset(InTwist);
+	}
+	else
+	{
+		// Posture changes over about a fifth of a second, settling without a bounce.
+		Lean.Step(InLean, Dt, 3.0, 1.0);
+		Twist.Step(InTwist, Dt, 3.0, 1.0);
+	}
+	// A hit snaps the body back and lets it swing home, a little past rest: that reads as weight.
+	KickLean.Step(0.0, Dt, 4.5, 0.4);
+	KickTwist.Step(0.0, Dt, 4.5, 0.4);
+	const float L = static_cast<float>(Lean.Value + KickLean.Value);
+	const float T = static_cast<float>(Twist.Value + KickTwist.Value);
+	// In the mesh's frame (facing +Y): roll leans forward/back, yaw twists.
+	Body->SetRelativeLocation(FVector(0.f, 0.f, LookFeet - Lower));
+	Body->SetRelativeRotation(FRotator(0.f, -90.f + T, -L));
+}
+
+void FGPShadowLook::Jolt(float LeanDegrees, float TwistDegrees)
+{
+	// The velocity that peaks near the asked angle on a 4.5 Hz, 0.4-damped spring.
+	const double Scale = 2.0 * GP::Feel::Pi * 4.5 * 1.6;
+	KickLean.Kick(-LeanDegrees * Scale);
+	KickTwist.Kick(TwistDegrees * Scale);
+}
+
+void FGPShadowLook::SetVisible(bool bVisible)
+{
+	Body->SetVisibility(bVisible);
+	Crack->SetVisibility(bVisible && bHasCrack);
+}

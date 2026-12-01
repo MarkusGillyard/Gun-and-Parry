@@ -1,0 +1,54 @@
+# Imports every sound and music loop from SourceArt/Audio/Game into /Game/GunParry/Audio.
+# Copyright 2026-2027 Cinqic. All rights reserved.
+#
+#   python3 -I Tools/audio/make_sounds.py && python3 -I Tools/audio/make_music.py
+#   Tools/ue.sh editor_py Tools/editor/import_audio.py
+#
+# The music loops (S_Music_*) are set to loop; everything else plays once.
+import glob
+import os
+
+import unreal
+
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+SRC = os.path.join(REPO, "SourceArt", "Audio", "Game")
+DEST = "/Game/GunParry/Audio"
+ASSETS = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
+
+
+def log(text):
+    unreal.log(f"GP import_audio: {text}")
+
+
+def import_audio():
+    files = sorted(glob.glob(os.path.join(SRC, "*.wav")))
+    if not files:
+        raise RuntimeError("no sounds in " + SRC + ": run Tools/audio/make_sounds.py and make_music.py")
+    tasks = []
+    for path in files:
+        task = unreal.AssetImportTask()
+        task.set_editor_property("filename", path)
+        task.set_editor_property("destination_path", DEST)
+        task.set_editor_property("replace_existing", True)
+        task.set_editor_property("automated", True)
+        task.set_editor_property("save", True)
+        tasks.append(task)
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks(tasks)
+    imported = [p for t in tasks for p in t.get_editor_property("imported_object_paths")]
+    if len(imported) != len(tasks):
+        raise RuntimeError(f"only {len(imported)} of {len(tasks)} sounds imported")
+    loops = 0
+    for path in files:
+        name = os.path.splitext(os.path.basename(path))[0]
+        wave = unreal.load_asset(f"{DEST}/{name}.{name}")
+        if not isinstance(wave, unreal.SoundWave):
+            raise RuntimeError(f"{name} did not import as a sound wave")
+        if name.startswith("S_Music_"):
+            wave.set_editor_property("looping", True)
+            ASSETS.save_loaded_asset(wave, only_if_is_dirty=False)
+            loops += 1
+    log(f"imported {len(imported)} sounds ({loops} music loops)")
+
+
+if __name__ == "__main__":
+    import_audio()

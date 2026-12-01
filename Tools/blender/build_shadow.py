@@ -1,0 +1,651 @@
+"""Builds the Shadow: one faceless body for every character (First Direction section 14 and the
+"Shadow eye variants" concept sheet). Copyright 2026-2027 Cinqic. All rights reserved.
+
+    Tools/blender/run_blender.sh Tools/blender/build_shadow.py
+
+A CC0 MakeHuman body made in MPFB (lean, idealised proportions), posed from the T-pose to a relaxed
+stance, the head smoothed into a faceless oval, the hands a little large, decimated to about 10k
+triangles, with slanted almond eyes as their own material slots. The right arm is split off with
+its pivot at the shoulder so the game can swing it for the wind-up telegraph.
+
+Writes to SourceArt/Shadow/ (not versioned; this script rebuilds it):
+  SK_Shadow.fbx            the skinned body on the MPFB game rig; slots 0 Body, 1 EyeLeft, 2 EyeRight
+  AN_Shadow_<clip>.fbx     one per clip in shadow_anim.py (the rig only, baked at 30 fps)
+  SM_Shadow_Arm.fbx        a static right arm (origin at the shoulder; no longer used by the game)
+  SK_Shadow_Arms.fbx       both arms, skinned to the same skeleton: the first-person hands, whose
+                           fingers play the FP* clips
+  shadow_front.png, shadow_side.png, shadow_pose_<clip>.png, shadow_report.json
+"""
+import importlib
+import json
+import math
+import os
+import sys
+import time
+
+import bmesh
+import bpy
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import shadow_anim  # noqa: E402
+from mathutils import Quaternion, Matrix, Vector
+from mathutils.bvhtree import BVHTree
+
+ADDON = "bl_ext.user_default.mpfb"
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
+OUT = os.path.join(REPO, "SourceArt", "Shadow")
+T0 = time.time()
+
+HEIGHT_M = 1.84          # placeholder height; the capsule is 1.84 m
+TARGET_TRIS = 10000      # section 14: about 10,000 triangles
+HAND_SCALE = 1.15        # "slightly large, fully articulated hands"
+ARM_DROP_DEG = 76.0      # from horizontal (T-pose) toward the sides
+
+
+def log(*a):
+    print("[shadow %6.2fs]" % (time.time() - T0), *a, flush=True)
+
+
+def mpfb(mod, name):
+    return getattr(importlib.import_module(ADDON + "." + mod), name)
+
+
+def with_active(obj, extra=()):
+    sel = [obj] + list(extra)
+    return bpy.context.temp_override(object=obj, active_object=obj, selected_objects=sel, selected_editable_objects=sel)
+
+
+def clean_scene():
+    for coll in (bpy.data.objects, bpy.data.meshes, bpy.data.materials, bpy.data.cameras, bpy.data.lights, bpy.data.armatures):
+        for idb in list(coll):
+            coll.remove(idb)
+
+
+def build_body():
+    if ADDON not in bpy.context.preferences.addons:
+        if bpy.ops.preferences.addon_enable(module=ADDON) != {"FINISHED"}:
+            raise RuntimeError("could not enable " + ADDON)
+    HS = mpfb("services.humanservice", "HumanService")
+    TS = mpfb("services.targetservice", "TargetService")
+    clean_scene()
+    macro = TS.get_default_macro_info_dict()
+    macro.update({"gender": 0.85, "age": 0.5, "muscle": 0.62, "weight": 0.22, "proportions": 1.0, "height": 0.75})
+    body = HS.create_human(macro_detail_dict=macro)
+    rig = HS.add_builtin_rig(body, "game_engine")
+    TS.bake_targets(body)
+    for mod in list(body.modifiers):
+        if mod.type == "MASK":  # removes the helper geometry
+            with with_active(body):
+                bpy.ops.object.modifier_apply(modifier=mod.name)
+    keep_largest_island(body)
+    return body, rig
+
+
+def keep_largest_island(body):
+    """Keeps only the largest connected piece of the mesh (the skin); helper pieces such as lash,
+    brow and clothing proxies are separate islands that reshaping would stretch into slivers."""
+    bm = bmesh.new()
+    bm.from_mesh(body.data)
+    bm.faces.ensure_lookup_table()
+    seen, islands = set(), []
+    for face in bm.faces:
+        if face.index in seen:
+            continue
+        stack, island = [face], []
+        seen.add(face.index)
+        while stack:
+            f = stack.pop()
+            island.append(f)
+            for e in f.edges:
+                for g in e.link_faces:
+                    if g.index not in seen:
+                        seen.add(g.index)
+                        stack.append(g)
+        islands.append(island)
+    islands.sort(key=len, reverse=True)
+    doomed = [f for island in islands[1:] for f in island]
+    bmesh.ops.delete(bm, geom=doomed, context="FACES")
+    loose = [v for v in bm.verts if not v.link_faces]
+    bmesh.ops.delete(bm, geom=loose, context="VERTS")
+    bm.to_mesh(body.data)
+    bm.free()
+    log("kept the skin:", len(islands[0]), "faces; removed", len(islands) - 1, "loose pieces,", len(doomed), "faces")
+
+
+def fit_height(body, rig):
+    """Scale body and rig together to HEIGHT_M with the feet on z = 0. The body is unparented first
+    (its armature modifier needs no parent), so the scale is applied once, not twice."""
+    world = body.matrix_world.copy()
+    body.parent = None
+    body.matrix_world = world
+    bpy.context.view_layer.update()
+    zs = [(body.matrix_world @ v.co).z for v in body.data.vertices]
+    scale = HEIGHT_M / (max(zs) - min(zs))
+    floor = min(zs) * scale
+    for ob in (body, rig):
+        ob.matrix_world = Matrix.Translation((0, 0, -floor)) @ Matrix.Scale(scale, 4) @ ob.matrix_world
+    bpy.context.view_layer.update()
+    for ob in (rig, body):
+        with with_active(ob):
+            bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+
+
+def bone_world(rig, name):
+    b = rig.data.bones[name]
+    return rig.matrix_world @ b.head_local, rig.matrix_world @ b.tail_local
+
+
+def relax_arms(rig):
+    """Rotate each upper arm down from the T-pose toward the side, in armature space."""
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode="POSE")
+    for side, sign in (("l", 1.0), ("r", -1.0)):
+        pb = rig.pose.bones["upperarm_" + side]
+        head, tail = Vector(pb.head), Vector(pb.tail)
+        current = (tail - head).normalized()
+        drop = math.radians(ARM_DROP_DEG)
+        horizontal = Vector((1.0 if current.x > 0 else -1.0, 0.0, 0.0))  # straight out to the side
+        target = (horizontal * math.cos(drop) + Vector((0, 0, -1)) * math.sin(drop)).normalized()
+        R = current.rotation_difference(target).to_matrix().to_4x4()
+        pb.matrix = Matrix.Translation(head) @ R @ Matrix.Translation(-head) @ pb.matrix
+        bpy.context.view_layer.update()
+        # The forearm follows the upper arm with a slight natural bend forward (the T-pose's elbow
+        # bend would otherwise swing it out in front).
+        lower = rig.pose.bones["lowerarm_" + side]
+        lhead, ltail = Vector(lower.head), Vector(lower.tail)
+        upper_dir = (Vector(pb.tail) - Vector(pb.head)).normalized()
+        want = (upper_dir + Vector((0, -0.12, 0))).normalized()
+        R2 = (ltail - lhead).normalized().rotation_difference(want).to_matrix().to_4x4()
+        lower.matrix = Matrix.Translation(lhead) @ R2 @ Matrix.Translation(-lhead) @ lower.matrix
+        bpy.context.view_layer.update()
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def apply_pose(body):
+    if body.data.shape_keys:
+        log("shape keys before posing:", len(body.data.shape_keys.key_blocks))
+    for mod in list(body.modifiers):
+        if mod.type == "ARMATURE":
+            with with_active(body):
+                bpy.ops.object.modifier_apply(modifier=mod.name)
+        else:
+            body.modifiers.remove(mod)
+
+
+def group_weights(body):
+    """Per vertex: {group name: weight}."""
+    names = {g.index: g.name for g in body.vertex_groups}
+    return [{names[g.group]: g.weight for g in v.groups} for v in body.data.vertices]
+
+
+def smooth_weights(body, factor, repeat, limit=4, only=None):
+    """Laplacian smoothing of every vertex group (on the vertices in `only`, or all), then the top
+    `limit` weights renormalized to 1."""
+    count = len(body.data.vertices)
+    near = [[] for _ in range(count)]
+    for e in body.data.edges:
+        a, b = e.vertices
+        near[a].append(b)
+        near[b].append(a)
+    w = [{g.group: g.weight for g in v.groups} for v in body.data.vertices]
+    for _ in range(repeat):
+        new = []
+        for i in range(count):
+            if not near[i] or (only is not None and i not in only):
+                new.append(w[i])
+                continue
+            avg = {}
+            for j in near[i]:
+                for g, x in w[j].items():
+                    avg[g] = avg.get(g, 0.0) + x / len(near[i])
+            keys = set(avg) | set(w[i])
+            new.append({g: (1 - factor) * w[i].get(g, 0.0) + factor * avg.get(g, 0.0) for g in keys})
+        w = new
+    for group in body.vertex_groups:
+        group.remove(list(range(count)))
+    groups = list(body.vertex_groups)
+    for i, d in enumerate(w):
+        top = sorted(((x, g) for g, x in d.items() if x > 1e-4), reverse=True)[:limit]
+        total = sum(x for x, _ in top)
+        for x, g in top:
+            groups[g].add([i], x / total, "REPLACE")
+
+
+def faceless(body, rig):
+    """Replace the head above the neck with a narrow faceless oval (the concept sheet): every vertex
+    is projected onto an ellipsoid fitted to the head, blended in over the top of the neck."""
+    neck, _ = bone_world(rig, "head")
+    if body.data.shape_keys:
+        # Shape keys would override edits to the vertex positions: fold them in first.
+        with with_active(body):
+            bpy.ops.object.shape_key_remove(all=True, apply_mix=True)
+    # Teeth and tongue sit inside the mouth: remove them before the head is reshaped.
+    inner = [g.index for g in body.vertex_groups if g.name.lower() in ("teeth", "tongue", "helper-tongue", "helper-upper-teeth", "helper-lower-teeth")]
+    if inner:
+        bm = bmesh.new()
+        bm.from_mesh(body.data)
+        layer = bm.verts.layers.deform.verify()
+        doomed = [v for v in bm.verts if any(i in v[layer] and v[layer][i] > 0.5 for i in inner)]
+        bmesh.ops.delete(bm, geom=doomed, context="VERTS")
+        bm.to_mesh(body.data)
+        bm.free()
+        log("removed teeth and tongue:", len(doomed), "vertices")
+    # The rig's head joint sits about at the mouth; the oval reaches 7.5 cm below it, past the jaw.
+    chin = neck.z - 0.075
+    top = max(v.co.z for v in body.data.vertices)
+    skull = [v for v in body.data.vertices if v.co.z > neck.z + 0.05]
+    center = Vector(((max(v.co.x for v in skull) + min(v.co.x for v in skull)) / 2,
+                     (max(v.co.y for v in skull) + min(v.co.y for v in skull)) / 2 + 0.005,
+                     (top + chin) / 2))
+    # A narrow oval: narrower than the ears, deeper than wide, crown to chin tall.
+    radii = Vector((0.07, 0.088, (top - chin) / 2))
+    # Inner mouth and eye-socket geometry sits well inside the oval; projecting it would fold it
+    # onto the surface as specks, so it goes first.
+    bm = bmesh.new()
+    bm.from_mesh(body.data)
+    bm.normal_update()
+    inner = []
+    for v in bm.verts:
+        if v.co.z > chin + 0.01:
+            local = Vector(((v.co.x - center.x) / radii.x, (v.co.y - center.y) / radii.y, (v.co.z - center.z) / radii.z))
+            outward = (v.co - center).normalized()
+            # Deep inside, or an inside-facing surface (eye sockets, the mouth cavity, nostrils).
+            if local.length < 0.78 or (local.length < 1.02 and v.normal.dot(outward) < -0.1):
+                inner.append(v)
+    bmesh.ops.delete(bm, geom=inner, context="VERTS")
+    # Close the openings that leaves (the mouth, the eye sockets) so the oval has no holes.
+    edges = [e for e in bm.edges if e.is_boundary and min(v.co.z for v in e.verts) > chin - 0.02]
+    filled = bmesh.ops.holes_fill(bm, edges=edges, sides=0)
+    bmesh.ops.triangulate(bm, faces=filled["faces"])
+    log("filled head holes:", len(filled["faces"]), "faces")
+    bm.to_mesh(body.data)
+    bm.free()
+    log("removed inner head geometry:", len(inner), "vertices")
+    verts = [v for v in body.data.vertices if v.co.z > chin - 0.05]
+    for v in verts:
+        local = Vector(((v.co.x - center.x) / radii.x, (v.co.y - center.y) / radii.y, (v.co.z - center.z) / radii.z))
+        if local.length < 1e-6:
+            continue
+        on = local.normalized()
+        target = Vector((center.x + on.x * radii.x, center.y + on.y * radii.y, center.z + on.z * radii.z))
+        blend = min(1.0, max(0.0, (v.co.z - (chin - 0.05)) / 0.05))  # fully oval from the chin up
+        blend = blend * blend * (3 - 2 * blend)
+        v.co = v.co.lerp(target, blend)
+    # Relax the head on the oval: move each vertex toward its neighbours' average and back onto the
+    # surface, repeatedly. Triangles even out and any sliver left by the projection lies flat.
+    bm = bmesh.new()
+    bm.from_mesh(body.data)
+    bm.verts.ensure_lookup_table()
+
+    def onto_oval(co):
+        local = Vector(((co.x - center.x) / radii.x, (co.y - center.y) / radii.y, (co.z - center.z) / radii.z))
+        on = local.normalized()
+        return Vector((center.x + on.x * radii.x, center.y + on.y * radii.y, center.z + on.z * radii.z))
+
+    head_verts = [v for v in bm.verts if v.co.z > chin + 0.015]
+    for _ in range(25):
+        moves = {}
+        for v in head_verts:
+            ring = [e.other_vert(v).co for e in v.link_edges]
+            if ring:
+                moves[v] = onto_oval(sum(ring, Vector()) / len(ring))
+        for v, co in moves.items():
+            v.co = co
+    bm.to_mesh(body.data)
+    bm.free()
+    # Faces folded inside out by the reshaping would catch the chalk rim as specks: point every
+    # face outward again.
+    bm = bmesh.new()
+    bm.from_mesh(body.data)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(body.data)
+    bm.free()
+    # A light smooth over the seam.
+    group = body.vertex_groups.new(name="FacelessSeam")
+    group.add([v.index for v in verts], 1.0, "REPLACE")
+    mod = body.modifiers.new("Seam", "SMOOTH")
+    mod.vertex_group = group.name
+    mod.factor = 0.5
+    mod.iterations = 4
+    with with_active(body):
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+    return center, radii
+
+
+def big_hands(body, rig, weights):
+    """Scale each hand about its wrist by HAND_SCALE, weighted by the hand and finger groups."""
+    for side in ("l", "r"):
+        wrist, _ = bone_world(rig, "hand_" + side)
+        for v, w in zip(body.data.vertices, weights):
+            share = sum(wt for g, wt in w.items() if g == "hand_" + side or (g.endswith("_" + side) and g.split("_")[0] in ("thumb", "index", "middle", "ring", "pinky")))
+            if share > 0.0:
+                v.co = wrist + (v.co - wrist) * (1.0 + (HAND_SCALE - 1.0) * min(1.0, share))
+
+
+def decimate(body):
+    tris = sum(len(p.vertices) - 2 for p in body.data.polygons)
+    mod = body.modifiers.new("Decimate", "DECIMATE")
+    mod.ratio = min(1.0, TARGET_TRIS / max(1, tris))
+    with with_active(body):
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+    return tris
+
+
+def add_eyes(body, rig):
+    """Slanted almond eyes on the face, angled down toward the centre (concept sheet)."""
+    head, tail = bone_world(rig, "head")
+    zs = [v.co.z for v in body.data.vertices]
+    top = max(zs)
+    # Eye line: just above the middle of the oval, from the chin (5 cm below the head joint) to the crown.
+    z = (head.z - 0.05) + 0.55 * (top - (head.z - 0.05))
+    log("head bone", tuple(round(c, 3) for c in head), tuple(round(c, 3) for c in tail), "crown", round(top, 3), "eye z", round(z, 3))
+    bvh = BVHTree.FromObject(body, bpy.context.evaluated_depsgraph_get())
+    eyes = []
+    for name, x, slant in (("EyeLeft", 0.034, 16.0), ("EyeRight", -0.034, -16.0)):
+        # MPFB humans face -Y: cast from in front of the face toward it.
+        hit, normal, _, _ = bvh.ray_cast(Vector((x, -1.0, z)), Vector((0, 1, 0)))
+        if hit is None:
+            hit, normal, _, _ = bvh.ray_cast(Vector((x * 0.5, -1.0, z)), Vector((0, 1, 0)))
+        if hit is None:
+            raise RuntimeError("eye ray missed the face at x %.3f z %.3f" % (x, z))
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=8, radius=1.0, location=hit + Vector((0, -0.004, 0)))
+        eye = bpy.context.active_object
+        eye.name = name
+        eye.scale = (0.024, 0.006, 0.0085)
+        eye.rotation_euler = (0.0, math.radians(slant), 0.0)
+        with with_active(eye):
+            bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+        # The eyes ride on the head bone.
+        eye.vertex_groups.new(name="head").add([v.index for v in eye.data.vertices], 1.0, "REPLACE")
+        eyes.append(eye)
+    return eyes
+
+
+def assign_slots(body, eyes):
+    names = ["Body", "EyeLeft", "EyeRight"]
+    mats = [bpy.data.materials.get(n) or bpy.data.materials.new(n) for n in names]
+    for ob in [body] + eyes:
+        ob.data.materials.clear()
+    body.data.materials.append(mats[0])
+    for index, eye in enumerate(eyes):
+        eye.data.materials.append(mats[index + 1])
+    # Join the eyes into the body; the slots stay separate.
+    with with_active(body, eyes):
+        bpy.ops.object.join()
+    return body
+
+
+def split_right_arm(body, rig, weights, bone_names):
+    """Separate the right arm (upper arm down to the fingertips) with its pivot at the shoulder."""
+    arm_groups = {"upperarm_r", "lowerarm_r", "hand_r"}
+    bm = bmesh.new()
+    bm.from_mesh(body.data)
+    bm.verts.ensure_lookup_table()
+    names = {g.index: g.name for g in body.vertex_groups}
+    deform = body.data.vertices
+    select = set()
+    for v in deform:
+        if not v.groups:
+            continue
+        # The skeleton's groups only (MPFB also keeps body-region groups at full weight).
+        bones = [g for g in v.groups if names[g.group] in bone_names]
+        if not bones:
+            continue
+        name = names[max(bones, key=lambda g: g.weight).group]
+        if name in arm_groups or (name.endswith("_r") and name.split("_")[0] in ("thumb", "index", "middle", "ring", "pinky", "lowerarm", "upperarm")):
+            select.add(v.index)
+    for f in bm.faces:
+        f.select = all(v.index in select for v in f.verts)
+    for e in bm.edges:
+        e.select = all(v.index in select for v in e.verts)
+    for v in bm.verts:
+        v.select = v.index in select
+    bm.to_mesh(body.data)
+    bm.free()
+    bpy.ops.object.select_all(action="DESELECT")
+    body.select_set(True)
+    bpy.context.view_layer.objects.active = body
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.separate(type="SELECTED")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    from collections import Counter
+    log("right arm vertices", len(select))
+    arm = [o for o in bpy.context.selected_objects if o != body][0]
+    arm.name = "Arm"
+    shoulder, _ = bone_world(rig, "upperarm_r")
+    # Pivot at the shoulder: move the geometry so the origin sits there, then the object there.
+    arm.data.transform(Matrix.Translation(-shoulder))
+    arm.location = shoulder
+    return arm, shoulder
+
+
+ARM_BONES = {"%s_%s" % (b, side) for side in ("l", "r") for b in ("upperarm", "lowerarm", "hand")} | {
+    "%s_%02d_%s" % (f, j, side) for side in ("l", "r") for f in shadow_anim.FINGERS for j in (1, 2, 3)}
+
+
+def skinned_arms(body):
+    """A copy of the skinned body with only the arms (shoulder to fingertips, both sides), still
+    weighted to the whole skeleton, for the first-person hands."""
+    arms = body.copy()
+    arms.data = body.data.copy()
+    bpy.context.scene.collection.objects.link(arms)
+    names = {g.index: g.name for g in arms.vertex_groups}
+    keep = set()
+    for v in arms.data.vertices:
+        bones = [g for g in v.groups if g.weight > 0.0]
+        if bones and names[max(bones, key=lambda g: g.weight).group] in ARM_BONES:
+            keep.add(v.index)
+    bm = bmesh.new()
+    bm.from_mesh(arms.data)
+    bm.verts.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.index not in keep], context="VERTS")
+    bm.to_mesh(arms.data)
+    bm.free()
+    arms.name = "SK_Shadow_Arms"
+    log("first-person arm vertices", len(arms.data.vertices))
+    return arms
+
+
+def strip(ob):
+    ob.vertex_groups.clear()
+    for mod in list(ob.modifiers):
+        ob.modifiers.remove(mod)
+    ob.parent = None
+    with with_active(ob):
+        bpy.ops.object.shade_smooth()
+
+
+def export(ob, path):
+    bpy.ops.object.select_all(action="DESELECT")
+    ob.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    saved = ob.location.copy()
+    ob.location = (0, 0, 0)  # the FBX's origin is the object's pivot
+    bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types={"MESH"}, apply_unit_scale=True,
+                             apply_scale_options="FBX_SCALE_NONE", global_scale=1.0, axis_forward="-Y", axis_up="Z",
+                             bake_space_transform=False, use_mesh_modifiers=True, mesh_smooth_type="FACE",
+                             use_tspace=False, path_mode="STRIP", embed_textures=False, colors_type="NONE", bake_anim=False)
+    ob.location = saved
+
+
+def render(objs, path, view, rig=None):
+    scene = bpy.context.scene
+    scene.render.engine = "BLENDER_WORKBENCH"
+    scene.display.shading.light = "STUDIO"
+    scene.display.shading.color_type = "MATERIAL"
+    scene.render.resolution_x, scene.render.resolution_y = 600, 900
+    for m in bpy.data.materials:
+        m.diffuse_color = (0.02, 0.02, 0.02, 1) if m.name == "Body" else (0.8, 0.05, 0.05, 1)
+    cam_data = bpy.data.cameras.new("Cam")
+    cam_data.type = "ORTHO"
+    cam_data.ortho_scale = 2.2
+    cam = bpy.data.objects.new("Cam", cam_data)
+    scene.collection.objects.link(cam)
+    if view == "hand":
+        # A close-up of the right hand (the Finger Gun), from the character's right side.
+        bpy.context.view_layer.update()
+        pb = rig.pose.bones["hand_r"]
+        tip = rig.matrix_world @ pb.tail
+        cam_data.ortho_scale = 0.35
+        cam.location, cam.rotation_euler = (tip.x - 3, tip.y, tip.z), (math.radians(90), 0, math.radians(-90))
+    elif view == "front":
+        cam.location, cam.rotation_euler = (0, -5, 0.95), (math.radians(90), 0, 0)
+    else:
+        cam.location, cam.rotation_euler = (5, 0, 0.95), (math.radians(90), 0, math.radians(90))
+    scene.camera = cam
+    scene.world = scene.world or bpy.data.worlds.new("World")
+    # Only the objects asked for (the first-person arm also sits in the scene).
+    hidden = [o for o in scene.objects if o.type == "MESH" and o not in objs and not o.hide_render]
+    for o in hidden:
+        o.hide_render = True
+    scene.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+    for o in hidden:
+        o.hide_render = False
+    bpy.data.objects.remove(cam)
+
+
+def crown(body, label):
+    zs = [(body.matrix_world @ v.co).z for v in body.data.vertices]
+    log("crown after", label, round(max(zs), 3), "verts", len(zs))
+
+
+def export_skeletal(rig, body, path):
+    bpy.ops.object.select_all(action="DESELECT")
+    for ob in (rig, body):
+        ob.select_set(True)
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types={"ARMATURE", "MESH"}, apply_unit_scale=True,
+                             apply_scale_options="FBX_SCALE_NONE", global_scale=1.0, axis_forward="-Y", axis_up="Z",
+                             bake_space_transform=False, use_mesh_modifiers=False, mesh_smooth_type="FACE", use_tspace=False,
+                             add_leaf_bones=False, primary_bone_axis="Y", secondary_bone_axis="X", use_armature_deform_only=True,
+                             armature_nodetype="NULL", bake_anim=False, path_mode="STRIP", embed_textures=False, colors_type="NONE")
+
+
+def export_clip(rig, action, last, path):
+    """One clip, armature only. Unreal drops the "Armature" root node and with it the metres-to-
+    centimetres scale, so Tools/editor/import_shadow.py imports clips at uniform scale 100."""
+    scene = bpy.context.scene
+    rig.animation_data.action = action
+    scene.frame_start, scene.frame_end = 0, last
+    scene.render.fps = shadow_anim.FPS
+    bpy.ops.object.select_all(action="DESELECT")
+    rig.select_set(True)
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types={"ARMATURE"}, apply_unit_scale=True,
+                             apply_scale_options="FBX_SCALE_NONE", global_scale=1.0, axis_forward="-Y", axis_up="Z",
+                             bake_space_transform=False, add_leaf_bones=False, primary_bone_axis="Y", secondary_bone_axis="X",
+                             use_armature_deform_only=True, armature_nodetype="NULL", bake_anim=True,
+                             bake_anim_use_all_bones=True, bake_anim_use_nla_strips=False, bake_anim_use_all_actions=False,
+                             bake_anim_force_startend_keying=True, bake_anim_step=1.0, bake_anim_simplify_factor=0.0)
+    rig.animation_data.action = None
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    body, rig = build_body()
+    crown(body, "create")
+    fit_height(body, rig)
+    crown(body, "fit")
+    relax_arms(rig)
+    apply_pose(body)
+    crown(body, "pose")
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode="POSE")
+    bpy.ops.pose.armature_apply()  # the relaxed pose becomes the rest pose, so bone positions match
+    bpy.ops.object.mode_set(mode="OBJECT")
+    head_centre, head_radii = faceless(body, rig)
+    crown(body, "faceless")
+    # Weights are read per vertex index, so only after faceless() has deleted the inner head.
+    weights = group_weights(body)
+    big_hands(body, rig, weights)
+    source_tris = decimate(body)
+    crown(body, "decimate")
+    eyes = add_eyes(body, rig)
+    body = assign_slots(body, eyes)
+    bone_names = {b.name for b in rig.data.bones}
+
+    # The first-person arm: split from a copy, so the skinned body stays whole.
+    copy = body.copy()
+    copy.data = body.data.copy()
+    bpy.context.scene.collection.objects.link(copy)
+    # The first-person hand holds the Finger Gun: bake that finger pose into the copy before the
+    # split (deforming keeps vertex indices, so the weights still line up).
+    gun = shadow_anim.Pose(rig).hand("r", "gun")
+    for pb in rig.pose.bones:
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = gun.q.get(pb.name, Quaternion())
+    bpy.context.view_layer.update()
+    pose_mod = copy.modifiers.new("FingerGun", "ARMATURE")
+    pose_mod.object = rig
+    with with_active(copy):
+        bpy.ops.object.modifier_apply(modifier=pose_mod.name)
+    for pb in rig.pose.bones:
+        pb.rotation_quaternion = Quaternion()
+    bpy.context.view_layer.update()
+    arm, shoulder = split_right_arm(copy, rig, weights, bone_names)
+    bpy.data.objects.remove(copy)
+    strip(arm)
+
+    # The skinned body: only the skeleton's groups, an armature modifier, parented to the rig.
+    for group in list(body.vertex_groups):
+        if group.name not in bone_names:
+            body.vertex_groups.remove(group)
+    for mod in list(body.modifiers):
+        body.modifiers.remove(mod)
+    # Even out the skin weights so the shoulders and hips stretch smoothly, then make each vertex's
+    # weights sum to one again.
+    smooth_weights(body, factor=0.5, repeat=4)
+    # The armpits fold when an arm swings far: spread the arm-to-chest blend over a wider band.
+    joints = [bone_world(rig, "upperarm_" + side)[0] for side in ("l", "r")]
+    shoulders = {v.index for v in body.data.vertices if min((v.co - j).length for j in joints) < 0.13}
+    smooth_weights(body, factor=0.5, repeat=20, only=shoulders)
+    body.modifiers.new("Armature", "ARMATURE").object = rig
+    body.parent = rig
+    with with_active(body):
+        bpy.ops.object.shade_smooth()
+    body.name = "SK_Shadow"
+    rig.name = "Armature"
+    rig.data.name = "SK_Shadow_Skeleton"
+
+    render([body], os.path.join(OUT, "shadow_front.png"), "front")
+    render([body], os.path.join(OUT, "shadow_side.png"), "side")
+    clips = shadow_anim.make_actions(rig)
+    for name, frame, view in (("WindUpRed", 14, "side"), ("LungeRed", 11, "side"), ("Run", 5, "side"), ("WindUpBoss", 21, "side"),
+                              ("WindUpGreen", 17, "front"), ("Defend", 5, "front"), ("Stagger", 12, "side"),
+                              ("Reload", 12, "side"), ("Death", 11, "side"), ("Transition", 4, "front"), ("Bounce", 7, "side"),
+                              ("StrafeLeft", 5, "front"), ("RunShoot", 5, "side"), ("Parry", 5, "front"), ("Hurt", 4, "side"),
+                              ("Shoot", 0, "hand"), ("Idle", 0, "hand"), ("FPShootR", 2, "hand"), ("FPDefend", 4, "hand")):
+        shadow_anim.pose_at(rig, name, frame)
+        suffix = "_hand" if view == "hand" else ""
+        render([body], os.path.join(OUT, "shadow_pose_%s%s.png" % (name, suffix)), view, rig)
+    shadow_anim.pose_at(rig, "Idle", 0)
+    for pb in rig.pose.bones:
+        pb.rotation_quaternion = (1, 0, 0, 0)
+        pb.location = (0, 0, 0)
+
+    export_skeletal(rig, body, os.path.join(OUT, "SK_Shadow.fbx"))
+    arms = skinned_arms(body)
+    export_skeletal(rig, arms, os.path.join(OUT, "SK_Shadow_Arms.fbx"))
+    for name, (action, last) in clips.items():
+        export_clip(rig, action, last, os.path.join(OUT, "AN_Shadow_%s.fbx" % name))
+    export(arm, os.path.join(OUT, "SM_Shadow_Arm.fbx"))
+
+    tris = {"body": sum(len(p.vertices) - 2 for p in body.data.polygons), "arm (static, unused)": sum(len(p.vertices) - 2 for p in arm.data.polygons),
+            "arms (first person)": sum(len(p.vertices) - 2 for p in arms.data.polygons)}
+    report = {"height_m": HEIGHT_M, "source_triangles": source_tris, "triangles": tris, "bones": len(rig.data.bones),
+              "clips": {n: c[1] + 1 for n, c in clips.items()}, "shoulder_m": [round(c, 4) for c in shoulder],
+              "head_centre_m": [round(c, 4) for c in head_centre], "head_radii_m": [round(c, 4) for c in head_radii],
+              "slots": [m.name for m in body.data.materials], "seconds": round(time.time() - T0, 1)}
+    with open(os.path.join(OUT, "shadow_report.json"), "w") as f:
+        json.dump(report, f, indent=1)
+    log("SUMMARY", json.dumps(report))
+
+
+try:
+    main()
+except Exception:
+    import traceback
+    traceback.print_exc()
+    sys.exit(1)

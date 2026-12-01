@@ -1,0 +1,8 @@
+{
+  "comment": "The five colors (First Direction section 14). Also in Source/GunParry/Core/GPPalette.h; Tools/editor/build_m0_assets.py writes them into MPC_FiveColor. Tests hold all three equal.",
+  "Ink": "#0A0A0C",
+  "Chalk": "#F3F0EA",
+  "Crimson": "#E6192B",
+  "Azure": "#0088FF",
+  "Emerald": "#00CC55"
+}

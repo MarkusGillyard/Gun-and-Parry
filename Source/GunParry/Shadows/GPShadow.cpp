@@ -1,0 +1,624 @@
+// Copyright 2026-2027 Cinqic. All rights reserved.
+
+#include "Shadows/GPShadow.h"
+
+#include "Effects/GPEffectsSubsystem.h"
+
+#include "AIController.h"
+#include "Audio/GPAudio.h"
+#include "Combat/GPHealthComponent.h"
+#include "Combat/GPProjectileSubsystem.h"
+#include "Components/CapsuleComponent.h"
+#include "GunParry.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Data/GPTuning.h"
+#include "Director/GPDirectorSubsystem.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GPCollision.h"
+#include "GPCore/GPPalette.h"
+#include "GPGameInstance.h"
+#include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInterface.h"
+#include "NavigationSystem.h"
+#include "Navigation/PathFollowingComponent.h"
+#include "Player/GPCharacter.h"
+#include "Shadows/GPShadowLook.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+	constexpr float ShadowRiseDepth = 200.f;
+	constexpr float ShadowRiseTime = 1.f;   // section 9: 1 s of rising ink
+	constexpr double ShadowStuckSeconds = 2.0; // the stuck watchdog's window, out of sight
+	constexpr double ShadowStuckSecondsSeen = 6.0; // on screen: a pop is visible, so it waits longer
+	constexpr float ShadowStuckDistance = 30.f; // less than this in the window is stuck
+	constexpr double ShadowRepath = 0.4;
+
+
+}
+
+AGPShadow::AGPShadow()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	AIControllerClass = AAIController::StaticClass();
+	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
+
+	UCapsuleComponent* Capsule = GetCapsuleComponent();
+	Capsule->InitCapsuleSize(40.f, 92.f);
+	Capsule->SetCollisionObjectType(GPCollision::Shadow);
+	Capsule->SetCollisionResponseToChannel(GPCollision::PlayerShot, ECR_Block);
+	Capsule->SetCollisionResponseToChannel(GPCollision::EnemyProjectile, ECR_Ignore);
+
+	// The shared Shadow body (Tools/blender/build_shadow.py), from Markus's concept sheet.
+	Look = FGPShadowLook::Create(this, Capsule, TEXT(""), true);
+
+	Health = CreateDefaultSubobject<UGPHealthComponent>(TEXT("Health"));
+
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	Move->bOrientRotationToMovement = false;
+	bUseControllerRotationYaw = false;
+}
+
+void AGPShadow::Init(EGPShadowKind InKind, float InHealthScale, int32 InEarlierBosses)
+{
+	Kind = InKind;
+	HealthScale = InHealthScale;
+	EarlierBosses = InEarlierBosses;
+}
+
+void AGPShadow::BeginPlay()
+{
+	Super::BeginPlay();
+
+	const UGPGameInstance* GameInstance = Cast<UGPGameInstance>(GetGameInstance());
+	Tuning = GameInstance ? GameInstance->GetTuning() : GetDefault<UGPTuning>();
+
+	int32 BaseHealth = Tuning->RedHealth;
+	float Speed = Tuning->RedSpeed;
+	if (Kind == EGPShadowKind::GreenEye)
+	{
+		BaseHealth = Tuning->GreenHealth;
+		Speed = Tuning->GreenSpeed;
+	}
+	else if (Kind == EGPShadowKind::Boss)
+	{
+		BaseHealth = Tuning->BossHealth + Tuning->BossHealthPerEarlierBoss * EarlierBosses;
+		Speed = 700.f; // section 8: 700 cm/s in phase 1, 650 in phase 2
+		SetActorScale3D(FVector(Tuning->BossScale));
+	}
+	Health->Reset(FMath::Max(1, FMath::RoundToInt(BaseHealth * HealthScale)));
+	Health->OnDied.AddUObject(this, &AGPShadow::OnDied);
+	Health->OnDamaged.AddUObject(this, &AGPShadow::OnDamaged);
+	GetCharacterMovement()->MaxWalkSpeed = Speed;
+	GetCharacterMovement()->MaxAcceleration = Tuning->Acceleration;
+	WindUp = WindUpFor();
+	ApplyColors();
+
+	SetState(EGPShadowState::Rising);
+	StateEnd = StateStart + ShadowRiseTime;
+	Health->SetInvulnerable(true); // cannot be hit, or hit anything, until fully risen
+	GetCharacterMovement()->DisableMovement();
+	UGPAudio::PlayAt(this, EGPSound::InkBurst, GetActorLocation(), 0.6f);
+}
+
+void AGPShadow::ApplyColors()
+{
+	// The Outline locks one model; only the eyes' color differs (plus posture and behavior).
+	const GP::EPaletteColor Left = Kind == EGPShadowKind::GreenEye ? GP::EPaletteColor::Emerald : GP::EPaletteColor::Crimson;
+	const GP::EPaletteColor Right = Kind == EGPShadowKind::RedEye ? GP::EPaletteColor::Crimson : GP::EPaletteColor::Emerald;
+	Look.Setup(Left, Right, Kind == EGPShadowKind::Boss);
+}
+
+float AGPShadow::WindUpFor() const
+{
+	switch (Kind)
+	{
+	case EGPShadowKind::GreenEye: return Tuning->GreenWindUp;
+	case EGPShadowKind::Boss: return bPhaseTwo ? Tuning->BossP2WindUp : Tuning->BossP1WindUp;
+	default: return Tuning->RedWindUp;
+	}
+}
+
+float AGPShadow::IntervalFor() const
+{
+	switch (Kind)
+	{
+	case EGPShadowKind::GreenEye: return Tuning->GreenInterval;
+	case EGPShadowKind::Boss: return bPhaseTwo ? Tuning->BossP2Interval : Tuning->BossP1Interval;
+	default: return Tuning->RedCooldown;
+	}
+}
+
+double AGPShadow::GetPendingContactTime() const
+{
+	return Kind == EGPShadowKind::RedEye && State == EGPShadowState::WindingUp ? WindUpStart + WindUp : -1.0;
+}
+
+APawn* AGPShadow::GetPlayer() const
+{
+	return UGameplayStatics::GetPlayerPawn(this, 0);
+}
+
+void AGPShadow::SetState(EGPShadowState NewState)
+{
+	State = NewState;
+	StateStart = GetWorld()->GetTimeSeconds();
+}
+
+bool AGPShadow::HasLineOfSight(const APawn* Player) const
+{
+	FHitResult Hit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(GPShadowSight), false, this);
+	Params.AddIgnoredActor(Player);
+	return !GetWorld()->LineTraceSingleByChannel(Hit, GetActorLocation() + FVector(0, 0, 60), Player->GetActorLocation() + FVector(0, 0, 50), ECC_Visibility, Params);
+}
+
+bool AGPShadow::WantsToAttack(double Now, APawn* Player) const
+{
+	if (Now < NextAttackTime || Now < FlinchEnd)
+	{
+		return false;
+	}
+	const float Distance = FVector::Dist2D(Player->GetActorLocation(), GetActorLocation());
+	switch (Kind)
+	{
+	case EGPShadowKind::RedEye:
+		return Distance <= Tuning->RedLungeRange;
+	case EGPShadowKind::GreenEye:
+		return Distance <= Tuning->GreenRangeMax * 1.3f && HasLineOfSight(Player);
+	case EGPShadowKind::Boss:
+		return Distance <= (bPhaseTwo ? Tuning->GreenRangeMax * 1.3f : 1600.f) && HasLineOfSight(Player);
+	}
+	return false;
+}
+
+void AGPShadow::UpdateMovement(double Now, APawn* Player)
+{
+	const float Distance = FVector::Dist2D(Player->GetActorLocation(), GetActorLocation());
+	const bool bKeepsDistance = Kind == EGPShadowKind::GreenEye || (Kind == EGPShadowKind::Boss && bPhaseTwo);
+	const float Want = bKeepsDistance ? Tuning->GreenRangeMin : (Kind == EGPShadowKind::Boss ? 700.f : Tuning->RedLungeRange * 0.6f);
+
+	// Every frame while steering directly (a path request failed): straight toward or away.
+	if (bSteerDirect)
+	{
+		const FVector ToPlayer = (Player->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+		if (bKeepsDistance && Distance < Tuning->GreenFleeDistance)
+		{
+			AddMovementInput(-ToPlayer);
+		}
+		else if (Distance > Want && (!bKeepsDistance || Distance > Tuning->GreenRangeMax || !HasLineOfSight(Player)))
+		{
+			AddMovementInput(ToPlayer);
+		}
+	}
+
+	AAIController* AI = Cast<AAIController>(GetController());
+
+	// The stuck watchdog: a Shadow that wants to move but has gone nowhere for 2 s (wedged against
+	// another Shadow or a corner) is set down clear of it on the navigation mesh and re-paths.
+	const bool bWantsToMove = !bKeepsDistance ? Distance > Want + 100.f : (bFleeing || Distance > Tuning->GreenRangeMax);
+	if (ProgressCheck < 0.0 || !bWantsToMove)
+	{
+		ProgressCheck = Now;
+		ProgressAt = GetActorLocation();
+	}
+	else if (Now - ProgressCheck >= (WasRecentlyRendered(0.25f) ? ShadowStuckSecondsSeen : ShadowStuckSeconds))
+	{
+		if (FVector::Dist2D(GetActorLocation(), ProgressAt) < ShadowStuckDistance)
+		{
+			// A fixed direction per Shadow and attempt, so two wedged together move apart.
+			const float Angle = static_cast<float>((GetUniqueID() * 137 + Unsticks * 90) % 360);
+			const FVector Nudge = FRotator(0.f, Angle, 0.f).Vector() * 120.f;
+			FNavLocation Clear;
+			UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+			const FVector Goal = Nav && Nav->ProjectPointToNavigation(GetActorLocation() + Nudge, Clear, FVector(150.f, 150.f, 300.f))
+				? Clear.Location + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight()) : GetActorLocation() + Nudge;
+			TeleportTo(Goal, GetActorRotation(), false, true);
+			++Unsticks;
+			NextRepath = 0.0;
+			bSteerDirect = false;
+			UE_LOG(LogGunParry, Log, TEXT("Shadow %s: stuck for %.0f s%s, moved clear (%d)"), *GetName(), Now - ProgressCheck,
+				WasRecentlyRendered(0.25f) ? TEXT(" on screen") : TEXT(""), Unsticks);
+		}
+		ProgressCheck = Now;
+		ProgressAt = GetActorLocation();
+	}
+
+	if (!AI || Now < NextRepath)
+	{
+		return;
+	}
+	NextRepath = Now + ShadowRepath;
+	EPathFollowingRequestResult::Type Request = EPathFollowingRequestResult::AlreadyAtGoal;
+	if (!bKeepsDistance)
+	{
+		// Chase. Red Eyes close to lunge range; the Boss in phase 1 to 6-10 m.
+		Request = AI->MoveToActor(Player, Want, true, true, true);
+	}
+	else
+	{
+		bFleeing = Distance < Tuning->GreenFleeDistance;
+		if (bFleeing)
+		{
+			// Run away around the arena (slower than the player, so the chase is short).
+			const FVector Away = (GetActorLocation() - Player->GetActorLocation()).GetSafeNormal2D();
+			FNavLocation Target;
+			UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+			Request = Nav && Nav->GetRandomReachablePointInRadius(GetActorLocation() + Away * 800.f, 400.f, Target)
+				? AI->MoveToLocation(Target.Location, 50.f, true, true, true) : EPathFollowingRequestResult::Failed;
+		}
+		else if (Distance > Tuning->GreenRangeMax || !HasLineOfSight(Player))
+		{
+			// Walk toward the player until in range with a clear line, then hold (the line check
+			// above stops it). A large acceptance radius left Green Eyes standing still.
+			Request = AI->MoveToActor(Player, 300.f, true, true, true);
+		}
+		else
+		{
+			AI->StopMovement(); // in range with a clear line: hold and shoot
+		}
+	}
+	bSteerDirect = Request == EPathFollowingRequestResult::Failed;
+}
+
+void AGPShadow::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	if (State == EGPShadowState::Dead)
+	{
+		// The body buckles (the Death clip) as it flattens into ink over its last 0.4 s.
+		const float Melt = FMath::Clamp(static_cast<float>((GetWorld()->GetTimeSeconds() - DeathTime) / 0.4), 0.f, 1.f);
+		Look.Body->SetRelativeScale3D(FVector(1.f + 0.2f * Melt, 1.f + 0.2f * Melt, 1.f - 0.8f * Melt * Melt));
+		Look.SetPose(0.f, 0.f, 30.f * Melt); // a buckling body would float: it sinks as it melts
+		return;
+	}
+	if (!Tuning)
+	{
+		return;
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	APawn* Player = GetPlayer();
+	const AGPCharacter* PlayerCharacter = Cast<AGPCharacter>(Player);
+	const bool bPlayerAlive = PlayerCharacter && PlayerCharacter->IsAlive();
+	UGPDirectorSubsystem* Director = GetWorld()->GetSubsystem<UGPDirectorSubsystem>();
+
+	if (PendingTwinShot >= 0.0 && Now >= PendingTwinShot)
+	{
+		FireShot(PendingTwinShot, Tuning->BossP1SlugSpeed, Tuning->BossP1Damage, 0.5f);
+		StartAction(EGPClip::Shoot, PendingTwinShot);
+		PendingTwinShot = -1.0;
+	}
+	if (bPlayerAlive && State != EGPShadowState::Staggered && State != EGPShadowState::Rising)
+	{
+		// Turn toward the player at a body's pace rather than snapping every frame; faster while
+		// winding up, so an attack never points away from its target. Shots aim from the body's
+		// position, not its facing, so this changes only the look.
+		const float Wanted = (Player->GetActorLocation() - GetActorLocation()).Rotation().Yaw;
+		const float TurnRate = State == EGPShadowState::WindingUp ? 900.f : 540.f;
+		SetActorRotation(FRotator(0, FMath::FixedTurn(GetActorRotation().Yaw, Wanted, TurnRate * DeltaTime), 0));
+	}
+
+	switch (State)
+	{
+	case EGPShadowState::Rising:
+	{
+		const float Alpha = FMath::Clamp(static_cast<float>((Now - StateStart) / ShadowRiseTime), 0.f, 1.f);
+		RiseLower = ShadowRiseDepth * (1.f - Alpha);
+		if (Now >= StateEnd)
+		{
+			RiseLower = 0.f;
+			Health->SetInvulnerable(false);
+			GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+			SetState(EGPShadowState::Moving);
+			NextAttackTime = Now + (Kind == EGPShadowKind::RedEye ? 0.0 : 0.5);
+		}
+		break;
+	}
+	case EGPShadowState::Moving:
+	{
+		if (!bPlayerAlive)
+		{
+			if (AAIController* AI = Cast<AAIController>(GetController()))
+			{
+				AI->StopMovement();
+			}
+			break;
+		}
+		UpdateMovement(Now, Player);
+		if (WantsToAttack(Now, Player) && (!Director || Director->CanAttack(this)))
+		{
+			const bool bOwnSlot = Kind == EGPShadowKind::Boss; // the Boss always has its own slot
+			if (bOwnSlot || (Director && Director->TryTakeSlot(this, Now)))
+			{
+				bHasSlot = !bOwnSlot;
+				SetState(EGPShadowState::WindingUp);
+				WindUpStart = Now;
+				WindUp = WindUpFor();
+				// The Boss's twin shot (phase two) has its own cue: the two-note knock.
+				const EGPSound Cue = Kind == EGPShadowKind::RedEye ? EGPSound::WindUpRed : Kind == EGPShadowKind::GreenEye ? EGPSound::WindUpGreen
+					: bPhaseTwo ? EGPSound::KnockBoss : EGPSound::WindUpBoss;
+				UGPAudio::PlayAt(this, Cue, GetActorLocation());
+				if (Director)
+				{
+					Director->OnWindUpStarted(this, Now);
+				}
+				if (Kind != EGPShadowKind::GreenEye)
+				{
+					// Red Eyes and the Boss plant themselves; Green Eyes run while shooting.
+					if (AAIController* AI = Cast<AAIController>(GetController()))
+					{
+						AI->StopMovement();
+					}
+				}
+			}
+		}
+		break;
+	}
+	case EGPShadowState::WindingUp:
+	{
+		if (Kind == EGPShadowKind::GreenEye && bPlayerAlive)
+		{
+			UpdateMovement(Now, Player);
+		}
+		if (Now >= WindUpStart + WindUp)
+		{
+			FinishWindUp(WindUpStart + WindUp);
+		}
+		break;
+	}
+	case EGPShadowState::Recovering:
+	case EGPShadowState::Staggered:
+		if (Now >= StateEnd)
+		{
+			SetState(EGPShadowState::Moving);
+		}
+		break;
+	case EGPShadowState::Transition:
+		if (Now >= StateEnd)
+		{
+			Health->SetInvulnerable(false);
+			SetState(EGPShadowState::Moving);
+			NextAttackTime = Now + 0.5;
+		}
+		break;
+	case EGPShadowState::Dead:
+		break;
+	}
+	UpdateLook(Now, DeltaTime);
+}
+
+void AGPShadow::StartAction(EGPClip Clip, double Time)
+{
+	ActionClip = Clip;
+	ActionUntil = Time + Look.GetLength(Clip);
+	Look.Restart(Clip, false);
+}
+
+void AGPShadow::FinishWindUp(double EndTime)
+{
+	// The strike: Red lunges, Green and the Boss fire.
+	StartAction(Kind == EGPShadowKind::RedEye ? EGPClip::LungeRed : EGPClip::Shoot, EndTime);
+	if (bHasSlot)
+	{
+		if (UGPDirectorSubsystem* Director = GetWorld()->GetSubsystem<UGPDirectorSubsystem>())
+		{
+			Director->ReleaseSlot(this, EndTime);
+		}
+		bHasSlot = false;
+	}
+	NextAttackTime = EndTime + FMath::Max(0.f, IntervalFor() - (Kind == EGPShadowKind::RedEye ? 0.f : WindUp));
+	SetState(EGPShadowState::Moving);
+
+	APawn* Player = GetPlayer();
+	AGPCharacter* Target = Cast<AGPCharacter>(Player);
+	if (!Target || !Target->IsAlive())
+	{
+		return;
+	}
+	switch (Kind)
+	{
+	case EGPShadowKind::RedEye:
+	{
+		SetState(EGPShadowState::Recovering);
+		StateEnd = EndTime + Tuning->RedCooldown;
+		const FVector ToPlayer = Player->GetActorLocation() - GetActorLocation();
+		LaunchCharacter(ToPlayer.GetSafeNormal2D() * 900.f, true, false);
+		if (ToPlayer.Size2D() <= Tuning->RedLungeReach)
+		{
+			Target->ReceiveAttack(this, EndTime, Tuning->RedDamage, GetActorLocation());
+		}
+		break; // otherwise the player moved out of reach: the lunge misses
+	}
+	case EGPShadowKind::GreenEye:
+		FireShot(EndTime, Tuning->GreenBoltSpeed, Tuning->GreenDamage, 0.3f);
+		break;
+	case EGPShadowKind::Boss:
+		FireShot(EndTime, Tuning->BossP1SlugSpeed, Tuning->BossP1Damage, 0.5f);
+		if (bPhaseTwo)
+		{
+			PendingTwinShot = EndTime + Tuning->BossP2TwinGap; // a deliberate double-parry moment
+		}
+		break;
+	}
+}
+
+void AGPShadow::FireShot(double Time, float Speed, int32 Damage, float Scale)
+{
+	const APawn* Player = GetPlayer();
+	UGPProjectileSubsystem* Projectiles = GetWorld()->GetSubsystem<UGPProjectileSubsystem>();
+	if (!Player || !Projectiles)
+	{
+		return;
+	}
+	const FVector Start = GetActorLocation() + FVector(0, 0, 60) + GetActorForwardVector() * 60.f;
+	const FVector Aim = Player->GetActorLocation() + FVector(0, 0, 30);
+	Projectiles->Fire(this, Start, (Aim - Start).GetSafeNormal() * Speed, Damage, Scale * 50.f, Scale);
+	UGPAudio::PlayAt(this, EGPSound::EnemyShot, Start);
+}
+
+void AGPShadow::CancelWindUp()
+{
+	if (bHasSlot)
+	{
+		if (UGPDirectorSubsystem* Director = GetWorld()->GetSubsystem<UGPDirectorSubsystem>())
+		{
+			Director->ReleaseSlot(this, GetWorld()->GetTimeSeconds());
+		}
+		bHasSlot = false;
+	}
+	PendingTwinShot = -1.0;
+	ActionUntil = -1.0;
+}
+
+void AGPShadow::Stagger(float Duration)
+{
+	if (State == EGPShadowState::Dead || State == EGPShadowState::Rising || State == EGPShadowState::Transition)
+	{
+		return;
+	}
+	CancelWindUp();
+	SetState(EGPShadowState::Staggered);
+	StateEnd = StateStart + (Kind == EGPShadowKind::Boss ? Tuning->StaggerBoss : Duration);
+	Look.Restart(EGPClip::Stagger, false);
+	if (AAIController* AI = Cast<AAIController>(GetController()))
+	{
+		AI->StopMovement();
+	}
+}
+
+void AGPShadow::Flinch(float Duration)
+{
+	if (Kind == EGPShadowKind::Boss)
+	{
+		return; // the thunderclap flinches standard Shadows only
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	FlinchEnd = FMath::Max(FlinchEnd, Now + Duration);
+	if (State == EGPShadowState::WindingUp)
+	{
+		// The thunderclap cancels a wind-up that has not fired (section 7).
+		CancelWindUp();
+		SetState(EGPShadowState::Recovering);
+		StateEnd = Now + Duration;
+	}
+}
+
+void AGPShadow::OnDamaged(int32 Amount, AActor* Instigator)
+{
+	// Every hit lands on the body: it jolts back from the shot, twisted toward the side it came
+	// from, and swings home. Bigger hits jolt harder; the Boss barely rocks.
+	if (!Health->IsDead() && Amount > 0)
+	{
+		const float Weight = Kind == EGPShadowKind::Boss ? 0.45f : 1.f;
+		const float Back = FMath::Clamp(5.f + Amount * 0.12f, 6.f, 16.f) * Weight;
+		float Side = FMath::FRandRange(-1.f, 1.f);
+		if (Instigator)
+		{
+			Side = FVector::DotProduct((Instigator->GetActorLocation() - GetActorLocation()).GetSafeNormal2D(), GetActorRightVector()) >= 0.f ? 1.f : -1.f;
+		}
+		Look.Jolt(Back, Side * Back * 0.6f);
+	}
+	if (Kind != EGPShadowKind::Boss || bPhaseTwo || Health->IsDead() || Health->GetCurrent() * 2 > Health->GetMax())
+	{
+		return;
+	}
+	// 50%: the Boss shudders, untouchable, pushes the player gently back, cancels its wind-up.
+	bPhaseTwo = true;
+	CancelWindUp();
+	SetState(EGPShadowState::Transition);
+	StateEnd = StateStart + Tuning->BossTransition;
+	Health->SetInvulnerable(true);
+	GetCharacterMovement()->MaxWalkSpeed = 650.f;
+	UGPAudio::PlayAt(this, EGPSound::WindUpBoss, GetActorLocation(), 0.7f);
+	if (ACharacter* Player = Cast<ACharacter>(GetPlayer()))
+	{
+		const FVector Away = (Player->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+		if (FVector::Dist(Player->GetActorLocation(), GetActorLocation()) < 1200.f)
+		{
+			Player->LaunchCharacter(Away * 700.f + FVector(0, 0, 200), true, false);
+		}
+	}
+}
+
+void AGPShadow::OnDied(AActor* Killer)
+{
+	CancelWindUp();
+	SetState(EGPShadowState::Dead);
+	GetCharacterMovement()->DisableMovement();
+	SetActorEnableCollision(false);
+	UGPAudio::PlayAt(this, EGPSound::InkBurst, GetActorLocation());
+	if (UGPDirectorSubsystem* Director = GetWorld()->GetSubsystem<UGPDirectorSubsystem>())
+	{
+		Director->OnShadowKilled(this, Killer);
+	}
+	// A burst of ink, and the eyes' light streaks into the player (section 14: the reward is the
+	// dead Shadow's light, in its color).
+	if (UGPEffectsSubsystem* Effects = GetWorld()->GetSubsystem<UGPEffectsSubsystem>())
+	{
+		Effects->Play(EGPEffect::InkSplash, GetActorLocation() + FVector(0, 0, 20), GP::EPaletteColor::Ink, Kind == EGPShadowKind::Boss ? 420.f : 260.f);
+		const FVector Eyes = Look.Head->GetComponentLocation();
+		switch (Kind)
+		{
+		case EGPShadowKind::RedEye: Effects->Streak(Eyes, GP::EPaletteColor::Crimson, 0.94f); break;
+		case EGPShadowKind::GreenEye: Effects->Streak(Eyes, GP::EPaletteColor::Emerald, 1.06f); break;
+		case EGPShadowKind::Boss:
+			Effects->Streak(Eyes + FVector(0, 8, 0), GP::EPaletteColor::Crimson, 0.8f);
+			Effects->Streak(Eyes - FVector(0, 8, 0), GP::EPaletteColor::Emerald, 0.f);
+			break;
+		}
+	}
+	// The body buckles and flattens into ink (Tick), then the actor goes.
+	DeathTime = GetWorld()->GetTimeSeconds();
+	Look.Restart(EGPClip::Death, false);
+	SetLifeSpan(0.4f);
+}
+
+void AGPShadow::UpdateLook(double Now, float DeltaTime)
+{
+	// One clip at a time, chosen from the state, crossfaded (FGPShadowLook, Tools/blender/shadow_anim.py).
+	// Posture on top: Red Eyes hunch a little; Green Eyes turn side-on while they aim.
+	const bool bAiming = State == EGPShadowState::WindingUp || Now < ActionUntil;
+	const float Hunch = Kind == EGPShadowKind::RedEye ? 6.f : 0.f;
+	const float Side = Kind == EGPShadowKind::GreenEye && bAiming ? 25.f : 0.f;
+	const float Speed = GetVelocity().Size2D();
+	const float RunRate = FMath::Clamp(Speed / 420.f, 0.6f, 1.8f);
+	if (Kind == EGPShadowKind::GreenEye && bAiming && Speed > 60.f && State != EGPShadowState::Staggered)
+	{
+		Look.Play(EGPClip::RunShoot, true, RunRate); // Green Eyes aim and shoot on the run
+	}
+	else if (State == EGPShadowState::Staggered)
+	{
+		Look.Play(EGPClip::Stagger, false);
+	}
+	else if (State == EGPShadowState::Transition)
+	{
+		Look.Play(EGPClip::Transition, true); // the Boss shudders through its 50% transition
+	}
+	else if (State == EGPShadowState::WindingUp)
+	{
+		// The clip is timed to end exactly on the strike, whatever the wind-up's length.
+		const EGPClip Clip = Kind == EGPShadowKind::RedEye ? EGPClip::WindUpRed
+			: Kind == EGPShadowKind::GreenEye ? EGPClip::WindUpGreen
+			: bPhaseTwo ? EGPClip::WindUpBossTwin : EGPClip::WindUpBoss;
+		Look.Play(Clip, false, Look.GetLength(Clip) / FMath::Max(0.05f, static_cast<float>(WindUp)));
+	}
+	else if (Now < ActionUntil)
+	{
+		Look.Play(ActionClip, false);
+	}
+	else
+	{
+		if (State != EGPShadowState::Rising && Speed > 60.f)
+		{
+			Look.Play(EGPClip::Run, true, RunRate);
+		}
+		else
+		{
+			Look.Play(EGPClip::Idle, true);
+		}
+	}
+	Look.SetPose(Hunch, Side, RiseLower, DeltaTime);
+}

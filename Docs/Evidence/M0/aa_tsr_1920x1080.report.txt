@@ -1,0 +1,11 @@
+outcome: quit after the set time
+build: Development, ruleset 1, engine 5.8.4-58902052+++UE5+Release-5.8
+rhi: Vulkan, adapter NVIDIA GeForce RTX 2060
+viewport: 1920x1080
+r.ForwardShading=0 r.AntiAliasingMethod=4 r.MSAACount=4 r.ScreenPercentage=100 t.MaxFPS=500
+look: color pass on, outline on
+ready after: 0.9 s
+screenshot: 1920x1080 written
+frames: 2874
+frame ms: median 6.66, p95 7.44, p99 11.94, max 479.04
+gpu ms: median 6.43, p95 6.93, p99 9.16

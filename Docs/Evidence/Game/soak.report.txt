@@ -1,0 +1,12 @@
+outcome: quit after the set time
+build: Shipping, ruleset 1, engine 5.8.4-58902052+++UE5+Release-5.8
+rhi: Vulkan, adapter NVIDIA GeForce RTX 2060
+viewport: 888x500
+r.ForwardShading=1 r.AntiAliasingMethod=3 r.MSAACount=4 r.ScreenPercentage=100 t.MaxFPS=165
+look: color pass on, outline on (depth only)
+ready after: 0.8 s
+screenshot: 888x500 written
+run: score 37015, wave 9, parries 30, blocks 0, hits taken 23, counters 14 (kills 8), shots 643 (hits 263), kills 127, deaths 4, retries 4
+frames: 98661
+frame ms: median 6.06, p95 6.06, p99 6.06, max 28.24
+gpu ms: median 2.00, p95 2.26, p99 2.75

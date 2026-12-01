@@ -1,0 +1,35 @@
+Gun & Parry
+Copyright © 2026–2027 Cinqic. All rights reserved.
+Developed by Markus Gillyard.
+
+This is proprietary software and content. The source code, game content, art, animation, sound,
+music, text, tools and documentation in this repository and in every Gun & Parry release are the
+exclusive property of Cinqic, unless a file or Docs/LICENSES.md names another owner.
+
+No license is granted. Except as the law allows without permission, you may not copy, modify,
+merge, publish, distribute, sublicense, sell, or create derivative works from any part of this
+repository or of the game, in whole or in part, without written permission from Cinqic.
+
+The repository is public so that it can be read. Being able to see the code is not permission to
+use it. GitHub's Terms of Service let GitHub users view and fork public repositories on GitHub;
+that is the only use permitted, and a fork carries no further rights.
+
+Each free release of the game may be downloaded and played for personal, non-commercial use. It
+may not be redistributed, re-uploaded or sold without written permission.
+
+Third-party components keep their own licenses and are not covered by this notice. They are
+listed in Docs/LICENSES.md, including:
+  - Unreal Engine (Epic Games): Unreal Engine EULA. No engine source code is in this repository.
+  - Noto Serif Display and Noto Sans (Google): SIL Open Font License 1.1
+    (SourceArt/Fonts/LICENSE-Noto.txt).
+  - FluidR3 GM soundfont, used to render the music: MIT license.
+  - MakeHuman base mesh and rig: CC0.
+
+Unreal and Unreal Engine are trademarks or registered trademarks of Epic Games, Inc. in the
+United States of America and elsewhere.
+
+THE SOFTWARE AND THE GAME ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.
+IN NO EVENT SHALL CINQIC OR MARKUS GILLYARD BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY
+ARISING FROM THE USE OF THE SOFTWARE OR THE GAME.
+
+Permission requests: contact Cinqic through the repository owner's GitHub profile.

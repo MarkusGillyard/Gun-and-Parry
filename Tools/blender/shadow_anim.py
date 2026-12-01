@@ -1,0 +1,598 @@
+"""The Shadow's animation clips, keyframed by code (First Direction section 14: "about 20 clips"). Copyright 2026-2027 Cinqic. All rights reserved.
+
+Used by build_shadow.py. Poses are written as plain intentions: a bone "swings" toward a direction
+(forward, up, out) by some degrees, measured from its rest direction, so a clip reads like a
+description of the movement. MPFB humans face -Y: forward is -Y, up +Z, the character's left +X.
+All clips are 30 frames per second; loops repeat their first frame at the end.
+
+How the clips avoid looking robotic (2026-12-01, after Markus's first play):
+- Nothing moves in lockstep. Each part has its own timing: the hips and spine lead, the arms
+  follow a beat later, the hands and fingers last (overlapping action). `window` gives each part
+  its own slice of the clip; `lag` delays a cycle.
+- Strikes overshoot and settle (`back`), recoils ring out and die (`ring`), and hits snap in fast
+  and recover slowly (`hit`), instead of every move being one smooth sine.
+- The hips carry weight: they bob twice per stride, sway over the standing foot and twist against
+  the shoulders. The pelvis is the one bone that also moves (Pose.move).
+- Idle breathes, shifts its weight and glances around, on loops of several different rhythms.
+- The first-person clips (FP*) move only the hands and fingers; the game swings the arms itself.
+"""
+import math
+
+import bpy
+from mathutils import Quaternion, Vector
+
+FPS = 30
+FWD = Vector((0, -1, 0))
+BACK = Vector((0, 1, 0))
+UP = Vector((0, 0, 1))
+DOWN = Vector((0, 0, -1))
+LEFT = Vector((1, 0, 0))    # the character's left
+RIGHT = Vector((-1, 0, 0))  # the character's right
+TAU = 2 * math.pi
+
+# Every bone a clip may move; the rest stay at their rest pose.
+FINGERS = ["thumb", "index", "middle", "ring", "pinky"]
+BODY_BONES = ["pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "head",
+              "clavicle_l", "upperarm_l", "lowerarm_l", "hand_l", "clavicle_r", "upperarm_r", "lowerarm_r", "hand_r",
+              "thigh_l", "calf_l", "foot_l", "thigh_r", "calf_r", "foot_r"] + [
+              "%s_%02d_%s" % (f, j, side) for f in FINGERS for j in (1, 2, 3) for side in ("l", "r")]
+MOVING_BONES = ["pelvis"]  # also keyed for location
+
+
+# ---- Timing curves ----
+
+def clamp01(x):
+    return max(0.0, min(1.0, x))
+
+
+def ease(x):
+    """Smoothstep: starts and stops gently."""
+    x = clamp01(x)
+    return x * x * (3 - 2 * x)
+
+
+def back(x, s=1.7):
+    """Gets there fast, passes a little, settles: a strike with weight behind it."""
+    x = clamp01(x)
+    if x >= 1.0:
+        return 1.0
+    y = x - 1.0
+    return 1.0 + y * y * ((s + 1.0) * y + s)
+
+
+def window(f, n, start, end):
+    """Progress 0..1 through the part of a clip between fractions start and end."""
+    x = f / max(1, n - 1)
+    return clamp01((x - start) / max(1e-6, end - start))
+
+
+def ring(x, rate=5.0, freq=9.0):
+    """An impulse that kicks, swings back a little past rest and dies (a recoil)."""
+    x = max(0.0, x)
+    return math.exp(-rate * x) * math.sin(freq * x) / 0.62
+
+
+def hit(x, attack=0.45):
+    """A hit: snaps in fast, eases out slowly, back to 0 at the end."""
+    x = clamp01(x)
+    return math.sin(math.pi * x ** attack)
+
+
+def wave(t, cycles=1, phase=0.0):
+    """A loop-safe sine: whole cycles over the clip, phase in cycles."""
+    return math.sin(TAU * (cycles * t - phase))
+
+
+class Pose:
+    """Accumulates rotations (and the pelvis's movement) for one frame."""
+
+    def __init__(self, rig):
+        self.rig = rig
+        self.q = {}
+        self.loc = {}
+
+    def swing(self, bone, toward, degrees):
+        """Rotates bone so its tip moves toward a direction, by degrees (from its rest direction)."""
+        if abs(degrees) < 1e-6:
+            return self
+        if bone.startswith("upperarm_"):
+            # A real shoulder: the clavicle takes a fifth of every arm swing, so the armpit and the
+            # shoulder blade do not tear when the arm rises far from its rest.
+            # Backward swings fold the rear armpit, so the shoulder blade takes more of those.
+            backward = toward.dot(BACK) * degrees > 0.5 * abs(degrees)
+            share = 0.45 if backward else 0.2
+            self._swing(bone.replace("upperarm_", "clavicle_"), toward, share * degrees)
+            degrees *= 1.0 - share
+        return self._swing(bone, toward, degrees)
+
+    def _swing(self, bone, toward, degrees):
+        b = self.rig.data.bones[bone]
+        rest = b.matrix_local.to_3x3()
+        along = (rest @ Vector((0, 1, 0))).normalized()
+        axis = along.cross(toward)
+        if axis.length < 1e-6:
+            return self
+        q_arm = Quaternion(axis.normalized(), math.radians(degrees))
+        rq = rest.to_quaternion()
+        self._add(bone, rq.inverted() @ q_arm @ rq)
+        return self
+
+    def twist(self, bone, degrees):
+        """Rotates bone about its own length (a torso turning, a forearm rolling)."""
+        if abs(degrees) > 1e-6:
+            self._add(bone, Quaternion((0, 1, 0), math.radians(degrees)))
+        return self
+
+    def move(self, bone, offset):
+        """Moves a bone (the pelvis) by an offset in metres, in the character's space."""
+        self.loc[bone] = self.loc.get(bone, Vector()) + offset
+        return self
+
+    def _add(self, bone, q):
+        self.q[bone] = self.q.get(bone, Quaternion()) @ q
+
+    def curl(self, finger, side, degrees, joints=(1, 2, 3)):
+        """Bends a finger's joints toward the palm; the tip joints a little more than the knuckle."""
+        for j in joints:
+            bone = "%s_%02d_%s" % (finger, j, side)
+            if bone in self.rig.data.bones:
+                self._swing(bone, palm_normal(self.rig, side, finger == "thumb"), degrees * (0.8 if j == 1 else 1.0))
+        return self
+
+    def hand(self, side, shape, amount=1.0):
+        """'relaxed' (a soft curl), 'fist', or 'gun' (the Finger Gun: index out, thumb up, the rest
+        curled). Amount scales it, so two shapes can be blended (relaxed x (1 - a) + gun x a)."""
+        if amount <= 0.0:
+            return self
+        for finger, degrees in SHAPES[shape].items():
+            self.curl(finger, side, degrees * amount)
+        return self
+
+
+SHAPES = {
+    "relaxed": {"thumb": 8, "index": 12, "middle": 15, "ring": 17, "pinky": 19},
+    "fist": {"thumb": 40, "index": 82, "middle": 86, "ring": 88, "pinky": 90},
+    "gun": {"thumb": -10, "index": 3, "middle": 90, "ring": 90, "pinky": 90},
+}
+
+
+_PALM = {}
+
+
+def palm_normal(rig, side, thumb=False):
+    """The direction a finger curls toward: out of the palm, from the hand's rest pose."""
+    key = (side, thumb)
+    if key not in _PALM:
+        bones = rig.data.bones
+        hand = bones["hand_" + side]
+        along = (hand.tail_local - hand.head_local).normalized()
+        across = (bones["index_01_" + side].head_local - bones["pinky_01_" + side].head_local).normalized()
+        # Left and right hands are mirror images: the palm side flips with the side.
+        normal = along.cross(across) if side == "l" else across.cross(along)
+        _PALM[(side, False)] = normal.normalized()
+        # The thumb folds across the palm, toward the little finger.
+        _PALM[(side, True)] = ((normal.normalized() - across) * 0.5).normalized()
+    return _PALM[key]
+
+
+def fingers_alive(p, side, shape, t, amount=1.0, cycles=1):
+    """A hand shape that is never quite still: each finger drifts a few degrees on its own phase."""
+    for k, finger in enumerate(FINGERS):
+        base = SHAPES[shape][finger]
+        drift = 3.0 if base < 60 else 1.5  # curled fingers are pressed in; they move less
+        p.curl(finger, side, (base + drift * wave(t, cycles, 0.13 * k + (0.5 if side == "l" else 0.0))) * amount)
+    return p
+
+
+# ---- Locomotion ----
+
+def run_cycle(p, t, lean, arms=True):
+    """Shared by the run and the run while aiming: t in [0, 1) over one stride (two steps).
+
+    The left foot lands at t = 0.25 and the right at 0.75. The hips drop as each foot lands, sway
+    over it and twist with the leg that swings through; the shoulders twist the other way; the arms
+    swing a beat behind the legs; the head stays steady on the target.
+    """
+    s = wave(t)
+    # Legs: a pure sine plus a little of its octave, so the push-off is quicker than the swing.
+    thigh = 36 * s + 5 * wave(t, 2, 0.1)
+    p.swing("thigh_l", FWD, thigh).swing("thigh_r", FWD, -thigh)
+    # The knee folds most as the leg recovers (swings forward), a beat after the push.
+    p.swing("calf_l", BACK, 14 + 64 * max(0.0, -wave(t, 1, 0.07)))
+    p.swing("calf_r", BACK, 14 + 64 * max(0.0, wave(t, 1, 0.07)))
+    # Toes up as the foot reaches forward, pointed as it pushes off behind.
+    p.swing("foot_l", UP, 12 * max(0.0, s) - 10 * max(0.0, -wave(t, 1, -0.1)))
+    p.swing("foot_r", UP, 12 * max(0.0, -s) - 10 * max(0.0, wave(t, 1, -0.1)))
+    # Hips: down on each landing (2.5 cm), over the standing foot (1.5 cm), turning with the legs.
+    drop = 0.5 * (1.0 - math.cos(2 * TAU * t))  # 0 at the passing pose, 1 at each landing
+    p.move("pelvis", DOWN * (0.025 * drop) + LEFT * (0.015 * s))
+    p.twist("pelvis", -7 * s)
+    # Shoulders against the hips, a touch late; the head turns back so the eyes stay forward.
+    p.swing("spine_01", FWD, lean + 2.5 * drop)
+    p.twist("spine_02", 9 * wave(t, 1, 0.04))
+    p.twist("head", -4 * wave(t, 1, 0.06))
+    p.swing("head", BACK, lean * 0.6 + 1.5 * drop)
+    if arms:
+        a = wave(t, 1, 0.06)
+        p.swing("upperarm_l", FWD, -32 * a).swing("upperarm_r", FWD, 32 * a)
+        # Elbows bend more as the arm comes forward; the hands trail a little more.
+        p.swing("lowerarm_l", FWD, 55 + 18 * max(0.0, -a)).swing("lowerarm_r", FWD, 55 + 18 * max(0.0, a))
+        p.swing("hand_l", FWD, -6 * wave(t, 1, 0.14)).swing("hand_r", FWD, 6 * wave(t, 1, 0.14))
+
+
+def strafe(p, t, direction):
+    """A sidestep cycle toward direction (LEFT or RIGHT): the legs open and close sideways, the
+    hips sway onto the leading foot and dip as each foot lands."""
+    s = wave(t)
+    lead, trail = ("l", "r") if direction is LEFT else ("r", "l")
+    p.swing("thigh_" + lead, direction, 24 * max(0.0, s)).swing("thigh_" + trail, direction, -15 * max(0.0, -s))
+    p.swing("calf_" + lead, BACK, 10 + 32 * max(0.0, wave(t, 1, 0.06))).swing("calf_" + trail, BACK, 10 + 32 * max(0.0, -wave(t, 1, 0.06)))
+    p.swing("thigh_l", FWD, 6).swing("thigh_r", FWD, 6)
+    drop = 0.5 * (1.0 - math.cos(2 * TAU * t))
+    p.move("pelvis", DOWN * (0.02 * drop) + direction * (0.02 * s))
+    p.swing("upperarm_l", LEFT, 8 + 3 * wave(t, 1, 0.1)).swing("upperarm_r", RIGHT, 8 - 3 * wave(t, 1, 0.1))
+    p.swing("lowerarm_l", FWD, 30).swing("lowerarm_r", FWD, 30)
+    p.swing("spine_01", direction, 4 * wave(t, 1, 0.05)).swing("spine_01", FWD, 6)
+    p.swing("head", direction, -3 * wave(t, 1, 0.08))  # the head stays level
+
+
+# ---- Clips: name: (frames, loop, function(pose, frame, frames)) ----
+
+def _idle(p, f, n):
+    # Three seconds: one breath cycle per second and a half, one weight shift, a glance around.
+    t = f / n
+    breath = wave(t, 2)
+    shift = wave(t, 1, 0.2)
+    p.move("pelvis", LEFT * (0.01 * shift) + DOWN * (0.004 * abs(shift)))
+    p.swing("pelvis", LEFT, 1.5 * shift)
+    # The unweighted knee softens.
+    p.swing("calf_l", BACK, 4 + 5 * max(0.0, -shift)).swing("calf_r", BACK, 4 + 5 * max(0.0, shift))
+    p.swing("spine_01", LEFT, -1.2 * shift)  # the torso balances over the hips
+    p.swing("spine_02", FWD, 1.5 * breath).swing("spine_03", BACK, 1.2 * breath)
+    p.swing("head", BACK, 1.0 * breath + 1.5 * wave(t, 1, 0.4))
+    p.twist("head", 5 * wave(t, 1, 0.65) + 2 * wave(t, 3, 0.1))
+    p.swing("upperarm_l", LEFT, 4 + 1.2 * breath).swing("upperarm_r", RIGHT, 4 + 1.2 * wave(t, 2, 0.1))
+    p.swing("lowerarm_l", FWD, 8 + 2.5 * wave(t, 1, 0.3)).swing("lowerarm_r", FWD, 8 + 2.5 * wave(t, 1, 0.8))
+    fingers_alive(p, "l", "relaxed", t, cycles=2)
+    fingers_alive(p, "r", "relaxed", t, cycles=2)
+
+
+def _run(p, f, n):
+    t = f / n
+    fingers_alive(p, "l", "relaxed", t)
+    fingers_alive(p, "r", "relaxed", t)
+    run_cycle(p, t, 10)
+
+
+def _windup_red(p, f, n):
+    # The arm draws back and the body coils: a dry scrape, 0.5 s. The hips and knees go first,
+    # the torso twists after them, the arm draws back last and the fist closes at the end.
+    legs = ease(window(f, n, 0.0, 0.55))
+    body = ease(window(f, n, 0.05, 0.8))
+    arm = ease(window(f, n, 0.2, 1.0))
+    grip = ease(window(f, n, 0.5, 1.0))
+    p.hand("r", "relaxed", 1 - grip).hand("r", "fist", grip).hand("l", "relaxed")
+    p.move("pelvis", DOWN * (0.05 * legs))
+    p.swing("thigh_l", FWD, 22 * legs).swing("thigh_r", FWD, 12 * legs).swing("calf_l", BACK, 38 * legs).swing("calf_r", BACK, 28 * legs)
+    p.twist("spine_02", -25 * body).swing("spine_01", FWD, 12 * body).twist("head", 12 * body)
+    p.swing("upperarm_r", BACK, 70 * arm).swing("upperarm_r", RIGHT, 15 * arm).swing("lowerarm_r", FWD, 75 * arm)
+    p.swing("upperarm_l", FWD, 25 * body).swing("lowerarm_l", FWD, 40 * body)
+
+
+def _lunge_red(p, f, n):
+    # The strike: the body drives first, the fist a frame behind, both overshoot and settle, then
+    # the body follows through a little further.
+    body = back(f / 4.0, 1.4)
+    arm = back((f - 1) / 4.0, 2.0)
+    follow = ease(window(f, n, 0.45, 1.0))
+    p.hand("r", "fist").hand("l", "relaxed")
+    p.move("pelvis", DOWN * (0.05 * (1 - body) + 0.03 * body) + FWD * (0.06 * body))
+    p.swing("upperarm_r", FWD, 95 * arm).swing("lowerarm_r", FWD, 10 * arm)
+    p.swing("spine_01", FWD, 25 * body + 4 * follow).twist("spine_02", 20 * body + 3 * follow)
+    p.swing("thigh_r", FWD, 35 * body).swing("thigh_l", FWD, -20 * body).swing("calf_l", BACK, 35 * body)
+    p.swing("upperarm_l", FWD, -25 * arm)
+    p.swing("head", BACK, 8 * body)  # eyes stay on the target as the body pitches forward
+
+
+def _windup_green(p, f, n):
+    # Side-on, the finger pointed at the target: a rising whistle, 0.6 s. The torso turns first,
+    # the arm rises after it and the hand forms the gun on the way up.
+    body = ease(window(f, n, 0.0, 0.6))
+    arm = back(window(f, n, 0.15, 1.0), 1.2)
+    shape = ease(window(f, n, 0.1, 0.55))
+    p.hand("r", "relaxed", 1 - shape).hand("r", "gun", shape).hand("l", "relaxed")
+    p.swing("upperarm_r", FWD, 88 * arm).swing("upperarm_r", LEFT, 6 * arm)
+    p.twist("spine_02", 18 * body).twist("pelvis", 6 * body).swing("head", RIGHT, 6 * body)
+    p.swing("upperarm_l", LEFT, 6 + 4 * body)
+    p.move("pelvis", DOWN * (0.015 * body))
+
+
+def _shoot(p, f, n):
+    # The shot rings through the arm: it kicks up, swings back a touch past aim and settles; the
+    # wrist flicks a frame later, the shoulders rock back.
+    x = f / max(1, n - 1)
+    kick = ring(x * 1.2)
+    flick = ring(max(0.0, x * 1.2 - 0.08))
+    p.hand("r", "gun").hand("l", "relaxed")
+    p.curl("thumb", "r", 30 * max(0.0, ring(x * 1.4, 7.0, 10.0)))  # the thumb drops like a hammer
+    p.swing("upperarm_r", FWD, 88 + 16 * kick).swing("lowerarm_r", FWD, 9 * kick).swing("hand_r", UP, 10 * flick)
+    p.twist("spine_02", 18).swing("spine_02", BACK, 4 * kick).swing("head", BACK, 2 * flick)
+
+
+def _windup_boss(p, f, n):
+    # The arm raised high at the player: a deep bell, 0.75 s. The Boss rears back, then the arm
+    # climbs, the gun forming as it rises.
+    body = ease(window(f, n, 0.0, 0.7))
+    arm = back(window(f, n, 0.15, 1.0), 1.1)
+    shape = ease(window(f, n, 0.1, 0.5))
+    p.hand("r", "relaxed", 1 - shape).hand("r", "gun", shape).hand("l", "fist", body)
+    p.swing("upperarm_r", FWD, 165 * arm).swing("lowerarm_r", FWD, 10 * arm)
+    p.swing("spine_01", BACK, 8 * body).swing("head", BACK, 6 * body)
+    p.move("pelvis", DOWN * (0.03 * body))
+    p.swing("calf_l", BACK, 10 * body).swing("calf_r", BACK, 10 * body)
+
+
+def _windup_boss_twin(p, f, n):
+    # Phase 2: both hands become Hand Cannons, the left a beat behind the right.
+    body = ease(window(f, n, 0.0, 0.6))
+    p.hand("l", "gun").hand("r", "gun")
+    for side, start in (("r", 0.1), ("l", 0.25)):
+        a = back(window(f, n, start, 1.0), 1.1)
+        p.swing("upperarm_" + side, FWD, 155 * a).swing("lowerarm_" + side, FWD, 10 * a)
+    p.swing("spine_01", BACK, 10 * body)
+    p.move("pelvis", DOWN * (0.03 * body))
+
+
+def _stagger(p, f, n):
+    # Rocked by a parry: the head snaps back first, the spine follows, the arms fly out late and
+    # wobble, the knees give; everything recovers slowly.
+    x = f / max(1, n - 1)
+    head = hit(x, 0.35)
+    body = hit(x, 0.5)
+    arms = hit(x, 0.7) + 0.15 * math.sin(3 * math.pi * x) * (1 - x)
+    knees = hit(x, 0.6)
+    p.hand("l", "relaxed").hand("r", "relaxed")
+    for finger in FINGERS[1:]:
+        p.curl(finger, "l", -12 * arms).curl(finger, "r", -12 * arms)  # fingers splay with the shock
+    p.swing("spine_01", BACK, 22 * body).swing("head", BACK, 25 * head).twist("head", 8 * head)
+    p.swing("upperarm_l", LEFT, 40 * arms).swing("upperarm_r", RIGHT, 40 * arms)
+    p.swing("lowerarm_l", FWD, 30 * arms).swing("lowerarm_r", FWD, 30 * arms)
+    p.swing("calf_l", BACK, 20 * knees).swing("calf_r", BACK, 20 * knees)
+    p.move("pelvis", DOWN * (0.05 * knees) + BACK * (0.04 * body))
+
+
+def _defend(p, f, n):
+    # The player's block and parry: the left forearm up across the face, a little past and back.
+    a = back(f / max(1, n - 1), 1.6)
+    grip = ease(f / max(1, n - 2))
+    p.hand("l", "relaxed", 1 - grip).hand("l", "fist", grip).hand("r", "gun")
+    p.swing("upperarm_l", FWD, 70 * a).swing("upperarm_l", RIGHT, 35 * a).swing("lowerarm_l", FWD, 100 * a)
+    p.twist("spine_02", 10 * a)
+
+
+def _point(p, f, n):
+    # The player's Finger Gun aimed forward.
+    a = back(f / max(1, n - 1), 1.3)
+    p.hand("r", "gun").hand("l", "relaxed")
+    p.swing("upperarm_r", FWD, 88 * a).swing("upperarm_r", LEFT, 8 * a)
+
+
+def _reload(p, f, n):
+    # The Shadow blows on its fingertip (section 6, 0.9 s): the Finger Gun raised to the face, the
+    # head tipping toward it, a little shake as it blows, then back down.
+    up = ease(window(f, n, 0.0, 0.35)) * ease(1 - window(f, n, 0.75, 1.0))
+    head = ease(window(f, n, 0.1, 0.4)) * ease(1 - window(f, n, 0.7, 0.95))
+    blow = math.sin(math.pi * window(f, n, 0.4, 0.7)) * math.sin(6 * math.pi * window(f, n, 0.4, 0.7))
+    p.hand("r", "gun").hand("l", "relaxed")
+    p.swing("upperarm_r", FWD, 45 * up).swing("upperarm_r", LEFT, 28 * up).swing("lowerarm_r", FWD, 125 * up)
+    p.swing("hand_r", UP, 4 * blow)
+    p.swing("head", FWD, 10 * head).twist("spine_02", 8 * up)
+
+
+def _death(p, f, n):
+    # A dying Shadow buckles and folds forward as it melts into ink (the body also flattens in
+    # game): the knees go, then the spine, the head drops last and the arms swing loose.
+    legs = back(window(f, n, 0.0, 0.6), 1.2)
+    body = ease(window(f, n, 0.1, 0.8))
+    head = ease(window(f, n, 0.25, 1.0))
+    arms = back(window(f, n, 0.15, 1.0), 2.0)
+    p.hand("l", "relaxed").hand("r", "relaxed")
+    p.swing("thigh_l", FWD, 40 * legs).swing("thigh_r", FWD, 35 * legs).swing("calf_l", BACK, 80 * legs).swing("calf_r", BACK, 75 * legs)
+    p.move("pelvis", DOWN * (0.22 * legs))
+    p.swing("spine_01", FWD, 35 * body).swing("spine_02", FWD, 15 * body).swing("head", FWD, 25 * head)
+    p.swing("upperarm_l", LEFT, 25 * arms).swing("upperarm_r", RIGHT, 25 * arms).swing("lowerarm_l", FWD, 20 * arms).swing("lowerarm_r", FWD, 20 * arms)
+
+
+def _transition(p, f, n):
+    # The Boss at half health: arms flung wide, the whole body shuddering (a loop), each part on
+    # its own tremor.
+    t = f / n
+    j = wave(t, 3)
+    k = wave(t, 4, 0.3)
+    p.hand("l", "gun").hand("r", "gun")
+    p.swing("upperarm_l", LEFT, 55 + 6 * j).swing("upperarm_r", RIGHT, 55 - 6 * k).swing("lowerarm_l", FWD, 20 + 4 * k).swing("lowerarm_r", FWD, 20 + 4 * j)
+    p.swing("spine_01", BACK, 14 + 3 * j).swing("head", BACK, 30 + 5 * k).twist("spine_02", 5 * j)
+    p.swing("calf_l", BACK, 12).swing("calf_r", BACK, 12)
+    p.move("pelvis", DOWN * (0.03 + 0.008 * k))
+
+
+def _bounce(p, f, n):
+    # In the air: knees tuck (fast, a touch past and back), arms rise for balance a beat later.
+    legs = back(f / max(1, n - 1), 1.5)
+    arms = ease(window(f, n, 0.2, 1.0))
+    p.hand("l", "relaxed").hand("r", "gun")
+    p.swing("thigh_l", FWD, 55 * legs).swing("thigh_r", FWD, 40 * legs).swing("calf_l", BACK, 85 * legs).swing("calf_r", BACK, 70 * legs)
+    p.swing("upperarm_l", LEFT, 35 * arms).swing("upperarm_r", RIGHT, 25 * arms).swing("lowerarm_l", FWD, 30 * arms).swing("lowerarm_r", FWD, 30 * arms)
+    p.swing("spine_01", FWD, 8 * legs)
+
+
+def _strafe_left(p, f, n):
+    t = f / n
+    fingers_alive(p, "l", "relaxed", t)
+    fingers_alive(p, "r", "relaxed", t)
+    strafe(p, t, LEFT)
+
+
+def _strafe_right(p, f, n):
+    t = f / n
+    fingers_alive(p, "l", "relaxed", t)
+    fingers_alive(p, "r", "relaxed", t)
+    strafe(p, t, RIGHT)
+
+
+def _run_shoot(p, f, n):
+    # Running while aiming the Finger Gun (the Green Eye shoots on the run; so does the player):
+    # the legs run, the aiming arm stays on target with only the bob of the stride in it.
+    t = f / n
+    p.hand("r", "gun")
+    fingers_alive(p, "l", "relaxed", t)
+    run_cycle(p, t, 6, arms=False)
+    a = wave(t, 1, 0.06)
+    p.swing("upperarm_l", FWD, -28 * a).swing("lowerarm_l", FWD, 55 + 15 * max(0.0, -a))
+    p.swing("upperarm_r", FWD, 88 + 2 * math.cos(2 * TAU * t)).swing("upperarm_r", LEFT, 6).twist("spine_02", 14)
+
+
+def _parry(p, f, n):
+    # The parry snap: the left forearm whips outward across the body, sharper than the block.
+    a = back(min(1.0, f / 2.0), 2.2)
+    p.hand("l", "fist").hand("r", "gun")
+    p.swing("upperarm_l", FWD, 75 * a).swing("upperarm_l", RIGHT, 20 * a).swing("lowerarm_l", FWD, 60 * a)
+    p.twist("spine_02", -14 * a).swing("head", BACK, 4 * a)
+
+
+def _hurt(p, f, n):
+    # Hit: the head snaps back first, the chest follows, the left arm flinches up.
+    x = f / max(1, n - 1)
+    head = hit(x, 0.35)
+    body = hit(x, 0.55)
+    p.hand("l", "relaxed").hand("r", "gun")
+    p.swing("spine_01", BACK, 12 * body).swing("spine_02", BACK, 8 * body).swing("head", BACK, 18 * head)
+    p.swing("upperarm_l", LEFT, 15 * body).swing("lowerarm_l", FWD, 25 * body)
+    p.move("pelvis", BACK * (0.02 * body))
+
+
+# ---- First person: the hands only (the game moves the arms on springs) ----
+
+def _fp_idle(p, f, n):
+    # The Finger Gun held ready, the left hand loose; never quite still.
+    t = f / n
+    fingers_alive(p, "r", "gun", t, cycles=2)
+    fingers_alive(p, "l", "relaxed", t, cycles=2)
+    p.swing("hand_r", UP, 1.5 * wave(t, 2, 0.2)).swing("hand_l", UP, 1.5 * wave(t, 2, 0.7))
+
+
+def _fp_shot(side):
+    other = "l" if side == "r" else "r"
+
+    def clip(p, f, n):
+        # A shot: the thumb drops like a hammer and springs back, the index flicks up past straight
+        # and settles, the wrist cocks a frame later.
+        x = f / max(1, n - 1)
+        hammer = max(0.0, ring(x * 1.3, 6.0, 10.0))
+        flick = ring(x * 1.2)
+        wrist = ring(max(0.0, x * 1.2 - 0.1))
+        p.hand(side, "gun")
+        p.curl("thumb", side, 38 * hammer)
+        p.curl("index", side, -8 * flick)
+        for k, finger in enumerate(("middle", "ring", "pinky")):
+            p.curl(finger, side, -4 * ring(max(0.0, x * 1.2 - 0.05 * k)))  # the grip squeezes and lets go
+        p.swing("hand_" + side, UP, 9 * wrist)
+        p.hand(other, "gun")  # the other hand is hidden in first person; Rage holds both as guns
+        return p
+    return clip
+
+
+def _fp_rage(p, f, n):
+    # Shadow Rage: both hands are Hand Cannons.
+    t = f / n
+    fingers_alive(p, "r", "gun", t, cycles=2)
+    fingers_alive(p, "l", "gun", t, cycles=2)
+    p.swing("hand_r", UP, 1.5 * wave(t, 2, 0.2)).swing("hand_l", UP, 1.5 * wave(t, 2, 0.7))
+
+
+def _fp_defend(p, f, n):
+    # The left hand closes as the forearm comes up: the index first, the little finger last, the
+    # thumb wrapping over them.
+    for k, finger in enumerate(FINGERS[1:]):
+        x = back(window(f, n, 0.08 * k, 0.7 + 0.08 * k), 1.3)
+        p.curl(finger, "l", SHAPES["relaxed"][finger] * (1 - x) + SHAPES["fist"][finger] * x)
+    x = ease(window(f, n, 0.3, 1.0))
+    p.curl("thumb", "l", SHAPES["relaxed"]["thumb"] * (1 - x) + SHAPES["fist"]["thumb"] * x)
+    p.swing("hand_l", UP, 6 * ease(f / max(1, n - 1)))
+    p.hand("r", "gun")
+
+
+CLIPS = {
+    "Idle": (90, True, _idle),
+    "Run": (20, True, _run),
+    "WindUpRed": (15, False, _windup_red),
+    "LungeRed": (12, False, _lunge_red),
+    "WindUpGreen": (18, False, _windup_green),
+    "Shoot": (10, False, _shoot),
+    "WindUpBoss": (22, False, _windup_boss),
+    "WindUpBossTwin": (20, False, _windup_boss_twin),
+    "Stagger": (24, False, _stagger),
+    "Defend": (6, False, _defend),
+    "Point": (6, False, _point),
+    "Reload": (27, False, _reload),
+    "Death": (12, False, _death),
+    "Transition": (20, True, _transition),
+    "Bounce": (8, False, _bounce),
+    "StrafeLeft": (20, True, _strafe_left),
+    "StrafeRight": (20, True, _strafe_right),
+    "RunShoot": (20, True, _run_shoot),
+    "Parry": (6, False, _parry),
+    "Hurt": (9, False, _hurt),
+    "FPIdle": (90, True, _fp_idle),
+    "FPShootR": (8, False, _fp_shot("r")),
+    "FPShootL": (8, False, _fp_shot("l")),
+    "FPRage": (90, True, _fp_rage),
+    "FPDefend": (5, False, _fp_defend),
+}
+
+
+def _location_key(rig, bone, offset):
+    """The pose-bone location for a move given in armature space (the pelvis's parent is unposed)."""
+    rest = rig.data.bones[bone].matrix_local.to_3x3()
+    return rest.inverted() @ offset
+
+
+def make_actions(rig):
+    """Creates one action per clip on rig. Returns {name: (action, frames)}."""
+    rig.animation_data_create()
+    for pb in rig.pose.bones:
+        pb.rotation_mode = "QUATERNION"
+    made = {}
+    for name, (frames, loop, fn) in CLIPS.items():
+        action = bpy.data.actions.new("AN_Shadow_" + name)
+        action.use_fake_user = True
+        rig.animation_data.action = action
+        last = frames if loop else frames - 1
+        for f in range(0, last + 1):
+            pose = Pose(rig)
+            fn(pose, f % frames, frames)
+            for bone in BODY_BONES:
+                pb = rig.pose.bones[bone]
+                pb.rotation_quaternion = pose.q.get(bone, Quaternion())
+                pb.keyframe_insert("rotation_quaternion", frame=f)
+            for bone in MOVING_BONES:
+                pb = rig.pose.bones[bone]
+                pb.location = _location_key(rig, bone, pose.loc.get(bone, Vector()))
+                pb.keyframe_insert("location", frame=f)
+        made[name] = (action, last)
+    rig.animation_data.action = None
+    for bone in MOVING_BONES:
+        rig.pose.bones[bone].location = (0, 0, 0)
+    return made
+
+
+def pose_at(rig, name, frame):
+    """Poses rig at a clip's frame (for review renders)."""
+    frames, _, fn = CLIPS[name]
+    pose = Pose(rig)
+    fn(pose, frame, frames)
+    for pb in rig.pose.bones:
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = pose.q.get(pb.name, Quaternion())
+        pb.location = _location_key(rig, pb.name, pose.loc[pb.name]) if pb.name in pose.loc else Vector()
+    bpy.context.view_layer.update()

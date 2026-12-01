@@ -1,0 +1,42 @@
+tsr_1920x1080 exit 0
+  colors: PASS: 45 swatches; every pixel of the frame is on the palette
+  GPU memory peak: 1137 MiB
+  r.ForwardShading=0 r.AntiAliasingMethod=4 r.MSAACount=4 r.ScreenPercentage=100 t.MaxFPS=500
+  look: color pass on, outline on
+  frame ms: median 6.66, p95 7.44, p99 11.94, max 479.04
+  gpu ms: median 6.43, p95 6.93, p99 9.16
+msaa_1920x1080 exit 0
+  colors: PASS: 45 swatches; every pixel of the frame is on the palette
+  GPU memory peak: 941 MiB
+  r.ForwardShading=1 r.AntiAliasingMethod=3 r.MSAACount=4 r.ScreenPercentage=100 t.MaxFPS=500
+  look: color pass on, outline on (depth only)
+  frame ms: median 2.00, p95 2.13, p99 3.49, max 4679.35
+  gpu ms: median 1.80, p95 1.82, p99 1.85
+none_1920x1080 exit 0
+  colors: PASS: 45 swatches; every pixel of the frame is on the palette
+  GPU memory peak: 813 MiB
+  r.ForwardShading=0 r.AntiAliasingMethod=0 r.MSAACount=4 r.ScreenPercentage=100 t.MaxFPS=500
+  look: color pass on, outline on
+  frame ms: median 2.00, p95 2.00, p99 2.00, max 416.45
+  gpu ms: median 1.69, p95 1.72, p99 1.73
+tsr_3440x1440 exit 0
+  colors: PASS: 45 swatches; every pixel of the frame is on the palette
+  GPU memory peak: 1501 MiB
+  r.ForwardShading=0 r.AntiAliasingMethod=4 r.MSAACount=4 r.ScreenPercentage=100 t.MaxFPS=500
+  look: color pass on, outline on
+  frame ms: median 14.60, p95 14.96, p99 27.29, max 635.99
+  gpu ms: median 14.43, p95 14.51, p99 15.70
+msaa_3440x1440 exit 0
+  colors: PASS: 45 swatches; every pixel of the frame is on the palette
+  GPU memory peak: 1339 MiB
+  r.ForwardShading=1 r.AntiAliasingMethod=3 r.MSAACount=4 r.ScreenPercentage=100 t.MaxFPS=500
+  look: color pass on, outline on (depth only)
+  frame ms: median 3.69, p95 3.86, p99 5.50, max 491.25
+  gpu ms: median 3.46, p95 3.50, p99 3.55
+none_3440x1440 exit 0
+  colors: PASS: 45 swatches; every pixel of the frame is on the palette
+  GPU memory peak: 953 MiB
+  r.ForwardShading=0 r.AntiAliasingMethod=0 r.MSAACount=4 r.ScreenPercentage=100 t.MaxFPS=500
+  look: color pass on, outline on
+  frame ms: median 3.44, p95 3.69, p99 5.01, max 494.94
+  gpu ms: median 3.20, p95 3.21, p99 3.22

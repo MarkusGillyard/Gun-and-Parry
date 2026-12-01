@@ -1,0 +1,380 @@
+#!/usr/bin/env python3
+"""Synthesizes every sound effect in Gun & Parry (First Direction section 15) as 16-bit
+mono WAV files. Copyright 2026-2027 Cinqic. All rights reserved.
+
+    python3 -I Tools/audio/make_sounds.py [out dir]   (default SourceArt/Audio/Game)
+    Tools/ue.sh editor_py Tools/editor/import_audio.py
+
+Everything is made here from oscillators and seeded noise, so it is our own work: no third-party
+license, the same files every run. Standard library only. Replaces the M1 placeholders: same asset
+names, plus the reward chime, warnings, the Boss's knock and the "Pew pew" set.
+
+The music is composed and rendered by make_music.py.
+"""
+import math
+import os
+import random
+import struct
+import sys
+import wave
+
+RATE = 44100
+TAU = 2 * math.pi
+OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "..", "..", "SourceArt", "Audio", "Game")
+
+
+# ---- Writing ----
+
+# Loudness by role (RMS dBFS): the wind-ups and the parry speak loudest, the bounce stays gentle
+# for its 500th time (section 15's mixing order). Peaks above -1 dBFS are softly limited.
+LOUDNESS = {
+    "S_WindUpRed": -12, "S_WindUpGreen": -13, "S_WindUpBoss": -12, "S_KnockBoss": -13,
+    "S_ParryRing": -13, "S_Cannon": -12, "S_FingerShot": -15, "S_PewShot": -15, "S_PewCannon": -13,
+    "S_Block": -16, "S_InkBurst": -16, "S_Reward": -19, "S_Bounce": -19, "S_Hurt": -15,
+    "S_Reload": -21, "S_RageOn": -12, "S_RageOff": -16, "S_EnemyShot": -17,
+    "S_LowAmmo": -18, "S_LowHealth": -16, "S_RageReady": -16,
+    "S_Hit": -16, "S_Kill": -14, "S_Step": -27, "S_Land": -20,
+}
+CEILING = 10 ** (-1 / 20)
+
+
+def write(name, samples, peak_db=-1.0):
+    if name in LOUDNESS:
+        rms = math.sqrt(sum(s * s for s in samples) / len(samples)) or 1e-9
+        scale = 10 ** (LOUDNESS[name] / 20) / rms
+        # A one-shot ends at silence: a 10 ms fade so a cut tail never clicks.
+        f = n(0.01)
+        total = len(samples)
+        samples = [s * scale * (min(1.0, (total - 1 - i) / f)) for i, s in enumerate(samples)]
+        samples = [CEILING * math.tanh(s / CEILING) for s in samples]
+        scale = 1.0
+    else:
+        peak = max(1e-9, max(abs(s) for s in samples))
+        scale = 10 ** (peak_db / 20) / peak
+    os.makedirs(OUT, exist_ok=True)
+    path = os.path.join(OUT, name + ".wav")
+    data = bytearray()
+    for s in samples:
+        data += struct.pack("<h", int(max(-1.0, min(1.0, s * scale)) * 32767))
+    with wave.open(path, "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(RATE)
+        handle.writeframes(bytes(data))
+    print(f"{os.path.relpath(path)}: {len(samples) / RATE:.2f} s")
+
+
+# ---- Building blocks ----
+
+def n(seconds):
+    return int(seconds * RATE)
+
+
+def silence(seconds):
+    return [0.0] * n(seconds)
+
+
+def noise(rng, count):
+    return [rng.uniform(-1.0, 1.0) for _ in range(count)]
+
+
+def biquad(samples, kind, freq, q=0.707, freq_end=None):
+    """RBJ biquad: kind 'lp', 'hp' or 'bp'. freq may sweep (exponentially) to freq_end."""
+    out = []
+    x1 = x2 = y1 = y2 = 0.0
+    count = len(samples)
+    coeffs = None
+    for i, x in enumerate(samples):
+        if coeffs is None or (freq_end is not None and i % 32 == 0):
+            f = freq if freq_end is None else freq * (freq_end / freq) ** (i / max(1, count - 1))
+            f = min(f, RATE * 0.45)
+            w = TAU * f / RATE
+            alpha = math.sin(w) / (2 * q)
+            c = math.cos(w)
+            if kind == "lp":
+                b0, b1, b2 = (1 - c) / 2, 1 - c, (1 - c) / 2
+            elif kind == "hp":
+                b0, b1, b2 = (1 + c) / 2, -(1 + c), (1 + c) / 2
+            else:
+                b0, b1, b2 = alpha, 0.0, -alpha
+            a0, a1, a2 = 1 + alpha, -2 * c, 1 - alpha
+            coeffs = (b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0)
+        b0, b1, b2, a1, a2 = coeffs
+        y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+        x2, x1, y2, y1 = x1, x, y1, y
+        out.append(y)
+    return out
+
+
+def env(count, attack, decay):
+    """A fast linear attack, then an exponential decay (seconds)."""
+    a = max(1, n(attack))
+    return [(i / a if i < a else math.exp(-(i - a) / RATE / decay)) for i in range(count)]
+
+
+def mul(a, b):
+    return [x * y for x, y in zip(a, b)]
+
+
+def mix(*parts):
+    length = max(len(p) for p, _, _ in parts)
+    out = [0.0] * length
+    for samples, gain, offset in parts:
+        start = n(offset)
+        for i, s in enumerate(samples):
+            if start + i < length:
+                out[start + i] += gain * s
+    return out
+
+
+def pad(samples, seconds):
+    return samples + [0.0] * max(0, n(seconds) - len(samples))
+
+
+def sweep_sine(count, f0, f1, curve=1.0, shape="sine"):
+    out, phase = [], 0.0
+    for i in range(count):
+        t = i / max(1, count - 1)
+        f = f0 + (f1 - f0) * t ** curve
+        phase += TAU * f / RATE
+        if shape == "saw":
+            out.append(2 * ((phase / TAU) % 1.0) - 1)
+        else:
+            out.append(math.sin(phase))
+    return out
+
+
+def partials(count, spec):
+    """spec: (freq, amp, decay seconds). An additive bell or chime."""
+    out = [0.0] * count
+    for f, a, d in spec:
+        k = TAU * f / RATE
+        for i in range(count):
+            out[i] += a * math.exp(-i / RATE / d) * math.sin(k * i)
+    return out
+
+
+def echo(samples, taps, length):
+    """taps: (delay seconds, gain, lowpass Hz). A short room or stone echo."""
+    out = pad(list(samples), length)
+    for delay, gain, cutoff in taps:
+        wet = biquad(samples, "lp", cutoff)
+        start = n(delay)
+        for i, s in enumerate(wet):
+            if start + i < len(out):
+                out[start + i] += gain * s
+    return out
+
+
+# ---- Sounds (section 15's priority order) ----
+
+def sounds(rng):
+    # 1. Wind-ups: the most important sounds in the game.
+
+    # Red Eye: a dry scrape swelling over the 0.5 s wind-up: bone on stone, rough and rhythmic.
+    c = n(0.55)
+    grit = biquad(noise(rng, c), "bp", 1400, 1.2, freq_end=3200)
+    rough = [0.35 + 0.65 * abs(math.sin(TAU * (18 + 30 * i / c) * i / RATE)) * (1.0 if rng.random() > 0.03 else 2.2) for i in range(c)]
+    swell = [(0.12 + 0.88 * (i / c) ** 1.6) * (1.0 if i < c - n(0.04) else (c - i) / n(0.04)) for i in range(c)]
+    body = biquad(noise(rng, c), "bp", 420, 2.0)
+    write("S_WindUpRed", [g * r * w + 0.35 * b * w for g, r, w, b in zip(grit, rough, swell, body)])
+
+    # Green Eye: a rising whistle with a breath under it, over the 0.6 s wind-up.
+    c = n(0.62)
+    out, phase = [], 0.0
+    for i in range(c):
+        t = i / RATE
+        f = 820 + 1500 * (t / 0.6) ** 2.2 + 18 * math.sin(TAU * 6.5 * t)
+        phase += TAU * f / RATE
+        out.append(math.sin(phase) * (0.15 + 0.85 * min(1.0, t / 0.6)) * (1.0 if t < 0.58 else max(0.0, (0.62 - t) / 0.04)))
+    breath = biquad(noise(rng, c), "bp", 1800, 1.5, freq_end=3600)
+    write("S_WindUpGreen", [o + 0.18 * b * (i / c) for i, (o, b) in enumerate(zip(out, breath))])
+
+    # Boss: a deep bell (inharmonic partials), with a long tail.
+    c = n(1.6)
+    f = 98.0
+    bell = partials(c, [(f * 0.5, 0.7, 1.1), (f, 1.0, 0.9), (f * 1.19, 0.45, 0.7), (f * 1.56, 0.35, 0.55),
+                        (f * 2.0, 0.4, 0.5), (f * 2.66, 0.25, 0.35), (f * 3.01, 0.2, 0.3), (f * 4.1, 0.12, 0.2)])
+    strike = mul(biquad(noise(rng, n(0.03)), "lp", 900), env(n(0.03), 0.001, 0.008))
+    write("S_WindUpBoss", mix((bell, 1.0, 0), (strike, 0.6, 0)))
+
+    # Boss, phase two: a two-note knock (wood on stone), for the twin Hand Cannons.
+    def knock(pitch):
+        k = n(0.18)
+        tone = mul(partials(k, [(pitch, 1.0, 0.05), (pitch * 2.3, 0.4, 0.03)]), env(k, 0.0005, 0.06))
+        thock = mul(biquad(noise(rng, k), "bp", pitch * 3, 2.5), env(k, 0.0005, 0.015))
+        return [a + 0.8 * b for a, b in zip(tone, thock)]
+    write("S_KnockBoss", pad(mix((knock(190), 1.0, 0), (knock(142), 1.0, 0.22)), 0.5))
+
+    # An enemy bolt or slug leaves the hand: a short whoosh.
+    c = n(0.28)
+    whoosh = biquad(noise(rng, c), "bp", 600, 1.0, freq_end=2400)
+    write("S_EnemyShot", [w * math.sin(math.pi * i / c) ** 0.7 for i, w in enumerate(whoosh)])
+
+    # 2. Parry: a bright, bell-like ring (pitched a semitone higher per parry in game).
+    c = n(1.1)
+    f = 1318.5  # E6
+    ring = partials(c, [(f, 1.0, 0.45), (f * 2.0, 0.35, 0.3), (f * 2.76, 0.4, 0.22), (f * 5.40, 0.2, 0.1),
+                        (f * 0.5, 0.35, 0.6), (f * 1.003, 0.5, 0.5)])
+    tick = mul(biquad(noise(rng, n(0.01)), "hp", 4000), env(n(0.01), 0.0002, 0.002))
+    write("S_ParryRing", mix((ring, 1.0, 0), (tick, 0.7, 0)))
+
+    # 2. Hand Cannon: a huge boom with a sub-bass drop and a crack.
+    c = n(1.2)
+    boom, phase = [], 0.0
+    for i in range(c):
+        t = i / RATE
+        freq = 34.0 + 110.0 * math.exp(-t / 0.05)
+        phase += TAU * freq / RATE
+        boom.append(math.tanh(1.8 * math.sin(phase)) * math.exp(-t / 0.4))
+    crack = mul(biquad(noise(rng, c), "lp", 5000, 0.7, freq_end=300), env(c, 0.0005, 0.07))
+    write("S_Cannon", echo(mix((boom, 1.0, 0), (crack, 0.9, 0)), [(0.09, 0.25, 900), (0.17, 0.12, 600)], 1.4))
+
+    # 3. Finger Gun: a skin snap over a sharp slide crack, a low punch you feel in the chest, and a
+    # stone echo. The punch (a fast pitch drop, softly saturated) is what makes it feel heavy.
+    # Its own seed, so changing it never changes the sounds after it.
+    frng = random.Random(1201)
+    noise(rng, n(0.12)), noise(rng, n(0.12))  # what the first version drew, so the shared seed stays in step
+    c = n(0.16)
+    snap = mul(biquad(noise(frng, c), "bp", 2600, 3.0), env(c, 0.0003, 0.012))
+    crack = mul(biquad(noise(frng, c), "hp", 1800), env(c, 0.0002, 0.022))
+    thump = mul(sweep_sine(c, 220, 70), env(c, 0.0005, 0.03))
+    punch, phase = [], 0.0
+    for i in range(c):
+        t = i / RATE
+        phase += TAU * (48.0 + 140.0 * math.exp(-t / 0.012)) / RATE
+        punch.append(math.tanh(2.0 * math.sin(phase)) * math.exp(-t / 0.045))
+    dry = mix((snap, 0.9, 0), (crack, 1.0, 0.002), (thump, 0.45, 0), (punch, 0.85, 0))
+    write("S_FingerShot", echo(dry, [(0.065, 0.3, 2500), (0.11, 0.18, 1600), (0.16, 0.1, 1000), (0.24, 0.05, 700)], 0.5))
+
+    # 4. Block: a muffled slap.
+    c = n(0.16)
+    slap = mul(biquad(noise(rng, c), "lp", 1100, 0.9), env(c, 0.0005, 0.03))
+    low = mul(sweep_sine(c, 140, 60), env(c, 0.001, 0.05))
+    write("S_Block", mix((slap, 1.0, 0), (low, 0.5, 0)))
+
+    # 5. A Shadow dies: a wet ink splash (filtered noise and a scatter of bubbles).
+    c = n(0.6)
+    splash = mul(biquad(noise(rng, c), "lp", 2600, 0.8, freq_end=400), env(c, 0.002, 0.12))
+    parts = [(splash, 1.0, 0)]
+    for _ in range(14):
+        k = n(rng.uniform(0.02, 0.05))
+        f0 = rng.uniform(300, 900)
+        parts.append((mul(sweep_sine(k, f0, f0 * 2.2, 0.5), env(k, 0.001, 0.012)), rng.uniform(0.15, 0.4), rng.uniform(0.0, 0.35)))
+    write("S_InkBurst", mix(*parts))
+
+    # 5. Reward: a glassy chime as the dead Shadow's light reaches the player.
+    c = n(0.8)
+    chime = mix((partials(c, [(1567.98, 1.0, 0.25), (1567.98 * 2.01, 0.3, 0.12), (1567.98 * 3.9, 0.15, 0.06)]), 0.8, 0),
+                (partials(c, [(2093.0, 1.0, 0.3), (2093.0 * 2.01, 0.3, 0.14), (2093.0 * 3.9, 0.12, 0.06)]), 0.9, 0.07))
+    write("S_Reward", chime)
+
+    # 6. Bounce: a punchy "bwoip" that is still pleasant on the 500th jump.
+    c = n(0.16)
+    out, phase = [], 0.0
+    for i in range(c):
+        t = i / RATE
+        phase += TAU * (180.0 + 460.0 * (t / 0.16) ** 0.6) / RATE
+        out.append((math.sin(phase) + 0.2 * math.sin(2 * phase)) * math.sin(math.pi * t / 0.16) ** 0.8)
+    write("S_Bounce", biquad(out, "lp", 2400))
+
+    # The player takes a hit: a low thud with a sour interval.
+    c = n(0.3)
+    thud = mul(biquad(noise(rng, c), "lp", 400), env(c, 0.001, 0.06))
+    sour = mul([math.sin(TAU * 110 * i / RATE) + 0.7 * math.sin(TAU * 116.5 * i / RATE) for i in range(c)], env(c, 0.002, 0.1))
+    write("S_Hurt", mix((thud, 1.0, 0), (sour, 0.5, 0)))
+
+    # Reload: the Shadow blows on its fingertip (a soft breath, then a tiny click).
+    c = n(0.5)
+    breath = biquad(noise(rng, c), "bp", 900, 0.8, freq_end=500)
+    shape = [math.sin(math.pi * min(1.0, i / n(0.4))) ** 1.5 if i < n(0.4) else 0.0 for i in range(c)]
+    click = mul(biquad(noise(rng, n(0.01)), "hp", 3000), env(n(0.01), 0.0002, 0.002))
+    write("S_Reload", mix((mul(breath, shape), 0.7, 0), (click, 0.5, 0.45)))
+
+    # 7. Rage on: a knuckle-crack and a bass surge.
+    c = n(1.0)
+    parts = []
+    for k in range(4):
+        cl = n(0.012)
+        parts.append((mul(biquad(noise(rng, cl), "bp", 2200 + 400 * k, 2.0), env(cl, 0.0002, 0.003)), 0.9, 0.025 * k + rng.uniform(0, 0.008)))
+    surge, phase = [], 0.0
+    for i in range(c):
+        t = i / RATE
+        phase += TAU * (36.0 + 50.0 * min(1.0, t / 0.5)) / RATE
+        surge.append(math.tanh(2.2 * math.sin(phase)) * min(1.0, max(0.0, t - 0.08) / 0.25) * math.exp(-max(0.0, t - 0.55) / 0.18))
+    parts.append((biquad(surge, "lp", 300, 0.7, freq_end=1400), 1.0, 0))
+    write("S_RageOn", mix(*parts))
+
+    # 7. Rage off: a falling tone.
+    c = n(0.7)
+    fall = sweep_sine(c, 660, 160, 0.8, "saw")
+    write("S_RageOff", mul(biquad(fall, "lp", 1800, 0.7, freq_end=400), [1.0 - i / c for i in range(c)]))
+
+    # 8. Warnings: low ammo (two dry ticks), low health (a heartbeat), Rage ready (a rising shimmer).
+    def tick_at(pitch):
+        k = n(0.05)
+        return mul(partials(k, [(pitch, 1.0, 0.012), (pitch * 2.7, 0.4, 0.006)]), env(k, 0.0003, 0.02))
+    write("S_LowAmmo", pad(mix((tick_at(1800), 1.0, 0), (tick_at(1500), 1.0, 0.09)), 0.25))
+
+    def beat():
+        k = n(0.14)
+        return mul(sweep_sine(k, 75, 45), env(k, 0.004, 0.045))
+    write("S_LowHealth", pad(mix((beat(), 1.0, 0), (beat(), 0.7, 0.18)), 0.5))
+
+    c = n(0.9)
+    notes = [587.33, 880.0, 1174.66, 1760.0]  # D5 A5 D6 A6
+    shimmer = mix(*[(partials(c - n(0.07 * k), [(f, 1.0, 0.25), (f * 2.0, 0.25, 0.12)]), 0.7, 0.07 * k) for k, f in enumerate(notes)])
+    write("S_RageReady", shimmer)
+
+    # "Finger gun sounds: Pew pew" (section 15): mouth sounds instead of gunshots.
+    def mouth(f0, f1, seconds, formant, pop):
+        k = n(seconds)
+        voice = sweep_sine(k, f0, f1, 0.6, "saw")
+        vowel = mix((biquad(voice, "bp", formant, 2.0), 1.0, 0), (biquad(voice, "bp", formant * 2.6, 3.0), 0.4, 0))
+        shape = [min(1.0, i / n(0.012)) * (1.0 - i / k) ** 0.8 for i in range(k)]
+        burst = mul(biquad(noise(rng, n(0.02)), "lp", 1500), env(n(0.02), 0.0005, 0.006))
+        return mix((mul(vowel, shape), 1.0, pop), (burst, 0.8, 0))
+    write("S_PewShot", mouth(1100, 380, 0.2, 900, 0.01))
+    write("S_PewCannon", mouth(260, 90, 0.55, 500, 0.02))
+
+    # Hits, kills and footing (added 2026-12-01), on their own seed so the older sounds stay the same.
+    hrng = random.Random(1202)
+
+    # A shot lands: a short thwack into ink (a low-mid thump, a bright tick, a wet slap).
+    c = n(0.14)
+    body = mul(sweep_sine(c, 320, 110), env(c, 0.0005, 0.035))
+    tick = mul(biquad(noise(hrng, c), "hp", 3500), env(c, 0.0002, 0.004))
+    wet = mul(biquad(noise(hrng, c), "bp", 1200, 1.4, freq_end=600), env(c, 0.001, 0.025))
+    write("S_Hit", mix((body, 1.0, 0), (tick, 0.7, 0), (wet, 0.6, 0.004)))
+
+    # A kill: a deeper crunch with a sub drop, and a glassy tick on top that says "done".
+    c = n(0.45)
+    sub, phase = [], 0.0
+    for i in range(c):
+        t = i / RATE
+        phase += TAU * (40.0 + 90.0 * math.exp(-t / 0.03)) / RATE
+        sub.append(math.tanh(2.4 * math.sin(phase)) * math.exp(-t / 0.09))
+    crunch = mul(biquad(noise(hrng, c), "bp", 700, 1.1, freq_end=300), env(c, 0.001, 0.06))
+    glass = partials(n(0.3), [(2637.0, 1.0, 0.08), (2637.0 * 2.7, 0.3, 0.04)])
+    write("S_Kill", mix((sub, 1.0, 0), (crunch, 0.8, 0), (glass, 0.35, 0.01)))
+
+    # A footstep on stone: a soft scuff and a small low thud. Quiet: it plays three times a second.
+    c = n(0.12)
+    scuff = mul(biquad(noise(hrng, c), "lp", 1300, 0.8, freq_end=500), env(c, 0.002, 0.03))
+    heel = mul(sweep_sine(c, 95, 55), env(c, 0.001, 0.025))
+    write("S_Step", mix((scuff, 1.0, 0), (heel, 0.8, 0)))
+
+    # Landing: a heavier thud and a dusty scrape.
+    c = n(0.3)
+    thud = mul(sweep_sine(c, 120, 42), env(c, 0.001, 0.07))
+    dust = mul(biquad(noise(hrng, c), "lp", 900, 0.7, freq_end=300), env(c, 0.002, 0.08))
+    write("S_Land", mix((thud, 1.0, 0), (dust, 0.7, 0.003)))
+
+
+def main():
+    rng = random.Random(1130)  # seeded: the same files every time
+    sounds(rng)
+
+
+if __name__ == "__main__":
+    main()

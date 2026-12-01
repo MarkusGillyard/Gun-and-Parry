@@ -1,0 +1,73 @@
+# Playtest checklist
+
+For Markus, at your own pace. These are the things the machine checks can't cover. Play the release
+build in `release/<newest>/GunParry-<version>-linux-x86_64/` (run `GunParry.sh`), not the editor, so
+what you feel is what the build does. Write down whatever you notice, even "felt off" with no
+reason. That is useful on its own.
+
+## 1. A first run, as a new player would see it
+
+The bot's old records were moved aside, so your profile starts empty and this really is a first
+launch.
+
+- [ ] The content note appears. Try both choices: play the opening, then skip it.
+- [ ] The onboarding: is each prompt clear? Did you know when to parry?
+- [ ] The first waves: can you tell a block from a parry by feel? (This was the M1 go/no-go gate.)
+- [ ] Do you want another attempt after dying? Retry should take one press.
+
+## 2. Feel and balance (the part only you can judge)
+
+0.10.0 is the feel pass from your first play. Tell me what is too much, too little or still off:
+
+- [ ] **Shooting:** does the Finger Gun feel satisfying now (the kick, the hammer thumb, the hit
+  marker, the hit and kill sounds)? Is the 35 ms pause on a kill nice or annoying?
+- [ ] **Your hands:** smooth, or floaty? Too much sway when you turn fast? Too much bob?
+- [ ] **Your view:** the step bob, strafe lean and landing dip. Any hint of motion sickness? (Camera
+  Kick off removes all of it.)
+- [ ] **The Shadows:** still robotic anywhere? Name the move (running, the lunge, getting shot,
+  dying) and I will rework that clip.
+
+
+- [ ] **Parry window:** too tight, too loose, or right? (`DA_Tuning`: `ParryWindow`.)
+- [ ] **Wind-ups:** can you read every Red Eye lunge and Green Eye shot in time, including off
+  screen (the threat markers)?
+- [ ] **Difficulty:** where do runs usually end? The parry bot dies around waves 6 to 15. A wave
+  where you die every time with no chance to react is worth noting.
+- [ ] **Rage:** does it feel strong? Is 5x reachable?
+- [ ] **Bounce:** is the jump fun on the 500th time?
+- [ ] **Sounds and music:** too loud, too quiet, annoying?
+
+Most of these are numbers in `Content/GunParry/Data/DA_Tuning` (Appendix A). Tell Claude what felt
+wrong and it can suggest a change, or open the asset in the editor and try values yourself.
+
+## 3. Your DualShock 4 (Bluetooth)
+
+- [ ] Every menu works with the pad alone, title to settings to a run and back.
+- [ ] Prompts show pad buttons after you touch the pad, and keyboard keys after you touch the
+  keyboard. With your DualShock, Settings → Controls → Button prompts should read AUTO
+  (PLAYSTATION) and the prompts should say CROSS, R2 and so on. PLAYSTATION or XBOX fixes the
+  choice.
+- [ ] Rumble: a short, sharp pulse on a parry and a heavier one on a block. Is it too much or too
+  little?
+- [ ] Aim assist (stick only): helpful, too sticky, or not noticeable?
+- [ ] Turn the pad off mid-run: the game should pause.
+- [ ] Rebind a button in Settings → Controls, then restart the game: the binding should still be
+  there.
+
+## 4. The display options, by hand
+
+- [ ] Settings → Display: switch window mode and resolution, and let the 12 s undo run out once.
+- [ ] VSync on: does motion look smooth on your 165 Hz screen?
+
+## 5. Afterwards
+
+- [ ] Extras → Stats: the achievements you earned are listed.
+- [ ] Records: your best score is there.
+
+When you are happy with a build, that is the approval: say so, and Claude records it in
+`Docs/Validation.md`.
+
+## Art, whenever you feel like it
+
+The six opening stills and the logo: see `SourceArt/Opening/README.md` and `SourceArt/UI/README.md`.
+Until they exist, the game shows its placeholders.

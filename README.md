@@ -1,0 +1,88 @@
+# Gun & Parry
+
+A small, free first-person score-attack shooter in Unreal Engine 5.8.4, made for Linux as a learning
+project. You are a Shadow with azure eyes and finger guns; defending is the strongest way to attack.
+
+Developed by Markus Gillyard. Published by Cinqic.
+
+© 2026–2027 Cinqic. All rights reserved.
+
+Proprietary: all rights reserved, no license granted. The source is public to read, not to reuse,
+copy or redistribute. See [LICENSE](LICENSE); third-party parts keep their own licenses
+([Docs/LICENSES.md](Docs/LICENSES.md)).
+
+## Who does what
+
+- **Markus Gillyard** decides, tunes, playtests every milestone, merges and releases. He has final
+  authority on every decision.
+- **Claude** writes the code, data, scripts and shaders, builds, tests and documents, on a branch
+  with a draft pull request. Claude never merges.
+- **GPT** reviews every pull request and its evidence independently.
+
+The design sources, the Outline (Markus) and the First Direction (approved 2026-11-29), are private
+and not in the public repository; "section N" in the code and docs refers to the First Direction.
+Decisions are logged in [Docs/DECISIONS.md](Docs/DECISIONS.md), third-party
+licenses in [Docs/LICENSES.md](Docs/LICENSES.md), and what has and has not been verified in
+[Docs/Validation.md](Docs/Validation.md).
+
+## Layout
+
+| Path | What |
+|---|---|
+| `Source/GunParry/GPCore/` | Pure C++ rules and data (no engine headers): palette, Appendix A defaults, scoring, wave table. Tested by `Tests/Core`. |
+| `Source/GunParry/` | The game module: one folder per area (Player, Combat, Shadows, Director, Run, Data, Save, UI, Look, Debug, Tests). |
+| `Data/` | Text data: `Waves.csv` (the wave table) and `Palette.json` (the five colors). |
+| `Tools/editor/` | Editor Python that builds the binary assets from text, and the HLSL of the color and outline passes. |
+| `Tools/ue.sh` | Engine commands on FLOWBOX (Linux). `Tools/ue.ps1` is a Windows twin, kept but not used. |
+| `Tools/make_release.sh` | Wraps a package with `VERSION.txt` and `SHA256SUMS`. |
+| `Tools/proof/` | The five-color pixel check (`check_colors.py`) and a virtual Xbox 360 pad through uinput (`virtual_pad.py`; needs a real window, as offscreen runs see no controllers). |
+| `Content/GunParry/` | Binary assets (Git LFS). Rebuilt by `Tools/editor/build_m0_assets.py`, except `DA_Tuning`, which Markus tunes by hand. |
+
+## Playing
+
+`Tools/ue.sh run_game` (or `GunParry.sh` in a package). First launch shows the content note and the
+opening; then the title: Play, Leaderboard, Settings, Extras (opening, onboarding, stats and
+achievements, credits), Quit. Records and achievements stay on this computer; the game is offline only.
+
+| | Keyboard & mouse | Controller |
+|---|---|---|
+| Move / look | WASD / mouse | left / right stick |
+| Fire (Finger Gun) | left mouse | right trigger |
+| Defend: tap to parry, hold to block | right mouse | left trigger or left bumper |
+| Bounce | Space | A / Cross |
+| Reload | R | X / Square |
+| Shadow Rage | Q | right bumper |
+| Pause | Esc | Start / Options |
+| Retry | fire on the results screen, or hold Backspace 1 s | same, or hold View 1 s |
+
+## Everyday commands (FLOWBOX)
+
+```bash
+Tools/ue.sh build_editor
+Tools/ue.sh run_tests
+Tools/ue.sh editor
+Tools/ue.sh run_game
+Tools/ue.sh editor_py Tools/editor/import_waves.py
+Tools/ue.sh editor_py Tools/editor/build_game.py   # sounds, Shadow material, the Undercroft
+Tools/ue.sh package_linux Shipping && Tools/make_release.sh Shipping
+```
+
+Heavy jobs (builds, shader compiles, cooks, packaging, game runs) refuse to start while a language
+model server or training job is running: one heavy job at a time on FLOWBOX. The derived-data
+cache, staging and packages go to `/media/cinqic/Cinqic Storage/GunParry/`; intermediates stay in
+the repository folder on the SSD (Markus's choice, 2026-11-29).
+
+Automation switches for evidence runs (all start with `-GP`): `Bot=play|parry|block|idle`,
+`AutoStart`, `QuitAfter=<s>`, `Report=<file>`, `FrameStats=<csv>`, `Shot=<png>`, `ShotUI`,
+`Screen=<name>`, `MaxFPS=<n>`, `Quality=0-3`, `Brightness=`, `RenderScale=`, `RetryEvery=<s>`,
+`Retries=<n>`, `StartWave=<n>`, `RageAlways`, `HideHands`. Bot runs keep their own profile
+(`Saved/ProfileBot`). Offscreen runs need `-windowed -ForceRes` for a true resolution.
+
+After changing `Data/Waves.csv`, re-import it with `import_waves.py`; the automation test
+`GunParry.Data.WaveTableMatchesWavesCsv` fails until the two match.
+
+There is no Windows or Steam release (Markus, 2026-12-01). `Docs/CINQTOP-Setup.md` and
+`Tools/ue.ps1` are kept in case that ever changes.
+
+Maps are locked through Git LFS (`*.umap` is lockable): `git lfs lock Content/GunParry/Maps/<map>.umap`
+before editing one, `git lfs unlock` after.

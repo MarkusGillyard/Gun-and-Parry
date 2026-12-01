@@ -1,0 +1,700 @@
+// Copyright 2026-2027 Cinqic. All rights reserved.
+// Engine-free tests of Source/GunParry/GPCore. Run with Tests/Core/run.sh.
+#include "GPAchievements.h"
+#include "GPBindings.h"
+#include "GPDisplay.h"
+#include "GPDefend.h"
+#include "GPFeel.h"
+#include "GPPalette.h"
+#include "GPRules.h"
+#include "GPScore.h"
+#include "GPTuningDefaults.h"
+#include "GPVersion.h"
+#include "GPWaveTable.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <regex>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace
+{
+	int Failures = 0;
+	int Checks = 0;
+
+	void Check(bool bOk, const std::string& What)
+	{
+		++Checks;
+		if (!bOk)
+		{
+			++Failures;
+			std::printf("FAIL %s\n", What.c_str());
+		}
+	}
+
+	bool Near(double A, double B) { return std::fabs(A - B) < 1e-5; }
+
+	std::string ReadFile(const std::string& Path)
+	{
+		std::ifstream In(Path, std::ios::binary);
+		std::stringstream Buffer;
+		Buffer << In.rdbuf();
+		return Buffer.str();
+	}
+
+	void TestRules()
+	{
+		using namespace GP;
+		using namespace GP::Rules;
+		const float Per = Defaults::ComboPerStep, Cap = Defaults::ComboCap;
+		Check(Near(ComboMultiplier(0, Per, Cap), 1.0), "combo starts at 1x");
+		Check(Near(ComboMultiplier(5, Per, Cap), 1.5), "5 steps give 1.5x");
+		Check(Near(ComboMultiplier(10, Per, Cap), 2.0), "10 steps reach the 2x cap");
+		Check(Near(ComboMultiplier(25, Per, Cap), 2.0), "the combo never passes 2x");
+		Check(Near(ComboMultiplier(-3, Per, Cap), 1.0), "negative steps count as none");
+		Check(EventPoints(100, 1.f, 1.f) == 100, "a plain Red kill is 100 points");
+		Check(EventPoints(100, 2.f, 5.f) == 1000, "the largest multiplier on one event is 10x");
+		Check(EventPoints(150, 1.3f, 2.f) == 390, "Green kill at 1.3x combo in 2x Rage");
+		Check(WaveClearPoints(7, Defaults::ScoreWaveClearPerWave) == 700, "wave clear is 100 x wave");
+		const float P = Defaults::HealthScalePerWave, M = Defaults::HealthScaleMax;
+		const int After = Defaults::HealthScaleAfterWave;
+		Check(Near(ShadowHealthMultiplier(10, P, After, M), 1.0), "no health scaling up to wave 10");
+		Check(Near(ShadowHealthMultiplier(11, P, After, M), 1.04), "+4% at wave 11");
+		Check(Near(ShadowHealthMultiplier(35, P, After, M), 2.0), "+100% at wave 35");
+		Check(Near(ShadowHealthMultiplier(60, P, After, M), 2.0), "health scaling caps at +100%");
+		Check(BossHealth(Defaults::BossHealth, Defaults::BossHealthPerEarlierBoss, 2) == 1000, "third Boss has 1000 HP");
+		Check(BossPoints(Defaults::ScoreBoss, Defaults::ScoreBossPerEarlier, 1) == 1250, "second Boss is worth 1250");
+		Check(RulesetVersion >= 1, "ruleset version is set");
+	}
+
+	void TestDefaults()
+	{
+		using namespace GP::Defaults;
+		Check(StartMagazine <= Magazine, "start magazine fits the magazine");
+		Check(StartReserve <= ReserveMax, "start reserve fits the reserve");
+		Check(FovMin <= FirstPersonFov && FirstPersonFov <= FovMax, "default FOV inside its range");
+		Check(GreenRangeMin < GreenRangeMax && GreenFleeDistance < GreenRangeMin, "Green Eye ranges ordered");
+		Check(SpawnDistanceMin < SpawnDistanceMax, "spawn distances ordered");
+		Check(RageDuration <= RageMaxDuration, "Rage duration within its maximum");
+		Check(RageMultiplierStart <= RageMultiplierCap, "Rage multiplier starts below its cap");
+		Check(AssistParryWindow > ParryWindow, "the relaxed-assist window is wider");
+		Check(RageSpeed > RunSpeed && RedSpeed < RunSpeed && GreenSpeed < RunSpeed, "every Shadow is slower than the player");
+		Check(CannonDamage >= RedHealth && CannonDamage >= GreenHealth, "a counter kills an unscaled Red or Green Eye");
+	}
+
+
+	using GP::Defend::EResult;
+	using GP::Defend::EState;
+
+	// One scripted input or attack, at an exact game time.
+	struct FEvent
+	{
+		double Time;
+		char Kind;    // 'p' press, 'r' release, 'c' contact
+		double Angle; // contacts only
+	};
+
+	struct FRun
+	{
+		std::vector<EResult> Results;
+		std::vector<EState> StatesAtChecks;
+	};
+
+	// Plays the events through a frame loop at Fps: each frame handles the events due by then (each
+	// with its own time, as the game does) and then advances to the frame time. Records every
+	// contact result, and the state at each check time.
+	FRun Simulate(const std::vector<FEvent>& Events, double Fps, const std::vector<double>& CheckTimes, double End)
+	{
+		GP::Defend::FMachine Machine;
+		FRun Run;
+		size_t Next = 0, Check = 0;
+		const double Step = Fps > 0.0 ? 1.0 / Fps : End;
+		for (double Frame = 0.0; Frame <= End + 1e-9; Frame += Step)
+		{
+			while (Next < Events.size() && Events[Next].Time <= Frame + 1e-12)
+			{
+				const FEvent& E = Events[Next++];
+				while (Check < CheckTimes.size() && CheckTimes[Check] < E.Time)
+				{
+					// A check falls between frames: the state is what Advance gives at that time.
+					GP::Defend::FMachine Copy = Machine;
+					Copy.Advance(CheckTimes[Check++]);
+					Run.StatesAtChecks.push_back(Copy.GetState());
+				}
+				if (E.Kind == 'p') Machine.Press(E.Time);
+				if (E.Kind == 'r') Machine.Release(E.Time);
+				if (E.Kind == 'c') Run.Results.push_back(Machine.Contact(E.Time, E.Angle));
+			}
+			while (Check < CheckTimes.size() && CheckTimes[Check] <= Frame)
+			{
+				GP::Defend::FMachine Copy = Machine;
+				Copy.Advance(CheckTimes[Check++]);
+				Run.StatesAtChecks.push_back(Copy.GetState());
+			}
+			Machine.Advance(Frame);
+		}
+		return Run;
+	}
+
+	void TestDefend()
+	{
+		using namespace GP::Defend;
+		{
+			FMachine M;
+			M.Press(1.0);
+			Check(M.GetState() == EState::ParryWindow, "a press opens the parry window");
+			Check(M.Contact(1.0, 0.0) == EResult::Parried, "a hit at the press is parried");
+			M.Reset();
+			M.Press(1.0);
+			M.Release(1.05);
+			Check(M.Contact(1.2499, 0.0) == EResult::Parried, "a hit just inside the 0.25 s window is parried");
+			M.Reset();
+			M.Press(1.0);
+			M.Release(1.05);
+			Check(M.Contact(1.25, 0.0) == EResult::Hit, "a hit at the window's end is not parried (window is [press, press + 0.25))");
+			Check(M.GetState() == EState::Recovery, "an empty window, released, goes to recovery");
+			M.Advance(1.45);
+			Check(M.GetState() == EState::Idle, "recovery lasts 0.2 s");
+		}
+		{
+			FMachine M;
+			M.Press(0.0);
+			Check(M.Contact(0.24, 0.0) == EResult::Parried, "first hit parried");
+			Check(M.Contact(0.30, 0.0) == EResult::Parried, "a second hit 0.06 s after the window would have closed is caught by the extension");
+			Check(M.Contact(0.401, 0.0) == EResult::Blocked, "each catch extends the window again (to 0.40 s here); after it, still held: block");
+		}
+		{
+			FMachine M;
+			M.Press(0.0);
+			Check(M.Contact(0.1, 0.0) == EResult::Parried, "parry");
+			M.Release(0.12);
+			M.Advance(0.3);
+			Check(M.GetState() == EState::Idle, "after a catch the window ends with no recovery");
+			M.Press(0.3);
+			Check(M.GetState() == EState::ParryWindow, "Defend is ready again at once after a catch");
+		}
+		{
+			FMachine M;
+			M.Press(0.0);
+			M.Contact(0.05, 0.0);
+			M.Press(0.08);
+			Check(M.GetState() == EState::ParryWindow && M.GetWindowEnd() > 0.32, "after a catch a new press opens a fresh window");
+		}
+		{
+			FMachine M;
+			M.Press(0.0);
+			M.Advance(0.25);
+			Check(M.GetState() == EState::Block, "still held after the window: block");
+			Check(M.Contact(1.0, 30.0) == EResult::Blocked, "a hit while blocking is blocked");
+			M.Release(1.2);
+			Check(M.GetState() == EState::Idle, "releasing a block goes to idle (no recovery)");
+		}
+		{
+			FMachine M;
+			M.Press(0.0);
+			M.Release(0.05);
+			M.Press(0.30); // in recovery (0.25 to 0.45)
+			Check(M.GetState() == EState::Block, "pressing during recovery goes straight to block (anti-mash)");
+			Check(M.Contact(0.31, 0.0) == EResult::Blocked, "so a mashed press cannot parry");
+			M.Release(0.35);
+			M.Press(0.5);
+			Check(M.GetState() == EState::ParryWindow, "after recovery a press parries again");
+		}
+		{
+			FMachine M;
+			M.Press(0.0);
+			Check(M.Contact(0.1, 110.0) == EResult::Parried, "110 degrees off the aim is inside the 220-degree arc");
+			Check(M.Contact(0.12, -110.0) == EResult::Parried, "-110 degrees too");
+			Check(M.Contact(0.14, 111.0) == EResult::Hit, "111 degrees is behind the arc: it hits");
+			Check(M.Contact(0.16, 180.0) == EResult::Hit, "straight behind always hits");
+			Check(std::fabs(RelativeAngle(350.0, 10.0) - 20.0) < 1e-9, "angles wrap through 0");
+			Check(std::fabs(RelativeAngle(10.0, 200.0) + 170.0) < 1e-9, "angles wrap through 180");
+		}
+		{
+			FMachine M;
+			Check(M.Contact(0.5, 0.0) == EResult::Hit, "with no Defend a hit lands");
+		}
+
+		// Section 22: the same inputs give the same results at 30, 60, 144 and 240 FPS, and with no
+		// frames at all between events.
+		const std::vector<FEvent> Script = {
+			{0.100, 'p', 0}, {0.180, 'c', 0}, {0.200, 'r', 0},   // parry
+			{0.290, 'c', 20},                                     // caught by the extension
+			{0.500, 'p', 0}, {0.520, 'r', 0}, {0.760, 'c', 0},   // empty window, hit in recovery
+			{0.800, 'p', 0}, {0.900, 'c', -40},                  // pressed in recovery: block
+			{1.300, 'r', 0}, {1.400, 'p', 0}, {1.649, 'c', 0},   // edge of the window: parried
+			{1.700, 'c', 0}, {2.000, 'r', 0},                    // inside the extension (1.649 + 0.1): parried
+			{2.100, 'p', 0}, {2.150, 'c', 150}, {2.200, 'r', 0}, // behind the arc
+			{3.000, 'p', 0}, {3.250, 'c', 0}, {3.260, 'r', 0},   // exactly at the window's end, still held: block
+		};
+		const std::vector<double> CheckTimes = {0.15, 0.36, 0.55, 0.75, 0.95, 1.35, 1.75, 2.5, 3.1, 3.3, 3.5};
+		const FRun Reference = Simulate(Script, 0.0, CheckTimes, 4.0);
+		const EResult Expected[] = {EResult::Parried, EResult::Parried, EResult::Hit, EResult::Blocked, EResult::Parried,
+		                            EResult::Parried, EResult::Hit, EResult::Blocked};
+		bool bAsExpected = Reference.Results.size() == 8;
+		for (size_t Index = 0; bAsExpected && Index < 8; ++Index)
+		{
+			bAsExpected = Reference.Results[Index] == Expected[Index];
+		}
+		Check(bAsExpected, "the scripted sequence gives the expected parries, blocks and hits");
+		for (double Fps : {30.0, 60.0, 144.0, 240.0, 17.0, 1000.0})
+		{
+			const FRun Run = Simulate(Script, Fps, CheckTimes, 4.0);
+			Check(Run.Results == Reference.Results && Run.StatesAtChecks == Reference.StatesAtChecks,
+				"identical results and states at " + std::to_string(static_cast<int>(Fps)) + " FPS");
+		}
+
+		FCounterQueue Queue;
+		Check(Queue.Add(1.0, 0.04, 0.08, 5) && Queue.Add(1.0, 0.04, 0.08, 5) && Queue.Add(1.01, 0.04, 0.08, 5), "three counters queue");
+		Check(Queue.PopDue(1.039) == 0, "the first counter waits 40 ms");
+		Check(Queue.PopDue(1.04) == 1, "the first counter fires 40 ms after the parry");
+		Check(Queue.PopDue(1.12) == 1 && Queue.PopDue(1.2) == 1, "the next ones follow 80 ms apart");
+		for (int Index = 0; Index < 5; ++Index) Queue.Add(2.0, 0.04, 0.08, 5);
+		Check(!Queue.Add(2.0, 0.04, 0.08, 5), "at most five counters wait at once");
+	}
+
+
+	void TestScore()
+	{
+		using namespace GP::Score;
+		FState S;
+		FKill Red;
+		Red.Base = 100;
+		Check(S.AddKill(0.0, Red) == 100, "first Red kill: 100 at 1x");
+		Check(S.AddKill(1.0, Red) == 110, "second kill at 1.1x combo");
+		Check(S.AddParry(2.0, false) == 60, "a parry pays 50 at 1.2x");
+		Check(S.GetSteps() == 4, "kill 1 + kill 1 + parry 2 = 4 steps");
+		S.Advance(6.99);
+		Check(S.GetSteps() == 4, "the combo lasts 5 s after the last kill or parry");
+		S.Advance(7.0);
+		Check(S.GetSteps() == 0, "and then expires");
+
+		S.Reset();
+		for (int Index = 0; Index < 15; ++Index) S.AddKill(Index * 0.1, Red);
+		Check(std::fabs(S.ComboMultiplier() - 2.0) < 1e-9, "combo caps at 2x");
+		S.OnBlockedHit(2.0);
+		Check(S.GetSteps() == 10, "a blocked hit removes 5 steps");
+		S.OnDamaged(2.1);
+		Check(S.GetSteps() == 5, "taking damage halves the combo");
+
+		// Rage charges from base points outside Rage, never past full.
+		S.Reset();
+		FKill Boss;
+		Boss.Base = 1000;
+		S.AddKill(0.0, Boss);
+		Check(S.GetMeter() == 1000, "base points charge the meter");
+		S.AddKill(10.0, Boss);
+		Check(S.GetMeter() == 1500, "the excess of the filling event is not banked");
+		Check(S.CanActivateRage(10.0), "a full meter can be activated");
+		S.AddWaveClear(11.0, 5);
+		Check(S.ActivateRage(12.0) && S.IsRage(), "Rage activates");
+		Check(S.GetMeter() == 0, "activation empties the meter");
+		Check(std::fabs(S.RageMultiplier() - 2.0) < 1e-9, "Rage starts at 2x");
+		S.Advance(12.0);
+		const long long Before = S.GetScore();
+		const long long Got = S.AddKill(12.5, Red);
+		Check(Got == 220, "kills in Rage are multiplied: 100 x 1.1 combo x 2 Rage");
+		Check(S.GetMeter() == 0, "Rage cannot charge Rage");
+		S.AddKill(12.6, Red);
+		Check(std::fabs(S.RageMultiplier() - 3.0) < 1e-9, "+1x per 2 kills in Rage");
+		S.AddParry(13.0, true);
+		Check(std::fabs(S.RageMultiplier() - 4.0) < 1e-9, "+1x per Rage parry");
+		Check(std::fabs(S.GetRageEnd() - 23.5) < 1e-9, "a Rage parry adds 1.5 s");
+		for (int Index = 0; Index < 10; ++Index) S.AddParry(13.1 + Index * 0.01, true);
+		Check(std::fabs(S.RageMultiplier() - 5.0) < 1e-9, "the Rage multiplier caps at 5x");
+		Check(std::fabs(S.GetRageEnd() - 27.0) < 1e-9, "Rage lasts at most 15 s");
+		S.Advance(27.0);
+		Check(!S.IsRage() && std::fabs(S.RageMultiplier() - 1.0) < 1e-9, "Rage ends and its multiplier with it");
+		S.AddKill(27.5, Red);
+		Check(S.GetMeter() == 0, "no charging for 1 s after Rage");
+		S.AddKill(28.0, Red);
+		Check(S.GetMeter() == 100, "charging resumes after the lockout");
+		Check(S.AddWaveClear(29.0, 7) == 700 && S.GetMeter() == 100, "wave clear: 100 x wave, unmultiplied, no charge");
+		Check(Before > 0 && std::fabs(S.GetPeakRageMult() - 5.0) < 1e-9, "the peak Rage multiplier is kept for the results");
+
+		FKill Extra;
+		Extra.Base = 150;
+		Extra.bHeadshot = true;
+		Extra.bAirborne = true;
+		FState T;
+		Check(T.AddKill(0.0, Extra) == 250, "Green headshot airborne kill: 150 + 50 + 50");
+		// The most one event can be multiplied is 10x.
+		FState U;
+		for (int Index = 0; Index < 15; ++Index) U.AddKill(0.0, Boss);
+		U.ActivateRage(0.5);
+		for (int Index = 0; Index < 10; ++Index) U.AddParry(0.6, true);
+		Check(U.AddKill(0.7, Red) == 1000, "100 base at 2x combo and 5x Rage is 1000 (the 10x ceiling)");
+	}
+
+	void TestPalette(const std::string& Root)
+	{
+		const std::string Json = ReadFile(Root + "/Data/Palette.json");
+		Check(!Json.empty(), "Data/Palette.json readable");
+		for (int Index = 0; Index < static_cast<int>(GP::EPaletteColor::Count); ++Index)
+		{
+			const std::string Name = GP::Palette::Names[Index];
+			std::smatch Match;
+			const std::regex Pattern("\"" + Name + "\"\\s*:\\s*\"#([0-9A-Fa-f]{6})\"");
+			const bool bFound = std::regex_search(Json, Match, Pattern);
+			Check(bFound, "Palette.json has " + Name);
+			if (bFound)
+			{
+				const unsigned long Hex = std::stoul(Match[1].str(), nullptr, 16);
+				const GP::FColor8 C = GP::Palette::All[Index];
+				Check(C.R == ((Hex >> 16) & 0xFF) && C.G == ((Hex >> 8) & 0xFF) && C.B == (Hex & 0xFF),
+					Name + " in GPPalette.h equals Palette.json");
+			}
+		}
+		Check(GP::Palette::Crimson == GP::FColor8{0xE6, 0x19, 0x2B}, "crimson is #E6192B");
+		Check(GP::Palette::Azure == GP::FColor8{0x00, 0x88, 0xFF}, "azure is #0088FF");
+	}
+
+	void TestWaves(const std::string& Root)
+	{
+		using namespace GP::Waves;
+		std::vector<FWave> Table;
+		std::string Error;
+		const bool bParsed = ParseCsv(ReadFile(Root + "/Data/Waves.csv"), Table, Error);
+		Check(bParsed, "Data/Waves.csv parses: " + Error);
+		Check(Table.size() == 20, "Waves.csv holds waves 1-20");
+		for (const std::string& Problem : Validate(Table, GP::Defaults::TypeFloor))
+		{
+			Check(false, "Waves.csv: " + Problem);
+		}
+		if (Table.size() >= 5)
+		{
+			Check(Table[0].Credits() == 3 && Table[0].Red == 2 && Table[0].Green == 1, "wave 1 is 2 Red and 1 Green");
+			Check(Table[4].Bosses == 1, "wave 5 is the first Boss");
+		}
+		const FEndlessRule Rule;
+		const FWave W21 = WaveFor(21, Table, Rule);
+		Check(W21.Bosses == 0 && W21.Credits() == 14 && W21.MaxAlive == 12 && W21.AttackSlots == 4, "wave 21 follows the endless rule");
+		const FWave W25 = WaveFor(25, Table, Rule);
+		Check(W25.Bosses == 2 && W25.Credits() == 22, "wave 25 has two Bosses: 14 + 4 per Boss");
+		FWave A = W21, B = W25;
+		A.Wave = 1;
+		B.Wave = 2;
+		Check(Validate({A, B}, GP::Defaults::TypeFloor).empty(), "endless waves keep the type floor and limits");
+
+		// Malformed input is refused, and the validator catches broken tables.
+		std::vector<FWave> Bad;
+		Check(!ParseCsv("Wave,Bosses\n1,x,2,1,4,2,\"\"\n", Bad, Error), "a non-number is refused");
+		std::vector<FWave> Lopsided = {{1, 0, 9, 1, 4, 2}};
+		Check(!Validate(Lopsided, 0.3f).empty(), "a 90/10 mix breaks the 30% floor");
+		std::vector<FWave> Gap = {{1, 0, 2, 1, 4, 2}, {3, 0, 2, 1, 4, 2}};
+		Check(!Validate(Gap, 0.3f).empty(), "a gap in wave numbers is caught");
+		int Red = 0, Green = 0;
+		SplitMix(7, true, Red, Green);
+		Check(Red == 4 && Green == 3, "7 credits Red-heavy is 4 + 3");
+		SplitMix(14, false, Red, Green);
+		Check(Red == 6 && Green == 8, "14 credits Green-heavy is 6 + 8");
+	}
+
+	void TestBindings()
+	{
+		using namespace GP::Bindings;
+		const FTable D = Defaults();
+		Check(NoConflicts(D), "the default layout has no conflicts");
+		Check(NoConflicts(Defaults(true)), "the bumper-jumper layout has no conflicts");
+		Check(D[(int)EAction::Defend].PadMirror == "Gamepad_LeftShoulder", "the left bumper mirrors Defend by default");
+		const FTable BJ = Defaults(true);
+		Check(BJ[(int)EAction::Bounce].Pad == "Gamepad_LeftShoulder" && BJ[(int)EAction::Defend].PadMirror.empty(), "bumper-jumper bounces on the left bumper");
+		for (int Index = 0; Index < ActionCount; ++Index)
+		{
+			const EAction A = (EAction)Index;
+			Check(A == EAction::Parry || !D[Index].Keyboard.empty(), std::string("every action but Parry has a key: ") + ActionId(A));
+			Check(A == EAction::Parry || !HasPadSlot(A) || !D[Index].Pad.empty(), std::string("every pad action but Parry has a button: ") + ActionId(A));
+		}
+
+		FTable T = Defaults();
+		FAssignResult R = Assign(T, EAction::Fire, "SpaceBar");
+		Check(R.bOk && R.Swapped == EAction::Bounce, "binding Fire to Space swaps with Bounce");
+		Check(T[(int)EAction::Fire].Keyboard == "SpaceBar" && T[(int)EAction::Bounce].Keyboard == "LeftMouseButton", "the swap trades the two keys");
+		Check(T[(int)EAction::Fire].Pad == "Gamepad_RightTrigger", "a keyboard binding leaves the controller alone");
+		Check(NoConflicts(T), "no conflicts after a swap");
+
+		R = Assign(T, EAction::Reload, "Gamepad_LeftShoulder");
+		Check(R.bOk && R.Swapped == EAction::Count && T[(int)EAction::Defend].PadMirror.empty(), "taking the mirror button clears the mirror without a swap");
+		Check(NoConflicts(T), "no conflicts after taking a mirror");
+
+		R = Assign(T, EAction::Defend, "Gamepad_RightShoulder");
+		Check(R.Swapped == EAction::Rage && T[(int)EAction::Rage].Pad == "Gamepad_LeftTrigger", "Defend to RB swaps with Rage");
+
+		FTable U = Defaults();
+		R = Assign(U, EAction::Parry, "E");
+		Check(R.bOk && R.Swapped == EAction::Count && U[(int)EAction::Parry].Keyboard == "E", "Parry binds to a free key");
+		R = Assign(U, EAction::Parry, "R");
+		Check(R.Swapped == EAction::Reload && U[(int)EAction::Reload].Keyboard == "E", "Parry takes R and Reload gets Parry's old key");
+
+		FTable V = Defaults();
+		Check(!Assign(V, EAction::Fire, "Escape").bOk, "Escape (pause) can't be bound");
+		Check(!Assign(V, EAction::Fire, "Gamepad_Special_Right").bOk, "Start (pause) can't be bound");
+		Check(!Assign(V, EAction::Fire, "MouseX").bOk, "an axis can't be bound");
+		Check(!Assign(V, EAction::MoveForward, "Gamepad_DPad_Up").bOk, "controller movement stays on the stick");
+		Check(Serialize(V) == Serialize(Defaults()), "a refused binding changes nothing");
+
+		FTable Loaded;
+		Check(Parse(Serialize(T), Loaded) && Serialize(Loaded) == Serialize(T), "a remapped table survives save and load");
+		FTable Fallback = Defaults();
+		Check(!Parse("Fire=SpaceBar,,;Bounce=SpaceBar,,;", Fallback), "a hand-edited file with a conflict is refused");
+		Check(Parse("Nonsense;Fire=Escape,,;Shoot=X,,;", Fallback) && Serialize(Fallback) == Serialize(Defaults()), "junk entries fall back to defaults");
+		Check(Parse("", Fallback, true) && Fallback[(int)EAction::Bounce].Pad == "Gamepad_LeftShoulder", "an empty save loads the chosen preset");
+		// Saves from before first person only (2026-11-30) still name the removed view actions.
+		FTable Old;
+		Check(Parse("Reload=T,,;SwitchView=V,Gamepad_RightThumbstick,;Shoulder=MiddleMouseButton,Gamepad_DPad_Left,;", Old)
+			&& Old[(int)EAction::Reload].Keyboard == "T", "a save with the removed view actions still loads its other keys");
+		for (int Index = 0; Index < ActionCount; ++Index)
+		{
+			const std::string Id = ActionId(static_cast<EAction>(Index));
+			Check(Id != "SwitchView" && Id != "Shoulder", "no view-switch or shoulder action remains");
+		}
+	}
+
+	void TestAchievements()
+	{
+		using namespace GP::Achievements;
+		Check(AchievementCount == 10, "Appendix B lists ten achievements");
+		for (int Index = 0; Index < AchievementCount; ++Index)
+		{
+			const EId Id = static_cast<EId>(Index);
+			Check(std::string(Name(Id)).size() > 0 && std::string(Description(Id)).size() > 0, "every achievement has a name and a description");
+		}
+		FTracker T;
+		T.BeginRun();
+		Check(T.OnParry() == Bit(EId::ToFight), "the first parry unlocks To Fight");
+		Check(T.OnParry() == 0, "an achievement unlocks only once");
+		Check(T.OnKill(EKind::Red, false, false, false) == 0, "a plain kill unlocks nothing");
+		Check(T.OnKill(EKind::Red, true, false, false) == Bit(EId::ReturnToSender), "a counter kill unlocks Return to Sender");
+		Check(T.OnKill(EKind::Boss, false, false, false) == Bit(EId::TwoFaced), "a Boss kill unlocks Two-Faced");
+		Check(T.OnRageStarted() == Bit(EId::ShadowRage), "Rage unlocks Shadow Rage");
+		Check(T.OnRageMultiplier(4.99) == 0 && T.OnRageMultiplier(5.0) == Bit(EId::FiveAlive), "5x, not 4.99x, unlocks Five Alive");
+
+		// Empty Hands: five out-of-ammo counter kills in one run; a retry starts the count again.
+		for (int Kill = 0; Kill < 4; ++Kill) T.OnKill(EKind::Red, true, true, false);
+		T.BeginRun();
+		Check(T.OnKill(EKind::Red, true, true, false) == 0 && T.EmptyCounterKills == 1, "a retry resets the Empty Hands count");
+		T.OnKill(EKind::Green, true, false, false); // with ammo: does not count
+		for (int Kill = 0; Kill < 3; ++Kill) T.OnKill(EKind::Red, true, true, false);
+		Check(!T.Has(EId::EmptyHands), "four out-of-ammo counter kills are not enough");
+		Check(T.OnKill(EKind::Red, true, true, false) == Bit(EId::EmptyHands), "the fifth unlocks Empty Hands");
+
+		// Bounce House: ten airborne kills in one run.
+		T.BeginRun();
+		for (int Kill = 0; Kill < 9; ++Kill) T.OnKill(EKind::Red, false, false, true);
+		Check(!T.Has(EId::BounceHouse), "nine airborne kills are not enough");
+		Check(T.OnKill(EKind::Red, false, false, true) == Bit(EId::BounceHouse), "the tenth airborne kill unlocks Bounce House");
+
+		// Double Tap: two twin shots of the same Boss parried on the same press.
+		FTracker D;
+		D.OnParry(true, 7, 10.0);
+		Check(D.OnParry(true, 7, 11.0) == 0, "twin shots on different presses do not count");
+		Check(D.OnParry(true, 8, 11.0) == 0, "shots from two different Bosses do not count");
+		Check(D.OnParry(true, 8, 11.0) == Bit(EId::DoubleTap), "both twin shots on one press unlock Double Tap");
+
+		// Untouchable: a wave of 8 or more cleared without damage.
+		FTracker U;
+		U.OnWaveStarted(1, 7);
+		Check(U.OnWaveCleared(1) == 0, "a wave of 7 is too small");
+		U.OnWaveStarted(2, 8);
+		U.OnDamaged();
+		U.OnWaveStarted(3, 8); // rises while wave 2 is still open
+		Check(U.OnWaveCleared(2) == 0, "a hit during the wave spoils it");
+		Check(U.OnWaveCleared(4) == 0, "a wave that never started unlocks nothing");
+		Check(U.OnWaveCleared(3) == Bit(EId::Untouchable), "an overlapping wave started after the hit still counts");
+		Check(U.OnWaveStarted(19, 14) == 0 && U.OnWaveStarted(20, 14) == Bit(EId::Wave20), "wave 20 unlocks Wave 20");
+		Check(T.CountUnlocked() == 7 && (T.Unlocked & ~AllBits) == 0, "the count matches the unlocked bits");
+	}
+
+	void TestPadPrompts()
+	{
+		using namespace GP::Bindings;
+		Check(std::string(PadLabel("Gamepad_FaceButton_Bottom", EPadStyle::Xbox)) == "A"
+			&& std::string(PadLabel("Gamepad_FaceButton_Bottom", EPadStyle::PlayStation)) == "CROSS", "the bottom face button is A or CROSS");
+		Check(std::string(PadLabel("Gamepad_RightShoulder", EPadStyle::PlayStation)) == "R1"
+			&& std::string(PadLabel("Gamepad_LeftTrigger", EPadStyle::PlayStation)) == "L2", "bumpers and triggers are R1 / L2 on PlayStation");
+		Check(std::string(PadLabel("Gamepad_Special_Right", EPadStyle::PlayStation)) == "OPTIONS"
+			&& std::string(PadLabel("Gamepad_Special_Right", EPadStyle::Xbox)) == "MENU", "start is OPTIONS or MENU");
+		Check(PadLabel("SpaceBar", EPadStyle::PlayStation) == nullptr, "keyboard keys have no pad label");
+		// Every pad button a default binding uses has a label in both styles.
+		for (const FTable& T : {Defaults(false), Defaults(true)})
+		{
+			for (const FBinding& B : T)
+			{
+				for (const std::string& Key : {B.Pad, B.PadMirror})
+				{
+					Check(Key.empty() || (PadLabel(Key, EPadStyle::Xbox) && PadLabel(Key, EPadStyle::PlayStation)), "every default pad button has both labels");
+				}
+			}
+		}
+
+		// Linux's device list, as FLOWBOX showed it with Markus's DualShock 4 over Bluetooth (2026-12-01).
+		const std::string Ds4 =
+			"I: Bus=0003 Vendor=046d Product=c52b Version=0111\nN: Name=\"Logitech USB Receiver\"\nH: Handlers=sysrq kbd event3\n\n"
+			"I: Bus=0005 Vendor=054c Product=09cc Version=8100\nN: Name=\"Wireless Controller Touchpad\"\nH: Handlers=mouse1 event28\n\n"
+			"I: Bus=0005 Vendor=054c Product=09cc Version=8100\nN: Name=\"Wireless Controller\"\nH: Handlers=event26 js0\n\n";
+		bool bFound = false;
+		Check(DetectPadStyle(Ds4, bFound) == EPadStyle::PlayStation && bFound, "a DualShock 4 is detected as PlayStation");
+		const std::string Xbox = "I: Bus=0003 Vendor=045e Product=028e Version=0110\nN: Name=\"Microsoft X-Box 360 pad\"\nH: Handlers=event26 js0\n";
+		Check(DetectPadStyle(Xbox, bFound) == EPadStyle::Xbox && bFound, "an Xbox 360 pad is detected as Xbox");
+		const std::string None = "I: Bus=0003 Vendor=046d Product=c52b Version=0111\nN: Name=\"Mouse\"\nH: Handlers=mouse0 event2\n";
+		DetectPadStyle(None, bFound);
+		Check(!bFound, "no controller is found when none is listed");
+		const std::string Sensors = "I: Bus=0005 Vendor=054c Product=09cc Version=8100\nN: Name=\"Wireless Controller Motion Sensors\"\nH: Handlers=event27\n";
+		DetectPadStyle(Sensors, bFound);
+		Check(!bFound, "the motion sensors alone are not a controller");
+	}
+
+	void TestDisplay()
+	{
+		using namespace GP::Display;
+		for (int Preset = 0; Preset < PresetCount; ++Preset)
+		{
+			const FLevels L = PresetLevels(Preset);
+			Check(L.AntiAliasing == 3 && L.ViewDistance == 3, "no preset lowers anti-aliasing or view distance");
+			Check(L.Shadow == Preset && L.PostProcess == Preset && L.Effects == Preset, "a preset sets the spare groups to its level");
+		}
+		Check(PresetLevels(-4).Shadow == 0 && PresetLevels(9).Shadow == 3, "presets are clamped");
+		Check(std::string(PresetName(3)) == "EPIC" && std::string(PresetName(0)) == "LOW", "preset names");
+
+		Check(Near(StepRenderScale(1.f, +1), 1.0) && Near(StepRenderScale(0.5f, -1), 0.5), "render scale stays in 50-100%");
+		Check(Near(StepRenderScale(1.f, -1), 0.95), "render scale steps by 5%");
+		Check(Near(StepBrightness(1.f, +1), 1.05) && Near(StepBrightness(1.5f, +1), 1.5) && Near(StepBrightness(0.5f, -1), 0.5), "brightness steps and stops");
+		Check(Near(BrightnessToStops(1.f), 0.0) && Near(BrightnessToStops(0.5f), -1.0) && BrightnessToStops(1.5f) > 0.5f, "brightness as exposure stops");
+
+		const FSize Desktop{2560, 1440};
+		const std::vector<FSize> Choices = ResolutionChoices({{1920, 1080}, {800, 600}, {3840, 2160}, {2560, 1440}, {1920, 1080}, {1280, 720}}, Desktop);
+		Check(Choices.size() == 3, "desktop, 1920 x 1080, 1280 x 720 (no duplicates, nothing too small or too big)");
+		Check(Choices[0] == FSize{} && Choices[1] == FSize{1920, 1080} && Choices[2] == FSize{1280, 720}, "the desktop size comes first, then largest first");
+		Check(StepResolution(Choices, FSize{}, -1) == FSize{1920, 1080}, "left from the desktop size is smaller");
+		Check(StepResolution(Choices, FSize{}, +1) == FSize{}, "right stops at the desktop size");
+		Check(StepResolution(Choices, FSize{1280, 720}, -1) == FSize{1280, 720}, "left stops at the smallest");
+		Check(StepResolution(Choices, FSize{1600, 900}, -1) == FSize{1920, 1080}, "an unlisted size starts from the desktop");
+		Check(StepResolution({}, FSize{1920, 1080}, 1) == FSize{}, "no list falls back to the desktop size");
+	}
+
+	void TestViewAndAssist()
+	{
+		Check(Near(GP::View::HorizontalFov(95.0, 16.0 / 9.0), 95.0), "16:9 keeps the FOV setting");
+		Check(Near(GP::View::HorizontalFov(95.0, 4.0 / 3.0), 95.0), "narrower screens keep the setting");
+		const double Wide = GP::View::HorizontalFov(95.0, 3440.0 / 1440.0);
+		Check(Wide > 110.0 && Wide < 115.0, "3440 x 1440 widens 95 to about 112 (Hor+)");
+		const double Pi = 3.14159265358979323846;
+		const double V16 = 2 * std::atan(std::tan(95.0 * Pi / 360.0) / (16.0 / 9.0));
+		const double V21 = 2 * std::atan(std::tan(Wide * Pi / 360.0) / (3440.0 / 1440.0));
+		Check(Near(V16, V21), "the vertical view is the same at 16:9 and ultrawide");
+		Check(GP::View::HorizontalFov(110.0, 32.0 / 9.0) <= 170.0, "the widened FOV is capped");
+
+		using namespace GP::AimAssist;
+		Check(Near(Slowdown(0.0, 0.0), 1.0), "no slowdown at 0% strength");
+		Check(Near(Slowdown(0.0, 1.0), 0.45), "full slowdown dead on a Shadow");
+		Check(Near(Slowdown(10.0, 1.0), 1.0), "no slowdown outside the cone");
+		Check(Slowdown(3.0, 1.0) > Slowdown(1.0, 1.0), "slowdown eases off toward the cone edge");
+		Check(Near(Pull(4.0, 0.0, 1.0, 0.1), 0.0), "no pull while standing still");
+		Check(Near(Pull(4.0, 1.0, 1.0, 0.1), 0.6), "pull is 6 degrees a second at full strength");
+		Check(Near(Pull(0.2, 1.0, 1.0, 0.1), 0.2), "pull never overshoots the Shadow");
+		Check(Near(Pull(4.0, 1.0, 0.5, 0.1), 0.3), "pull scales with strength");
+		Check(Magnetize(1.4, true, 1.0) && !Magnetize(1.4, false, 1.0), "magnetism only when airborne");
+		Check(!Magnetize(1.6, true, 1.0), "the magnetism cone is 1.5 degrees");
+		Check(!Magnetize(1.0, true, 0.5), "a weaker assist narrows the cone");
+	}
+
+	void TestFeel()
+	{
+		using namespace GP::Feel;
+		// A critically damped spring reaches its target without passing it.
+		FSpring Spring;
+		double Peak = 0.0;
+		for (int Frame = 0; Frame < 120; ++Frame)
+		{
+			Spring.Step(1.0, 1.0 / 60.0, 4.0, 1.0);
+			Peak = std::max(Peak, Spring.Value);
+		}
+		Check(std::fabs(Spring.Value - 1.0) < 0.001, "a spring settles on its target");
+		Check(Peak <= 1.0 + 1e-6, "a critically damped spring never overshoots");
+		// An underdamped one overshoots a little, then settles: that is the weight.
+		FSpring Loose;
+		Peak = 0.0;
+		for (int Frame = 0; Frame < 240; ++Frame)
+		{
+			Loose.Step(1.0, 1.0 / 60.0, 4.0, 0.5);
+			Peak = std::max(Peak, Loose.Value);
+		}
+		Check(Peak > 1.05 && Peak < 1.3, "an underdamped spring overshoots by 5 to 30 percent");
+		Check(std::fabs(Loose.Value - 1.0) < 0.01, "and still settles");
+		// The same motion at 30, 60 and 240 frames a second.
+		FSpring A, B, C;
+		for (int Frame = 0; Frame < 30; ++Frame) A.Step(1.0, 1.0 / 30.0, 6.0, 0.6);
+		for (int Frame = 0; Frame < 60; ++Frame) B.Step(1.0, 1.0 / 60.0, 6.0, 0.6);
+		for (int Frame = 0; Frame < 240; ++Frame) C.Step(1.0, 1.0 / 240.0, 6.0, 0.6);
+		Check(std::fabs(A.Value - C.Value) < 0.01 && std::fabs(B.Value - C.Value) < 0.01, "springs move the same at any frame rate");
+		// A hitch of a quarter second cannot make it explode.
+		FSpring Hitch;
+		Hitch.Kick(500.0);
+		Hitch.Step(0.0, 0.25, 30.0, 0.4);
+		Check(std::isfinite(Hitch.Value) && std::fabs(Hitch.Value) < 50.0, "a long frame keeps a stiff spring stable");
+		// A kick comes back to rest.
+		FSpring Kick;
+		Kick.Kick(300.0);
+		double Furthest = 0.0;
+		for (int Frame = 0; Frame < 120; ++Frame)
+		{
+			Kick.Step(0.0, 1.0 / 60.0, 5.0, 0.45);
+			Furthest = std::max(Furthest, Kick.Value);
+		}
+		Check(Furthest > 4.0 && std::fabs(Kick.Value) < 0.05, "a kick moves the spring and it comes back");
+
+		// Footsteps: two per stride, none in the air or standing still.
+		FStride Stride;
+		int Steps = 0;
+		for (int Frame = 0; Frame < 600; ++Frame) // 10 s at full speed, 300 cm per step
+		{
+			Steps += Stride.Step(950.0, true, 1.0 / 60.0, 300.0, 950.0) ? 1 : 0;
+		}
+		Check(Steps >= 31 && Steps <= 32, "950 cm/s at 300 cm a step is about 31.7 steps in 10 s");
+		Check(Stride.Amount > 0.99, "the bob is full at top speed");
+		int AirSteps = 0;
+		for (int Frame = 0; Frame < 60; ++Frame)
+		{
+			AirSteps += Stride.Step(950.0, false, 1.0 / 60.0, 300.0, 950.0) ? 1 : 0;
+		}
+		Check(AirSteps == 0 && Stride.Amount < 0.01, "no steps and no bob in the air");
+		int StillSteps = 0;
+		for (int Frame = 0; Frame < 60; ++Frame)
+		{
+			StillSteps += Stride.Step(0.0, true, 1.0 / 60.0, 300.0, 950.0) ? 1 : 0;
+		}
+		Check(StillSteps == 0, "no steps standing still");
+		Check(Stride.Dip() <= 0.0 && Stride.Dip() >= -1.0, "the dip stays between -1 and 0");
+
+		// The reload's shape: up, a breath in the middle, down in time.
+		Check(ReloadLift(0.0) == 0.0 && ReloadLift(1.0) == 0.0, "the reload starts and ends at rest");
+		Check(ReloadLift(0.5) > 0.99, "the hand is fully raised mid-reload");
+		Check(ReloadLift(0.9) < 0.5, "and on its way down near the end");
+		Check(ReloadBlow(0.2) == 0.0 && ReloadBlow(0.8) == 0.0, "the blow only in the middle");
+		Check(LandingWeight(100.0) == 0.0 && std::fabs(LandingWeight(760.0) - 1.0) < 1e-9, "a step is nothing, a full bounce is 1");
+		Check(LandingWeight(5000.0) == 1.5, "landing weight is capped");
+	}
+}
+
+int main(int ArgCount, char** Args)
+{
+	const std::string Root = ArgCount > 1 ? Args[1] : ".";
+	TestRules();
+	TestDefaults();
+	TestDefend();
+	TestScore();
+	TestPalette(Root);
+	TestWaves(Root);
+	TestBindings();
+	TestViewAndAssist();
+	TestDisplay();
+	TestAchievements();
+	TestPadPrompts();
+	TestFeel();
+	std::printf("core tests: %d checks, %d failed\n", Checks, Failures);
+	return Failures == 0 ? 0 : 1;
+}

@@ -1,0 +1,24 @@
+// Copyright 2026-2027 Cinqic. All rights reserved.
+
+using UnrealBuildTool;
+
+public class GunParry : ModuleRules
+{
+	public GunParry(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+
+		// Subfolders are included by path from the module root, e.g. "GPCore/GPRules.h".
+		PublicIncludePaths.Add(ModuleDirectory);
+
+		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput" });
+
+		// RHI: GPU frame time for the debug overlay and frame statistics.
+		PrivateDependencyModuleNames.AddRange(new string[] { "RHI", "ImageWrapper", "AIModule", "NavigationSystem", "Json", "ApplicationCore", "SlateCore" });
+
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.Add("UnrealEd");
+		}
+	}
+}

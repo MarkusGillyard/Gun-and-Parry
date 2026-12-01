@@ -1,0 +1,9 @@
+outcome: quit after the set time
+build: Development, ruleset 1, engine 5.8.4-58902052+++UE5+Release-5.8
+rhi: Vulkan, adapter NVIDIA GeForce RTX 2060
+viewport: 1920x1080
+r.ForwardShading=1 r.AntiAliasingMethod=3 r.MSAACount=4 r.ScreenPercentage=100 t.MaxFPS=240
+look: color pass on, outline on (depth only)
+ready after: 0.8 s
+screenshot: not requested
+run: parries 10, blocks 0, hits taken 0, counters 10 (kills 10), shots 0 (hits 0), kills 10, deaths 0, retries 0
