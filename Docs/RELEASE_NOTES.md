@@ -6,6 +6,22 @@ This file ships beside every release package. `VERSION.txt` next to it names the
 `SHA256SUMS` lists a checksum for every file. Full evidence is in `Docs/Validation.md` in the
 repository.
 
+## 0.11.0 (2026-12-04)
+
+- **Deaths:** the killing shot throws a Shadow back (further from the Hand Cannon, never through a
+  wall). Its head snaps back and its hands spring open, then it buckles, collapses and melts into
+  ink.
+- **Shadow footsteps:** you hear Shadows running nearby, from where they are. The Boss's steps are
+  heavier.
+- **Smoother hands through hit-stop:** since 0.10.0 the hands leapt ahead when a parry or kill
+  paused the world and stalled for a frame as it ended. Fixed.
+- **Smoother Shadows:** the Boss's arm no longer snaps from overhead to forward when it fires, and
+  fast clip changes no longer make a pose jump.
+- The license (`Licenses/LICENSE.txt`) ships with the game: Gun & Parry is proprietary, all rights
+  reserved.
+- For development: a motion check (`-GPMotion=`, `-GPFrames=`) finds pops, single frames that jump.
+  It found every fix above.
+
 ## 0.10.0: the feel pass (2026-12-01)
 
 After Markus's first play: shooting should feel more satisfying, movement less robotic, the hands

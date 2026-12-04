@@ -33,6 +33,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "NavigationInvokerComponent.h"
 #include "Misc/Parse.h"
@@ -72,6 +73,17 @@ namespace
 	{
 		Part->SetCustomPrimitiveDataFloat(0, static_cast<float>(Color));
 		Part->SetCustomPrimitiveDataFloat(1, Brightness);
+	}
+
+	/**
+	 * This frame's real seconds (not slowed by hit-stop or slow motion), capped at 0.1. Taken from
+	 * the engine's frame time, not the game delta divided by the time dilation: hit-stop changes
+	 * the dilation mid-frame, so that division made the hands leap 0.1 s as a pause began and
+	 * stall a frame as it ended (found by the motion check, 2026-12-04).
+	 */
+	float PlayerRealDelta()
+	{
+		return FMath::Min(0.1f, static_cast<float>(FApp::GetDeltaTime()));
 	}
 
 	UGPRunSubsystem* PlayerRun(const AActor* Actor)
@@ -340,7 +352,7 @@ void AGPCharacter::OnLookStick(const FInputActionValue& Value)
 		return;
 	}
 	// Turn rate in real time, so slow motion and hit-stop never slow the camera.
-	const float Dt = GetWorld()->GetDeltaSeconds() / FMath::Max(0.0001f, static_cast<float>(UGameplayStatics::GetGlobalTimeDilation(this)));
+	const float Dt = PlayerRealDelta();
 	bLookByStick = true;
 	// Aim assist's slowdown: the stick turns slower with a Shadow near the crosshair.
 	const float Slow = AssistAngle >= 0.f ? static_cast<float>(GP::AimAssist::Slowdown(AssistAngle, AimAssist)) : 1.f;
@@ -496,6 +508,7 @@ void AGPCharacter::ReceiveAttack(AActor* Attacker, double ContactTime, int32 Dam
 				CamPitch.Kick(-90.0);
 			}
 			HandZ.Kick(-70.0);
+			LastImpulseFrame = GFrameCounter;
 			SwayRoll.Kick(Side * 120.0);
 			Rumble(0.8f, 0.25f, true, false);
 			LastHurtTime = GetWorld()->GetTimeSeconds();
@@ -526,6 +539,7 @@ void AGPCharacter::OnAttackResolved(EGPAttackResult Result, AActor* Attacker)
 		Rumble(0.5f, 0.12f, true, false);
 		// The blow lands on the raised forearm and shoves it back toward the face.
 		LeftBack.Kick(-140.0);
+		LastImpulseFrame = GFrameCounter;
 		LeftPitch.Kick(-160.0);
 		if (bCameraKick)
 		{
@@ -562,6 +576,7 @@ void AGPCharacter::OnAttackResolved(EGPAttackResult Result, AActor* Attacker)
 	ForearmFlashUntil = RealNow + 0.15;
 	// The parry snap: the forearm whips outward and the whole frame flinches with it.
 	LeftYaw.Kick(-900.0);
+	LastImpulseFrame = GFrameCounter;
 	LeftPitch.Kick(250.0);
 	if (bCameraKick)
 	{
@@ -629,6 +644,7 @@ void AGPCharacter::OnCannonShot(const FGPShotResult& Result)
 	// The Hand Cannon is the big one: the hand flies up and back and the view kicks hard.
 	HandShot(false);
 	RecoilPitch.Kick(2200.0);
+	LastImpulseFrame = GFrameCounter;
 	RecoilBack.Kick(-700.0);
 	RecoilYaw.Kick(FMath::FRandRange(-200.0, 200.0));
 	HandZ.Kick(45.0);
@@ -654,6 +670,7 @@ void AGPCharacter::OnRageShot(const FGPShotResult& Result)
 	CannonUntil = FPlatformTime::Seconds() + 0.06;
 	// Two Hand Cannons, alternating: each hand kicks in turn.
 	HandShot(Weapon->LastShotLeft());
+	LastImpulseFrame = GFrameCounter;
 	if (Weapon->LastShotLeft())
 	{
 		LeftPitch.Kick(1500.0);
@@ -684,6 +701,7 @@ void AGPCharacter::OnFingerShot(const FGPShotResult& Result)
 	// random sideways flick so no two shots look the same, and the view nudges up half a degree.
 	RecoilPitch.Kick(790.0 * FMath::FRandRange(0.9f, 1.1f));
 	RecoilBack.Kick(-250.0);
+	LastImpulseFrame = GFrameCounter;
 	RecoilYaw.Kick(FMath::FRandRange(-150.0, 150.0));
 	if (bCameraKick)
 	{
@@ -893,7 +911,7 @@ void AGPCharacter::Tick(float DeltaTime)
 	{
 		OnFire(); // the bot retries from the results screen with a fire press, as a player would
 	}
-	UpdateAimAssist(DeltaTime / FMath::Max(0.0001f, static_cast<float>(UGameplayStatics::GetGlobalTimeDilation(this))));
+	UpdateAimAssist(PlayerRealDelta());
 	UpdateAimCover();
 	UpdateFooting(DeltaTime);
 	UpdateHands(RealNow, DeltaTime);
@@ -1016,6 +1034,7 @@ void AGPCharacter::UpdateBounce(double Now)
 		UGPAudio::Play2D(this, EGPSound::Bounce, 1.f, 0.6f);
 		// The push off the ground: the arms drop and come back as the body rises.
 		HandZ.Kick(-80.0);
+		LastImpulseFrame = GFrameCounter;
 		if (bCameraKick)
 		{
 			CamZ.Kick(-25.0);
@@ -1064,6 +1083,7 @@ void AGPCharacter::UpdateFooting(float DeltaTime)
 		if (Weight > 0.0)
 		{
 			HandZ.Kick(-110.0 * Weight);
+			LastImpulseFrame = GFrameCounter;
 			SwayPitch.Kick(-60.0 * Weight);
 			if (bCameraKick)
 			{
@@ -1093,7 +1113,7 @@ void AGPCharacter::UpdateHands(double RealNow, float DeltaTime)
 {
 	// Real seconds: the arms keep reacting through hit-stop and slow motion, which is what makes a
 	// frozen frame feel like an impact rather than a stall.
-	const float RealDt = FMath::Min(0.1f, DeltaTime / FMath::Max(0.0001f, static_cast<float>(UGameplayStatics::GetGlobalTimeDilation(this))));
+	const float RealDt = PlayerRealDelta();
 	FeelClock += RealDt;
 	const EGPDefendState State = Defend->GetState();
 	const bool bRaised = State == EGPDefendState::ParryWindow || State == EGPDefendState::Block;
@@ -1214,6 +1234,11 @@ void AGPCharacter::UpdateHands(double RealNow, float DeltaTime)
 	}
 	const float ViewFov = static_cast<float>(GP::View::HorizontalFov(Fov + FovPunch, Aspect));
 	FirstPersonCamera->SetFieldOfView(ViewFov);
+}
+
+const TCHAR* AGPCharacter::HandClipName(int32 Clip)
+{
+	return Clip >= 0 && Clip < HandClipCount ? HandClipNames[Clip] : TEXT("none");
 }
 
 void AGPCharacter::PlayHandClip(USkeletalMeshComponent* Hand, int32 Clip, bool bLoop, float Blend, int32& Current, bool bRestart)

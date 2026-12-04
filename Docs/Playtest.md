@@ -24,6 +24,8 @@ launch.
 - [ ] **Your hands:** smooth, or floaty? Too much sway when you turn fast? Too much bob?
 - [ ] **Your view:** the step bob, strafe lean and landing dip. Any hint of motion sickness? (Camera
   Kick off removes all of it.)
+- [ ] **Deaths and footsteps (0.11.0):** does the death read as the shot's force? Can you hear
+  where Shadows are coming from? Are the steps too loud or too busy?
 - [ ] **The Shadows:** still robotic anywhere? Name the move (running, the lunge, getting shot,
   dying) and I will rework that clip.
 

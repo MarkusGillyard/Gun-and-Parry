@@ -390,17 +390,29 @@ def _reload(p, f, n):
 
 
 def _death(p, f, n):
-    # A dying Shadow buckles and folds forward as it melts into ink (the body also flattens in
-    # game): the knees go, then the spine, the head drops last and the arms swing loose.
-    legs = back(window(f, n, 0.0, 0.6), 1.2)
-    body = ease(window(f, n, 0.1, 0.8))
-    head = ease(window(f, n, 0.25, 1.0))
-    arms = back(window(f, n, 0.15, 1.0), 2.0)
+    # The killing shot, 0.73 s. First the hit throws the body back: the head snaps, the chest
+    # follows, the arms fling out late and the knees give (0 to 0.35). Then it buckles and folds
+    # forward as it melts into ink (the game flattens it from 0.3 s): the knees go, then the spine,
+    # the head drops last and the arms swing loose.
+    x = f / max(1, n - 1)
+    head = hit(window(f, n, 0.0, 0.4), 0.3)
+    chest = hit(window(f, n, 0.0, 0.45), 0.45)
+    fling = hit(window(f, n, 0.03, 0.55), 0.6)
+    legs = back(window(f, n, 0.15, 0.75), 1.2)
+    body = ease(window(f, n, 0.3, 0.9))
+    drop = ease(window(f, n, 0.45, 1.0))
+    arms = back(window(f, n, 0.35, 1.0), 2.0)
     p.hand("l", "relaxed").hand("r", "relaxed")
+    for finger in FINGERS[1:]:
+        p.curl(finger, "l", -14 * fling).curl(finger, "r", -14 * fling)  # the hands spring open with the hit
+    p.swing("head", BACK, 32 * head).swing("spine_02", BACK, 18 * chest).swing("spine_01", BACK, 8 * chest)
+    p.swing("upperarm_l", LEFT, 45 * fling).swing("upperarm_r", RIGHT, 45 * fling)
+    p.swing("lowerarm_l", FWD, 25 * fling).swing("lowerarm_r", FWD, 25 * fling)
     p.swing("thigh_l", FWD, 40 * legs).swing("thigh_r", FWD, 35 * legs).swing("calf_l", BACK, 80 * legs).swing("calf_r", BACK, 75 * legs)
-    p.move("pelvis", DOWN * (0.22 * legs))
-    p.swing("spine_01", FWD, 35 * body).swing("spine_02", FWD, 15 * body).swing("head", FWD, 25 * head)
-    p.swing("upperarm_l", LEFT, 25 * arms).swing("upperarm_r", RIGHT, 25 * arms).swing("lowerarm_l", FWD, 20 * arms).swing("lowerarm_r", FWD, 20 * arms)
+    p.move("pelvis", DOWN * (0.22 * legs) + BACK * (0.05 * chest))
+    p.swing("spine_01", FWD, 35 * body).swing("spine_02", FWD, 15 * body).swing("head", FWD, 30 * drop)
+    p.swing("upperarm_l", LEFT, 20 * arms).swing("upperarm_r", RIGHT, 20 * arms).swing("lowerarm_l", FWD, 20 * arms).swing("lowerarm_r", FWD, 20 * arms)
+    p.twist("spine_02", 6 * chest * (1 - x))
 
 
 def _transition(p, f, n):
@@ -535,7 +547,7 @@ CLIPS = {
     "Defend": (6, False, _defend),
     "Point": (6, False, _point),
     "Reload": (27, False, _reload),
-    "Death": (12, False, _death),
+    "Death": (22, False, _death),
     "Transition": (20, True, _transition),
     "Bounce": (8, False, _bounce),
     "StrafeLeft": (20, True, _strafe_left),

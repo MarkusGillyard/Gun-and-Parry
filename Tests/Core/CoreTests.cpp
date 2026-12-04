@@ -5,6 +5,7 @@
 #include "GPDisplay.h"
 #include "GPDefend.h"
 #include "GPFeel.h"
+#include "GPMotion.h"
 #include "GPPalette.h"
 #include "GPRules.h"
 #include "GPScore.h"
@@ -678,6 +679,59 @@ namespace
 		Check(LandingWeight(100.0) == 0.0 && std::fabs(LandingWeight(760.0) - 1.0) < 1e-9, "a step is nothing, a full bounce is 1");
 		Check(LandingWeight(5000.0) == 1.5, "landing weight is capped");
 	}
+
+	void TestMotion()
+	{
+		using namespace GP::Motion;
+		const double Pi = 3.14159265358979323846;
+		// A hand swinging 10 cm back and forth twice a second, sampled at 60 fps: smooth, no pops.
+		std::vector<FSample> Swing;
+		for (int Frame = 0; Frame < 240; ++Frame)
+		{
+			const double T = Frame / 60.0;
+			Swing.push_back({10.0 * std::sin(2.0 * Pi * 2.0 * T), 0.0, 0.0, Frame == 0 ? 0.0 : 1.0 / 60.0, 0});
+		}
+		Check(FindPops(Swing).empty(), "a smooth swing has no pops");
+		// The same swing with one pose snapped 6 cm for a frame: found, at that frame.
+		std::vector<FSample> Snap = Swing;
+		Snap[100].Z += 6.0;
+		const std::vector<FPop> Pops = FindPops(Snap);
+		Check(!Pops.empty() && Pops.front().Index == 100, "a one-frame snap is a pop at its frame");
+		// A pose that cuts to a new place and stays there (a hard clip cut): one pop.
+		std::vector<FSample> Cut = Swing;
+		for (size_t I = 150; I < Cut.size(); ++I) Cut[I].Y += 8.0;
+		const std::vector<FPop> CutPops = FindPops(Cut);
+		Check(CutPops.size() == 1 && CutPops.front().Index == 150, "a hard cut is exactly one pop");
+		// A fast but smooth move (a recoil spring kicking 8 cm and settling) is not a pop.
+		std::vector<FSample> Kick;
+		GP::Feel::FSpring Spring;
+		for (int Frame = 0; Frame < 120; ++Frame)
+		{
+			if (Frame == 30) Spring.Kick(250.0);
+			Spring.Step(0.0, 1.0 / 60.0, 10.0, 0.5);
+			Kick.push_back({Spring.Value, 0.0, 0.0, Frame == 0 ? 0.0 : 1.0 / 60.0, 0, Frame == 30});
+		}
+		Check(FindPops(Kick).empty(), "an intended spring kick is fast but not a pop");
+		std::vector<FSample> Unmarked = Kick;
+		for (FSample& Sample : Unmarked) Sample.bImpulse = false;
+		Check(!FindPops(Unmarked).empty(), "the same snap with no kick behind it is a pop");
+		// A long frame (a hitch) covers more ground at the same speed: not a pop.
+		std::vector<FSample> Hitch;
+		double X = 0.0;
+		for (int Frame = 0; Frame < 60; ++Frame)
+		{
+			const double Dt = Frame == 30 ? 0.1 : 1.0 / 60.0;
+			X += 50.0 * Dt;
+			Hitch.push_back({X, 0.0, 0.0, Frame == 0 ? 0.0 : Dt, 0});
+		}
+		Check(FindPops(Hitch).empty(), "a long frame at steady speed is not a pop");
+		// Frozen frames (hit-stop) are skipped, so a freeze and the motion after it is not a pop.
+		std::vector<FSample> Freeze = Swing;
+		for (int Frame = 80; Frame < 84; ++Frame) Freeze[Frame] = Freeze[79], Freeze[Frame].Dt = 0.0;
+		for (size_t I = 84; I < Freeze.size(); ++I) Freeze[I].X = Swing[I - 4].X;
+		Check(FindPops(Freeze).empty(), "a hit-stop freeze is not a pop");
+		Check(SpeedPercentile(Swing, 0.5) > 50.0 && SpeedPercentile(Swing, 1.0) <= 2.0 * Pi * 2.0 * 10.0 + 1e-6, "speed percentiles stay within the motion's peak");
+	}
 }
 
 int main(int ArgCount, char** Args)
@@ -695,6 +749,7 @@ int main(int ArgCount, char** Args)
 	TestAchievements();
 	TestPadPrompts();
 	TestFeel();
+	TestMotion();
 	std::printf("core tests: %d checks, %d failed\n", Checks, Failures);
 	return Failures == 0 ? 0 : 1;
 }

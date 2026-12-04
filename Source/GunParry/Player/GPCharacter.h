@@ -73,6 +73,13 @@ public:
 	double GetLastHitRealTime() const { return LastHitRealTime; }
 	bool WasLastHitKill() const { return bLastHitKill; }
 	bool WasLastHitHead() const { return bLastHitHead; }
+	/** For the motion check (Debug/GPMotionProbe): the hands, the view, what each hand plays. */
+	class USkeletalMeshComponent* GetHandMesh(bool bLeft) const { return bLeft ? LeftForearm : RightHand; }
+	UCameraComponent* GetViewCamera() const { return FirstPersonCamera; }
+	int32 GetHandClip(bool bLeft) const { return bLeft ? LeftClip : RightClip; }
+	static const TCHAR* HandClipName(int32 Clip);
+	/** The frame an intended kick (a shot, a hit, a landing) last moved the hands. */
+	uint64 GetLastImpulseFrame() const { return LastImpulseFrame; }
 
 	static constexpr float EyeHeight = 64.f;
 
@@ -242,6 +249,7 @@ private:
 	float FallSpeed = 0.f;      // fastest downward speed in this fall, cm/s
 	bool bWasFalling = false;
 	double FeelClock = 0.0;     // real seconds, for the breath
+	uint64 LastImpulseFrame = 0;
 
 	// Rage
 	bool bRageOn = false;

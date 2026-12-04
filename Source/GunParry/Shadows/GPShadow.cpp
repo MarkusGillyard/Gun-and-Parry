@@ -269,10 +269,7 @@ void AGPShadow::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 	if (State == EGPShadowState::Dead)
 	{
-		// The body buckles (the Death clip) as it flattens into ink over its last 0.4 s.
-		const float Melt = FMath::Clamp(static_cast<float>((GetWorld()->GetTimeSeconds() - DeathTime) / 0.4), 0.f, 1.f);
-		Look.Body->SetRelativeScale3D(FVector(1.f + 0.2f * Melt, 1.f + 0.2f * Melt, 1.f - 0.8f * Melt * Melt));
-		Look.SetPose(0.f, 0.f, 30.f * Melt); // a buckling body would float: it sinks as it melts
+		UpdateDeath(DeltaTime);
 		return;
 	}
 	if (!Tuning)
@@ -388,6 +385,7 @@ void AGPShadow::Tick(float DeltaTime)
 		break;
 	}
 	UpdateLook(Now, DeltaTime);
+	UpdateFootsteps();
 }
 
 void AGPShadow::StartAction(EGPClip Clip, double Time)
@@ -508,6 +506,7 @@ void AGPShadow::Flinch(float Duration)
 
 void AGPShadow::OnDamaged(int32 Amount, AActor* Instigator)
 {
+	LastHitAmount = Amount; // the killing hit sets how hard the death reaction throws the body
 	// Every hit lands on the body: it jolts back from the shot, twisted toward the side it came
 	// from, and swings home. Bigger hits jolt harder; the Boss barely rocks.
 	if (!Health->IsDead() && Amount > 0)
@@ -520,6 +519,7 @@ void AGPShadow::OnDamaged(int32 Amount, AActor* Instigator)
 			Side = FVector::DotProduct((Instigator->GetActorLocation() - GetActorLocation()).GetSafeNormal2D(), GetActorRightVector()) >= 0.f ? 1.f : -1.f;
 		}
 		Look.Jolt(Back, Side * Back * 0.6f);
+		LastImpulseFrame = GFrameCounter;
 	}
 	if (Kind != EGPShadowKind::Boss || bPhaseTwo || Health->IsDead() || Health->GetCurrent() * 2 > Health->GetMax())
 	{
@@ -570,10 +570,75 @@ void AGPShadow::OnDied(AActor* Killer)
 			break;
 		}
 	}
-	// The body buckles and flattens into ink (Tick), then the actor goes.
+	// The death reaction (UpdateDeath): the killing shot throws the body back (harder from the Hand
+	// Cannon), it buckles and folds as the Death clip plays, then melts into a pool of ink.
 	DeathTime = GetWorld()->GetTimeSeconds();
+	DeathStart = GetActorLocation();
+	const bool bHeavy = LastHitAmount >= 100;
+	DeathDirection = Killer ? (GetActorLocation() - Killer->GetActorLocation()).GetSafeNormal2D() : -GetActorForwardVector();
+	const float Wanted = bHeavy ? 70.f : 40.f;
+	// Never through a wall: stop short of whatever is behind.
+	FHitResult Wall;
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(GPDeathSlide), false, this);
+	DeathSlide = GetWorld()->LineTraceSingleByChannel(Wall, DeathStart, DeathStart + DeathDirection * (Wanted + 45.f), ECC_WorldStatic, Query)
+		? FMath::Max(0.f, Wall.Distance - 45.f) : Wanted;
+	const float Side = Killer && FVector::DotProduct((Killer->GetActorLocation() - GetActorLocation()).GetSafeNormal2D(), GetActorRightVector()) >= 0.f ? 1.f : -1.f;
+	Look.Jolt(bHeavy ? 26.f : 18.f, Side * (bHeavy ? 14.f : 9.f));
+	LastImpulseFrame = GFrameCounter;
+	bDeathPooled = false;
 	Look.Restart(EGPClip::Death, false);
-	SetLifeSpan(0.4f);
+	SetLifeSpan(0.8f);
+}
+
+void AGPShadow::UpdateDeath(float DeltaTime)
+{
+	const float Since = static_cast<float>(GetWorld()->GetTimeSeconds() - DeathTime);
+	// Thrown back fast, slowing as it goes (the first quarter second).
+	const float Out = 1.f - FMath::Square(1.f - FMath::Clamp(Since / 0.25f, 0.f, 1.f));
+	SetActorLocation(DeathStart + DeathDirection * (DeathSlide * Out));
+	// From 0.3 s it melts: spreads and flattens into ink, sinking so it never floats.
+	const float Melt = FMath::Clamp((Since - 0.3f) / 0.45f, 0.f, 1.f);
+	Look.Body->SetRelativeScale3D(FVector(1.f + 0.25f * Melt, 1.f + 0.25f * Melt, 1.f - 0.85f * Melt * Melt));
+	Look.SetPose(0.f, 0.f, 30.f * Melt, DeltaTime);
+	if (!bDeathPooled && Since >= 0.3f)
+	{
+		// A second, smaller splash low down as the body gives way. Effect cards face the camera, so
+		// close by it would stand up in front of the player like a wall of ink: skipped within
+		// 3.5 m (the motion check's frames showed it).
+		bDeathPooled = true;
+		const APawn* Player = GetPlayer();
+		const bool bClose = Player && FVector::DistSquared(Player->GetActorLocation(), GetActorLocation()) < FMath::Square(350.f);
+		if (UGPEffectsSubsystem* Effects = GetWorld()->GetSubsystem<UGPEffectsSubsystem>(); Effects && !bClose)
+		{
+			Effects->Play(EGPEffect::InkSplash, GetActorLocation() - FVector(0, 0, 80), GP::EPaletteColor::Ink, Kind == EGPShadowKind::Boss ? 240.f : 140.f);
+		}
+	}
+}
+
+void AGPShadow::UpdateFootsteps()
+{
+	// The run and strafe clips land a foot at a quarter and three quarters of each loop
+	// (Tools/blender/shadow_anim.py): a step sound on each, from the Shadow's feet, close by only.
+	const bool bStepping = State != EGPShadowState::Rising
+		&& (Look.Current == EGPClip::Run || Look.Current == EGPClip::RunShoot || Look.Current == EGPClip::StrafeLeft || Look.Current == EGPClip::StrafeRight);
+	const double Phase = bStepping ? Look.GetPhase() : -1.0;
+	if (Phase >= 0.0 && LastStepPhase >= 0.0)
+	{
+		const auto Crossed = [this, Phase](double Contact)
+		{
+			return LastStepPhase <= Phase ? (LastStepPhase < Contact && Phase >= Contact) : (LastStepPhase < Contact || Phase >= Contact);
+		};
+		const APawn* Player = GetPlayer();
+		if ((Crossed(0.25) || Crossed(0.75)) && Player && FVector::DistSquared(Player->GetActorLocation(), GetActorLocation()) < FMath::Square(2200.f))
+		{
+			// A small, fixed variation per step (no random numbers: the run must replay the same).
+			++Steps;
+			const float Vary = 0.04f * static_cast<float>(Steps % 3) - 0.04f;
+			const float Pitch = (Kind == EGPShadowKind::Boss ? 0.72f : Kind == EGPShadowKind::GreenEye ? 1.08f : 1.f) + Vary;
+			UGPAudio::PlayAt(this, EGPSound::Step, GetActorLocation() - FVector(0, 0, 85), Pitch, Kind == EGPShadowKind::Boss ? 0.95f : 0.6f);
+		}
+	}
+	LastStepPhase = Phase;
 }
 
 void AGPShadow::UpdateLook(double Now, float DeltaTime)

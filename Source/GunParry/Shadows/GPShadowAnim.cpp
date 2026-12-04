@@ -8,7 +8,10 @@
 
 namespace
 {
-	constexpr int32 AnimMaxLayers = 3;
+	// Rapid fire restarts a short clip six times a second, so several blends overlap. Dropping a
+	// layer that still shows makes the one above jump to full strength (the motion check found
+	// these as pops), so keep enough room that it never happens in play.
+	constexpr int32 AnimMaxLayers = 8;
 
 	float AnimWeight(const FGPAnimLayer& Layer)
 	{
@@ -60,7 +63,9 @@ void UGPShadowAnimInstance::PlayClip(const UAnimSequence* Sequence, bool bLoop, 
 	Layer.Blend = Layer.BlendTime > 0.f && !Layers.IsEmpty() ? 0.f : 1.f;
 	if (Layers.Num() >= AnimMaxLayers)
 	{
-		Layers.RemoveAt(0); // three clips mid-blend: the oldest is nearly gone anyway
+		// Eight blends at once should never happen in play; if it does, cut to the new clip.
+		Layers.Reset();
+		Layer.Blend = 1.f;
 	}
 	Layers.Add(Layer);
 }
@@ -71,6 +76,16 @@ void UGPShadowAnimInstance::SetRate(float Rate)
 	{
 		Layers.Last().Rate = Rate;
 	}
+}
+
+double UGPShadowAnimInstance::GetTopPhase() const
+{
+	if (Layers.IsEmpty() || !Layers.Last().Sequence)
+	{
+		return -1.0;
+	}
+	const double Length = Layers.Last().Sequence->GetPlayLength();
+	return Length > 0.0 ? Layers.Last().Time / Length : -1.0;
 }
 
 void UGPShadowAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
