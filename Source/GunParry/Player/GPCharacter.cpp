@@ -496,6 +496,7 @@ void AGPCharacter::ReceiveAttack(AActor* Attacker, double ContactTime, int32 Dam
 				CamPitch.Kick(-90.0);
 			}
 			HandZ.Kick(-70.0);
+			LastImpulseFrame = GFrameCounter;
 			SwayRoll.Kick(Side * 120.0);
 			Rumble(0.8f, 0.25f, true, false);
 			LastHurtTime = GetWorld()->GetTimeSeconds();
@@ -526,6 +527,7 @@ void AGPCharacter::OnAttackResolved(EGPAttackResult Result, AActor* Attacker)
 		Rumble(0.5f, 0.12f, true, false);
 		// The blow lands on the raised forearm and shoves it back toward the face.
 		LeftBack.Kick(-140.0);
+		LastImpulseFrame = GFrameCounter;
 		LeftPitch.Kick(-160.0);
 		if (bCameraKick)
 		{
@@ -562,6 +564,7 @@ void AGPCharacter::OnAttackResolved(EGPAttackResult Result, AActor* Attacker)
 	ForearmFlashUntil = RealNow + 0.15;
 	// The parry snap: the forearm whips outward and the whole frame flinches with it.
 	LeftYaw.Kick(-900.0);
+	LastImpulseFrame = GFrameCounter;
 	LeftPitch.Kick(250.0);
 	if (bCameraKick)
 	{
@@ -629,6 +632,7 @@ void AGPCharacter::OnCannonShot(const FGPShotResult& Result)
 	// The Hand Cannon is the big one: the hand flies up and back and the view kicks hard.
 	HandShot(false);
 	RecoilPitch.Kick(2200.0);
+	LastImpulseFrame = GFrameCounter;
 	RecoilBack.Kick(-700.0);
 	RecoilYaw.Kick(FMath::FRandRange(-200.0, 200.0));
 	HandZ.Kick(45.0);
@@ -654,6 +658,7 @@ void AGPCharacter::OnRageShot(const FGPShotResult& Result)
 	CannonUntil = FPlatformTime::Seconds() + 0.06;
 	// Two Hand Cannons, alternating: each hand kicks in turn.
 	HandShot(Weapon->LastShotLeft());
+	LastImpulseFrame = GFrameCounter;
 	if (Weapon->LastShotLeft())
 	{
 		LeftPitch.Kick(1500.0);
@@ -684,6 +689,7 @@ void AGPCharacter::OnFingerShot(const FGPShotResult& Result)
 	// random sideways flick so no two shots look the same, and the view nudges up half a degree.
 	RecoilPitch.Kick(790.0 * FMath::FRandRange(0.9f, 1.1f));
 	RecoilBack.Kick(-250.0);
+	LastImpulseFrame = GFrameCounter;
 	RecoilYaw.Kick(FMath::FRandRange(-150.0, 150.0));
 	if (bCameraKick)
 	{
@@ -1016,6 +1022,7 @@ void AGPCharacter::UpdateBounce(double Now)
 		UGPAudio::Play2D(this, EGPSound::Bounce, 1.f, 0.6f);
 		// The push off the ground: the arms drop and come back as the body rises.
 		HandZ.Kick(-80.0);
+		LastImpulseFrame = GFrameCounter;
 		if (bCameraKick)
 		{
 			CamZ.Kick(-25.0);
@@ -1064,6 +1071,7 @@ void AGPCharacter::UpdateFooting(float DeltaTime)
 		if (Weight > 0.0)
 		{
 			HandZ.Kick(-110.0 * Weight);
+			LastImpulseFrame = GFrameCounter;
 			SwayPitch.Kick(-60.0 * Weight);
 			if (bCameraKick)
 			{
@@ -1214,6 +1222,11 @@ void AGPCharacter::UpdateHands(double RealNow, float DeltaTime)
 	}
 	const float ViewFov = static_cast<float>(GP::View::HorizontalFov(Fov + FovPunch, Aspect));
 	FirstPersonCamera->SetFieldOfView(ViewFov);
+}
+
+const TCHAR* AGPCharacter::HandClipName(int32 Clip)
+{
+	return Clip >= 0 && Clip < HandClipCount ? HandClipNames[Clip] : TEXT("none");
 }
 
 void AGPCharacter::PlayHandClip(USkeletalMeshComponent* Hand, int32 Clip, bool bLoop, float Blend, int32& Current, bool bRestart)

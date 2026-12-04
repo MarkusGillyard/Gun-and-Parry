@@ -206,6 +206,18 @@ void FGPShadowLook::Restart(EGPClip Clip, bool bLoop, float Rate)
 	Anim->PlayClip(Sequence, bLoop, Rate, Blend);
 }
 
+double FGPShadowLook::GetPhase() const
+{
+	const UGPShadowAnimInstance* Anim = Body ? Cast<UGPShadowAnimInstance>(Body->GetAnimInstance()) : nullptr;
+	return Anim ? Anim->GetTopPhase() : -1.0;
+}
+
+const TCHAR* FGPShadowLook::ClipName(EGPClip Clip)
+{
+	const int32 Index = static_cast<int32>(Clip);
+	return Index >= 0 && Index < static_cast<int32>(EGPClip::Count) ? LookClipNames[Index] : TEXT("none");
+}
+
 float FGPShadowLook::GetLength(EGPClip Clip) const
 {
 	const int32 Index = static_cast<int32>(Clip);

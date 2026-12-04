@@ -86,6 +86,10 @@ struct FGPShadowLook
 	void Play(EGPClip Clip, bool bLoop, float Rate = 1.f);
 	/** Restarts the clip even if it is playing (a second shot, a second stagger). */
 	void Restart(EGPClip Clip, bool bLoop, float Rate = 1.f);
+	/** How far through the clip on top (0..1), or -1. */
+	double GetPhase() const;
+	/** A clip's asset name ("Run"), for reports. */
+	static const TCHAR* ClipName(EGPClip Clip);
 	/** A clip's length in seconds at rate 1. */
 	float GetLength(EGPClip Clip) const;
 	/**

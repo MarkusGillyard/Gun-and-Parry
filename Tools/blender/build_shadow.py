@@ -2,6 +2,7 @@
 "Shadow eye variants" concept sheet). Copyright 2026-2027 Cinqic. All rights reserved.
 
     Tools/blender/run_blender.sh Tools/blender/build_shadow.py
+    GP_SKIP_RENDERS=1 Tools/blender/run_blender.sh Tools/blender/build_shadow.py   (no review images)
 
 A CC0 MakeHuman body made in MPFB (lean, idealised proportions), posed from the T-pose to a relaxed
 stance, the head smoothed into a faceless oval, the hands a little large, decimated to about 10k
@@ -470,6 +471,9 @@ def export(ob, path):
 
 
 def render(objs, path, view, rig=None):
+    # GP_SKIP_RENDERS=1 skips the review images (they need a working GPU); the exports do not.
+    if os.environ.get("GP_SKIP_RENDERS") == "1":
+        return
     scene = bpy.context.scene
     scene.render.engine = "BLENDER_WORKBENCH"
     scene.display.shading.light = "STUDIO"
@@ -614,7 +618,7 @@ def main():
     clips = shadow_anim.make_actions(rig)
     for name, frame, view in (("WindUpRed", 14, "side"), ("LungeRed", 11, "side"), ("Run", 5, "side"), ("WindUpBoss", 21, "side"),
                               ("WindUpGreen", 17, "front"), ("Defend", 5, "front"), ("Stagger", 12, "side"),
-                              ("Reload", 12, "side"), ("Death", 11, "side"), ("Transition", 4, "front"), ("Bounce", 7, "side"),
+                              ("Reload", 12, "side"), ("Death", 5, "side"), ("Transition", 4, "front"), ("Bounce", 7, "side"),
                               ("StrafeLeft", 5, "front"), ("RunShoot", 5, "side"), ("Parry", 5, "front"), ("Hurt", 4, "side"),
                               ("Shoot", 0, "hand"), ("Idle", 0, "hand"), ("FPShootR", 2, "hand"), ("FPDefend", 4, "hand")):
         shadow_anim.pose_at(rig, name, frame)

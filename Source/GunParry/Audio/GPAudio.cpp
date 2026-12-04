@@ -11,6 +11,8 @@ namespace
 {
 	TStrongObjectPtr<USoundBase> GLoaded[static_cast<int32>(EGPSound::Count)];
 	TStrongObjectPtr<USoundAttenuation> GAttenuation;
+	TStrongObjectPtr<USoundAttenuation> GNearAttenuation; // footsteps: heard close by only
+	double GLastStep = -1e9;
 	bool GPreloaded = false;
 	float GEffectsVolume = 1.f;
 	bool GPewPew = false;
@@ -113,6 +115,10 @@ void UGPAudio::Preload(UObject* WorldContext)
 	GAttenuation->Attenuation.bAttenuate = true;
 	GAttenuation->Attenuation.bSpatialize = !GMono;
 	GAttenuation->Attenuation.FalloffDistance = 5000.f;
+	GNearAttenuation.Reset(NewObject<USoundAttenuation>());
+	GNearAttenuation->Attenuation.bAttenuate = true;
+	GNearAttenuation->Attenuation.bSpatialize = !GMono;
+	GNearAttenuation->Attenuation.FalloffDistance = 1800.f;
 	for (int32 Index = 0; Index < static_cast<int32>(EGPSound::Count); ++Index)
 	{
 		const FString Name = AssetName(static_cast<EGPSound>(Index));
@@ -136,6 +142,10 @@ void UGPAudio::SetOptions(float EffectsVolume, bool bPewPew, bool bMono)
 	{
 		GAttenuation->Attenuation.bSpatialize = !GMono;
 	}
+	if (GNearAttenuation)
+	{
+		GNearAttenuation->Attenuation.bSpatialize = !GMono;
+	}
 }
 
 const TArray<FGPCaption>& UGPAudio::GetCaptions()
@@ -157,15 +167,27 @@ void UGPAudio::Play2D(const UObject* WorldContext, EGPSound Sound, float Pitch, 
 	}
 }
 
-void UGPAudio::PlayAt(const UObject* WorldContext, EGPSound Sound, const FVector& Location, float Pitch)
+void UGPAudio::PlayAt(const UObject* WorldContext, EGPSound Sound, const FVector& Location, float Pitch, float Volume)
 {
 	if (AudioIsDanger(Sound))
 	{
 		GLastDanger = FPlatformTime::Seconds();
 	}
 	AudioAddCaption(Sound, Location, true);
+	const bool bStep = Sound == EGPSound::Step;
+	if (bStep)
+	{
+		// A dozen Shadows running is a lot of feet: at most one step every 40 ms, so they texture
+		// the mix rather than drown the wind-ups.
+		const double Now = FPlatformTime::Seconds();
+		if (Now - GLastStep < 0.04)
+		{
+			return;
+		}
+		GLastStep = Now;
+	}
 	if (USoundBase* Asset = Get(AudioSwap(Sound)); Asset && GEffectsVolume > 0.f)
 	{
-		UGameplayStatics::PlaySoundAtLocation(WorldContext, Asset, Location, GEffectsVolume, Pitch, 0.f, GAttenuation.Get());
+		UGameplayStatics::PlaySoundAtLocation(WorldContext, Asset, Location, GEffectsVolume * Volume, Pitch, 0.f, bStep ? GNearAttenuation.Get() : GAttenuation.Get());
 	}
 }

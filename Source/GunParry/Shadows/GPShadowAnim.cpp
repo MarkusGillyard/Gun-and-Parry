@@ -73,6 +73,16 @@ void UGPShadowAnimInstance::SetRate(float Rate)
 	}
 }
 
+double UGPShadowAnimInstance::GetTopPhase() const
+{
+	if (Layers.IsEmpty() || !Layers.Last().Sequence)
+	{
+		return -1.0;
+	}
+	const double Length = Layers.Last().Sequence->GetPlayLength();
+	return Length > 0.0 ? Layers.Last().Time / Length : -1.0;
+}
+
 void UGPShadowAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 {
 	Super::NativeUpdateAnimation(DeltaSeconds);

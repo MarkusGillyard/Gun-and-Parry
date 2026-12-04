@@ -1,0 +1,263 @@
+// Copyright 2026-2027 Cinqic. All rights reserved.
+
+#include "Debug/GPMotionProbe.h"
+
+#include "Camera/CameraComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
+#include "GunParry.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformTime.h"
+#include "IImageWrapper.h"
+#include "IImageWrapperModule.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
+#include "Player/GPCharacter.h"
+#include "Shadows/GPShadow.h"
+#include "UnrealClient.h"
+
+namespace
+{
+	const TCHAR* ProbeKind(EGPShadowKind Kind)
+	{
+		return Kind == EGPShadowKind::RedEye ? TEXT("Red Eye") : Kind == EGPShadowKind::GreenEye ? TEXT("Green Eye") : TEXT("Boss");
+	}
+
+	GP::Motion::FSample ProbeSample(const FVector& P, double Dt, int32 Tag, bool bImpulse)
+	{
+		GP::Motion::FSample S;
+		S.X = P.X;
+		S.Y = P.Y;
+		S.Z = P.Z;
+		S.Dt = Dt;
+		S.Tag = Tag;
+		S.bImpulse = bImpulse;
+		return S;
+	}
+}
+
+void UGPMotionProbe::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	const TCHAR* Cmd = FCommandLine::Get();
+	FParse::Value(Cmd, TEXT("-GPMotion="), ReportPath);
+	FParse::Value(Cmd, TEXT("-GPFrames="), FramesDir);
+	FParse::Value(Cmd, TEXT("-GPFramesAt="), FramesAt);
+	FParse::Value(Cmd, TEXT("-GPFramesCount="), FramesWanted);
+	bActive = !ReportPath.IsEmpty() || !FramesDir.IsEmpty();
+	RightTip.Name = TEXT("right fingertip");
+	LeftTip.Name = TEXT("left hand");
+	if (!FramesDir.IsEmpty())
+	{
+		IFileManager::Get().MakeDirectory(*FramesDir, true);
+	}
+}
+
+void UGPMotionProbe::Deinitialize()
+{
+	if (FrameHandle.IsValid())
+	{
+		UGameViewportClient::OnScreenshotCaptured().Remove(FrameHandle);
+	}
+	if (bActive && !ReportPath.IsEmpty())
+	{
+		WriteReport();
+	}
+	Super::Deinitialize();
+}
+
+TStatId UGPMotionProbe::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UGPMotionProbe, STATGROUP_Tickables);
+}
+
+void UGPMotionProbe::Tick(float DeltaTime)
+{
+	UWorld* World = GetGameInstance() ? GetGameInstance()->GetWorld() : nullptr;
+	if (!World || !World->HasBegunPlay())
+	{
+		return;
+	}
+	const double RealNow = FPlatformTime::Seconds();
+	const double GameNow = World->GetTimeSeconds();
+	if (StartReal < 0.0)
+	{
+		StartReal = RealNow;
+		LastReal = RealNow;
+		LastGame = GameNow;
+		return;
+	}
+	const double RealDt = RealNow - LastReal;
+	const double GameDt = GameNow - LastGame;
+	LastReal = RealNow;
+	LastGame = GameNow;
+	// The first seconds load and settle; judge only the game itself.
+	if (RealNow - StartReal < 3.0)
+	{
+		return;
+	}
+	if (!ReportPath.IsEmpty())
+	{
+		if (AGPCharacter* Player = World->GetFirstPlayerController() ? Cast<AGPCharacter>(World->GetFirstPlayerController()->GetPawn()) : nullptr)
+		{
+			SampleHands(*Player, RealDt);
+		}
+		SampleShadows(*World, GameDt);
+	}
+	if (!FramesDir.IsEmpty() && !bFramePending && FramesSaved < FramesWanted && RealNow - StartReal >= FramesAt)
+	{
+		bFramePending = true;
+		FrameHandle = UGameViewportClient::OnScreenshotCaptured().AddUObject(this, &UGPMotionProbe::OnFrame);
+		FScreenshotRequest::RequestScreenshot(false);
+	}
+}
+
+void UGPMotionProbe::SampleHands(AGPCharacter& Player, double RealDt)
+{
+	const UCameraComponent* Camera = Player.GetViewCamera();
+	if (!Camera || !Player.IsAlive())
+	{
+		// A death or a retry breaks the track: judge what came before, start again after.
+		Close(RightTip);
+		Close(LeftTip);
+		return;
+	}
+	const FTransform View = Camera->GetComponentTransform();
+	const bool bImpulse = Player.GetLastImpulseFrame() == GFrameCounter;
+	if (const USkeletalMeshComponent* Right = Player.GetHandMesh(false))
+	{
+		const FVector Tip = View.InverseTransformPosition(Right->GetBoneLocation(TEXT("index_03_r")));
+		RightTip.Samples.push_back(ProbeSample(Tip, RightTip.Samples.empty() ? 0.0 : RealDt, Player.GetHandClip(false), bImpulse));
+	}
+	if (const USkeletalMeshComponent* Left = Player.GetHandMesh(true))
+	{
+		const FVector Hand = View.InverseTransformPosition(Left->GetBoneLocation(TEXT("middle_01_l")));
+		LeftTip.Samples.push_back(ProbeSample(Hand, LeftTip.Samples.empty() ? 0.0 : RealDt, Player.GetHandClip(true), bImpulse));
+	}
+}
+
+void UGPMotionProbe::SampleShadows(const UWorld& World, double GameDt)
+{
+	TSet<TWeakObjectPtr<AGPShadow>> Seen;
+	for (TActorIterator<AGPShadow> It(const_cast<UWorld*>(&World)); It; ++It)
+	{
+		AGPShadow* Shadow = *It;
+		// Rising from the ink and melting into it move the whole body on purpose.
+		if (!Shadow->IsAlive() || Shadow->GetState() == EGPShadowState::Rising || !Shadow->GetLook().Body)
+		{
+			continue;
+		}
+		Seen.Add(Shadow);
+		FShadowTracks& Tracks = Shadows.FindOrAdd(Shadow);
+		if (Tracks.Head.Name.IsEmpty())
+		{
+			Tracks.Head.Name = FString::Printf(TEXT("%s head"), ProbeKind(Shadow->GetKind()));
+			Tracks.Hand.Name = FString::Printf(TEXT("%s right hand"), ProbeKind(Shadow->GetKind()));
+			Tracks.Head.bShadow = Tracks.Hand.bShadow = true;
+		}
+		const FTransform Body = Shadow->GetActorTransform();
+		const USkeletalMeshComponent* Mesh = Shadow->GetLook().Body;
+		const int32 Clip = static_cast<int32>(Shadow->GetLook().Current);
+		const bool bImpulse = Shadow->GetLastImpulseFrame() == GFrameCounter;
+		const double Dt = Tracks.Head.Samples.empty() ? 0.0 : GameDt;
+		Tracks.Head.Samples.push_back(ProbeSample(Body.InverseTransformPosition(Mesh->GetBoneLocation(TEXT("head"))), Dt, Clip, bImpulse));
+		Tracks.Hand.Samples.push_back(ProbeSample(Body.InverseTransformPosition(Mesh->GetBoneLocation(TEXT("hand_r"))), Dt, Clip, bImpulse));
+	}
+	// A Shadow that died or rose no longer: its tracks are complete.
+	for (auto It = Shadows.CreateIterator(); It; ++It)
+	{
+		if (!Seen.Contains(It.Key()))
+		{
+			Close(It.Value().Head);
+			Close(It.Value().Hand);
+			It.RemoveCurrent();
+		}
+	}
+}
+
+void UGPMotionProbe::Close(FTrack& Track)
+{
+	if (Track.Samples.size() >= 10)
+	{
+		++TracksClosed;
+		SamplesClosed += static_cast<int64>(Track.Samples.size());
+		const std::vector<GP::Motion::FPop> Pops = GP::Motion::FindPops(Track.Samples);
+		(Track.bShadow ? ShadowPops : HandPops) += static_cast<int32>(Pops.size());
+		const double P95 = GP::Motion::SpeedPercentile(Track.Samples, 0.95);
+		if (Track.bShadow)
+		{
+			ShadowSpeedP95.Add(P95);
+		}
+		else
+		{
+			HandSpeedP95 = FMath::Max(HandSpeedP95, P95);
+		}
+		for (const GP::Motion::FPop& Pop : Pops)
+		{
+			const int32 From = Track.Samples[FMath::Max(0, Pop.Index - 1)].Tag;
+			const int32 To = Track.Samples[Pop.Index].Tag;
+			const FString FromName = Track.bShadow ? FGPShadowLook::ClipName(static_cast<EGPClip>(From)) : AGPCharacter::HandClipName(From);
+			const FString ToName = Track.bShadow ? FGPShadowLook::ClipName(static_cast<EGPClip>(To)) : AGPCharacter::HandClipName(To);
+			Worst.Add({FString::Printf(TEXT("%s: %.1f cm in one frame, %.1fx its neighbours, clip %s%s%s"), *Track.Name, Pop.Jump, Pop.Ratio,
+				*FromName, From == To ? TEXT("") : TEXT(" -> "), From == To ? TEXT("") : *ToName), Pop.Ratio});
+		}
+		Worst.Sort([](const FFound& A, const FFound& B) { return A.Ratio > B.Ratio; });
+		if (Worst.Num() > 10)
+		{
+			Worst.SetNum(10);
+		}
+	}
+	Track.Samples.clear();
+}
+
+void UGPMotionProbe::WriteReport()
+{
+	if (bReported)
+	{
+		return;
+	}
+	bReported = true;
+	Close(RightTip);
+	Close(LeftTip);
+	for (auto& Pair : Shadows)
+	{
+		Close(Pair.Value.Head);
+		Close(Pair.Value.Hand);
+	}
+	Shadows.Reset();
+	ShadowSpeedP95.Sort();
+	const double MedianShadowP95 = ShadowSpeedP95.IsEmpty() ? 0.0 : ShadowSpeedP95[ShadowSpeedP95.Num() / 2];
+	FString Text = FString::Printf(TEXT("motion: %d tracks, %lld samples\n"), TracksClosed, SamplesClosed);
+	Text += FString::Printf(TEXT("pops: hands %d, shadows %d\n"), HandPops, ShadowPops);
+	Text += FString::Printf(TEXT("liveliness (95th percentile speed): hands %.0f cm/s, shadows %.0f cm/s (median of tracks)\n"), HandSpeedP95, MedianShadowP95);
+	for (const FFound& Found : Worst)
+	{
+		Text += TEXT("  ") + Found.Text + TEXT("\n");
+	}
+	if (!FramesDir.IsEmpty())
+	{
+		Text += FString::Printf(TEXT("frames: %d of %d saved to %s\n"), FramesSaved, FramesWanted, *FramesDir);
+	}
+	FFileHelper::SaveStringToFile(Text, *ReportPath);
+	UE_LOG(LogGunParry, Log, TEXT("Motion: %s"), *Text.Replace(TEXT("\n"), TEXT(" | ")));
+}
+
+void UGPMotionProbe::OnFrame(int32 Width, int32 Height, const TArray<FColor>& Colors)
+{
+	UGameViewportClient::OnScreenshotCaptured().Remove(FrameHandle);
+	FrameHandle.Reset();
+	bFramePending = false;
+	IImageWrapperModule& Images = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+	TSharedPtr<IImageWrapper> Png = Images.CreateImageWrapper(EImageFormat::PNG);
+	if (Png && Png->SetRaw(Colors.GetData(), Colors.Num() * sizeof(FColor), Width, Height, ERGBFormat::BGRA, 8))
+	{
+		FFileHelper::SaveArrayToFile(Png->GetCompressed(), *FPaths::Combine(FramesDir, FString::Printf(TEXT("frame_%03d.png"), FramesSaved)));
+	}
+	++FramesSaved;
+}

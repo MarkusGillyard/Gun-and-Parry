@@ -48,6 +48,8 @@ public:
 	void PlayClip(const UAnimSequence* Sequence, bool bLoop, float Rate, float BlendTime);
 	/** Changes the rate of the clip on top. */
 	void SetRate(float Rate);
+	/** How far through its length the clip on top is (0..1), or -1 with nothing playing. */
+	double GetTopPhase() const;
 
 protected:
 	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
