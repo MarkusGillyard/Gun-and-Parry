@@ -596,3 +596,10 @@ release itself (`-GPBot=play`, 45 s, Shipping): exit 0, wave 6, 0 frames over 50
 Not verified: the footsteps and the new death have not been heard or watched in motion by a
 person. Frame captures stall the game (one PNG per frame), so a run with `-GPFrames` shows hitches
 by design; the motion figures come from runs without it.
+
+Release: `GunParry-0.11.0-linux-x86_64` from `296f49f`, folder
+`release/296f49f65e-20261204-054856/`, archive SHA-256
+`8d3100a4ec5c0807e2d437e3c9f451c61bbbe6218babf13114e508ad2b6e1e2a` (101 MB), with
+`Licenses/LICENSE.txt`. Smoke test of the release itself (`-GPBot=play -GPMotion=`, 60 s,
+Shipping, 1920 x 1080): exit 0, wave 5, 0 frames over 50 ms of 6,958, 0 pops in 44,824 samples,
+316 footsteps.
