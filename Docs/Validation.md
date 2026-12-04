@@ -580,3 +580,19 @@ Release: `GunParry-0.10.0-linux-x86_64` from `deb1f28`, folder
 `release/deb1f28947-20261201-170528/`, archive SHA-256
 `e26dc0609a61224b6eacf2b9ea7286658ac300ad703af2d47cdf2154db0b5a43` (101 MB). Smoke test of the
 release itself (`-GPBot=play`, 45 s, Shipping): exit 0, wave 6, 0 frames over 50 ms of 5,160.
+
+## 0.11.0: motion check, footsteps, deaths (2026-12-04)
+
+| Check | How | Result |
+|---|---|---|
+| Pop detector | `Tests/Core/run.sh` (`GPMotion.h`) | 321 checks pass (8 new): a smooth swing has no pops; a one-frame snap, a hard cut and a one-frame flicker are found at their frame; an intended spring kick, a long frame and a hit-stop freeze are not pops, but the same snap without a kick behind it is. |
+| Engine tests | `Tools/ue.sh run_tests` | 8 of 8 pass. |
+| Motion, first run | editor build, `-GPBot=play -GPMotion=`, 90 s, 1280 x 720, 120 fps | 25 pops: hands 5, Shadows 20. The Boss's arm 70.7 cm in one frame as it fired; arms 17-42 cm mid-Run; one fingertip jump of 51 cm. |
+| Causes and fixes | the probe's samples around each pop | (1) The Boss fires from an arm raised overhead into a forward pose with a 0.04 s blend: now 0.1 s, a throw. (2) The blender held 3 layers and dropped the oldest when a 4th came, so the next one jumped to full strength (rapid fire restarts the hand clip 6 times a second): now 8 layers. (3) The hands, stick look and aim assist took real time as game delta / time dilation, but hit-stop changes the dilation mid-frame: the hands leapt 0.1 s as a pause began and froze a frame as it ended, on every parry and Finger Gun kill since 0.10.0. They now use the engine's real frame time. |
+| Motion, after the fixes | the same, 120 s | 0 pops in 101,240 samples over 136 tracks; 0 frames over 50 ms; waves replay identically. 638 Shadow footsteps played (the count is taken in the game; bot runs are muted). |
+| Frames | `-GPFrames=`, 120 frames at 60 fps; `Tools/proof/frames_sheet.py` | A Red Eye parried and countered close up: thrown back with its arms flung out as it bursts (`Docs/Evidence/Game/motion_death_parry_sheet.png`). The frames also showed the second ink splash standing up in front of the camera when a Shadow dies close by (effect cards face the camera): now smaller, and skipped within 3.5 m. |
+| Blender | `Tools/blender/build_shadow.py` | Body and arms unchanged; the Death clip is 22 frames (0.7 s). The review renders failed until FLOWBOX was restarted: an NVIDIA driver update (595.99 to 595.112) had left the old kernel module loaded. `GP_SKIP_RENDERS=1` builds without them. |
+
+Not verified: the footsteps and the new death have not been heard or watched in motion by a
+person. Frame captures stall the game (one PNG per frame), so a run with `-GPFrames` shows hitches
+by design; the motion figures come from runs without it.

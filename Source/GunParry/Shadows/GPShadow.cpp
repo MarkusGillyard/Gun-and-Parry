@@ -602,11 +602,15 @@ void AGPShadow::UpdateDeath(float DeltaTime)
 	Look.SetPose(0.f, 0.f, 30.f * Melt, DeltaTime);
 	if (!bDeathPooled && Since >= 0.3f)
 	{
-		// A second, wider splash on the floor as the body gives way.
+		// A second, smaller splash low down as the body gives way. Effect cards face the camera, so
+		// close by it would stand up in front of the player like a wall of ink: skipped within
+		// 3.5 m (the motion check's frames showed it).
 		bDeathPooled = true;
-		if (UGPEffectsSubsystem* Effects = GetWorld()->GetSubsystem<UGPEffectsSubsystem>())
+		const APawn* Player = GetPlayer();
+		const bool bClose = Player && FVector::DistSquared(Player->GetActorLocation(), GetActorLocation()) < FMath::Square(350.f);
+		if (UGPEffectsSubsystem* Effects = GetWorld()->GetSubsystem<UGPEffectsSubsystem>(); Effects && !bClose)
 		{
-			Effects->Play(EGPEffect::InkSplash, GetActorLocation() - FVector(0, 0, 80), GP::EPaletteColor::Ink, Kind == EGPShadowKind::Boss ? 360.f : 220.f);
+			Effects->Play(EGPEffect::InkSplash, GetActorLocation() - FVector(0, 0, 80), GP::EPaletteColor::Ink, Kind == EGPShadowKind::Boss ? 240.f : 140.f);
 		}
 	}
 }

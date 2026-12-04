@@ -28,7 +28,7 @@ struct FGPShadowAnimProxy : public FAnimInstanceProxy
 
 	virtual bool Evaluate(FPoseContext& Output) override;
 
-	TArray<FGPAnimLayer, TInlineAllocator<3>> Layers;
+	TArray<FGPAnimLayer, TInlineAllocator<8>> Layers;
 };
 
 /**
@@ -57,5 +57,5 @@ protected:
 	virtual void DestroyAnimInstanceProxy(FAnimInstanceProxy* InProxy) override;
 
 private:
-	TArray<FGPAnimLayer, TInlineAllocator<3>> Layers;
+	TArray<FGPAnimLayer, TInlineAllocator<8>> Layers;
 };

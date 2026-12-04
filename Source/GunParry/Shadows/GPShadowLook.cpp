@@ -200,7 +200,13 @@ void FGPShadowLook::Restart(EGPClip Clip, bool bLoop, float Rate)
 	}
 	// The first clip ever snaps in (nothing to blend from); a restart of the same clip blends from
 	// its own end pose quickly.
-	const float Blend = Current == EGPClip::Count ? 0.f : Clip == Current ? 0.05f : LookBlendIn(Clip);
+	float Blend = Current == EGPClip::Count ? 0.f : Clip == Current ? 0.05f : LookBlendIn(Clip);
+	// The Boss fires from an arm raised overhead into the shot's forward pose: sweep the arm down
+	// over a tenth of a second (a throw) instead of snapping it (the motion check's worst pop).
+	if (Clip == EGPClip::Shoot && (Current == EGPClip::WindUpBoss || Current == EGPClip::WindUpBossTwin))
+	{
+		Blend = 0.1f;
+	}
 	Current = Clip;
 	bCurrentLoops = bLoop;
 	Anim->PlayClip(Sequence, bLoop, Rate, Blend);

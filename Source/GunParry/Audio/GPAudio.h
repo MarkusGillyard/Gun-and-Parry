@@ -65,6 +65,8 @@ public:
 	static void PlayAt(const UObject* WorldContext, EGPSound Sound, const FVector& Location, float Pitch = 1.f, float Volume = 1.f);
 
 	static const TCHAR* AssetName(EGPSound Sound);
+	/** How many Shadow footsteps have played (for the motion check's report). */
+	static int32 GetStepsPlayed();
 
 	/** From the settings: the effects volume (0-1), the finger gun sound style, and mono (no panning). */
 	static void SetOptions(float EffectsVolume, bool bPewPew, bool bMono);

@@ -2,6 +2,7 @@
 
 #include "Debug/GPMotionProbe.h"
 
+#include "Audio/GPAudio.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/GameViewportClient.h"
@@ -200,12 +201,33 @@ void UGPMotionProbe::Close(FTrack& Track)
 		}
 		for (const GP::Motion::FPop& Pop : Pops)
 		{
+			double At = 0.0;
+			for (int32 K = 0; K <= Pop.Index; ++K)
+			{
+				At += Track.Samples[K].Dt;
+			}
 			const int32 From = Track.Samples[FMath::Max(0, Pop.Index - 1)].Tag;
 			const int32 To = Track.Samples[Pop.Index].Tag;
 			const FString FromName = Track.bShadow ? FGPShadowLook::ClipName(static_cast<EGPClip>(From)) : AGPCharacter::HandClipName(From);
 			const FString ToName = Track.bShadow ? FGPShadowLook::ClipName(static_cast<EGPClip>(To)) : AGPCharacter::HandClipName(To);
-			Worst.Add({FString::Printf(TEXT("%s: %.1f cm in one frame, %.1fx its neighbours, clip %s%s%s"), *Track.Name, Pop.Jump, Pop.Ratio,
+			Worst.Add({FString::Printf(TEXT("%s: %.1f cm in one frame, %.1fx its neighbours, %.2f s into the track (%d samples), clip %s%s%s"), *Track.Name, Pop.Jump, Pop.Ratio, At, static_cast<int32>(Track.Samples.size()),
 				*FromName, From == To ? TEXT("") : TEXT(" -> "), From == To ? TEXT("") : *ToName), Pop.Ratio});
+		}
+		// The samples around each pop, for working out what caused it.
+		for (const GP::Motion::FPop& Pop : Pops)
+		{
+			FString Around = FString::Printf(TEXT("%s pop at sample %d:\n"), *Track.Name, Pop.Index);
+			for (int32 K = FMath::Max(1, Pop.Index - 4); K < FMath::Min(static_cast<int32>(Track.Samples.size()), Pop.Index + 5); ++K)
+			{
+				const GP::Motion::FSample& S = Track.Samples[K];
+				const GP::Motion::FSample& B = Track.Samples[K - 1];
+				Around += FString::Printf(TEXT("    %d: (%.2f, %.2f, %.2f) moved (%.2f, %.2f, %.2f) dt %.2f ms tag %d%s\n"), K, S.X, S.Y, S.Z,
+					S.X - B.X, S.Y - B.Y, S.Z - B.Z, S.Dt * 1000.0, S.Tag, S.bImpulse ? TEXT(" impulse") : TEXT(""));
+			}
+			if (Details.Len() < 20000)
+			{
+				Details += Around;
+			}
 		}
 		Worst.Sort([](const FFound& A, const FFound& B) { return A.Ratio > B.Ratio; });
 		if (Worst.Num() > 10)
@@ -235,10 +257,15 @@ void UGPMotionProbe::WriteReport()
 	const double MedianShadowP95 = ShadowSpeedP95.IsEmpty() ? 0.0 : ShadowSpeedP95[ShadowSpeedP95.Num() / 2];
 	FString Text = FString::Printf(TEXT("motion: %d tracks, %lld samples\n"), TracksClosed, SamplesClosed);
 	Text += FString::Printf(TEXT("pops: hands %d, shadows %d\n"), HandPops, ShadowPops);
+	Text += FString::Printf(TEXT("shadow footsteps played: %d\n"), UGPAudio::GetStepsPlayed());
 	Text += FString::Printf(TEXT("liveliness (95th percentile speed): hands %.0f cm/s, shadows %.0f cm/s (median of tracks)\n"), HandSpeedP95, MedianShadowP95);
 	for (const FFound& Found : Worst)
 	{
 		Text += TEXT("  ") + Found.Text + TEXT("\n");
+	}
+	if (!Details.IsEmpty())
+	{
+		Text += TEXT("details:\n") + Details;
 	}
 	if (!FramesDir.IsEmpty())
 	{

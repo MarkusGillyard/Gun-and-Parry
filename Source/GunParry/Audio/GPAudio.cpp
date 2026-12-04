@@ -13,6 +13,7 @@ namespace
 	TStrongObjectPtr<USoundAttenuation> GAttenuation;
 	TStrongObjectPtr<USoundAttenuation> GNearAttenuation; // footsteps: heard close by only
 	double GLastStep = -1e9;
+	int32 GStepsPlayed = 0;
 	bool GPreloaded = false;
 	float GEffectsVolume = 1.f;
 	bool GPewPew = false;
@@ -133,6 +134,11 @@ USoundBase* UGPAudio::Get(EGPSound Sound)
 	return Index >= 0 && Index < static_cast<int32>(EGPSound::Count) ? GLoaded[Index].Get() : nullptr;
 }
 
+int32 UGPAudio::GetStepsPlayed()
+{
+	return GStepsPlayed;
+}
+
 void UGPAudio::SetOptions(float EffectsVolume, bool bPewPew, bool bMono)
 {
 	GEffectsVolume = FMath::Clamp(EffectsVolume, 0.f, 1.f);
@@ -185,6 +191,7 @@ void UGPAudio::PlayAt(const UObject* WorldContext, EGPSound Sound, const FVector
 			return;
 		}
 		GLastStep = Now;
+		++GStepsPlayed;
 	}
 	if (USoundBase* Asset = Get(AudioSwap(Sound)); Asset && GEffectsVolume > 0.f)
 	{

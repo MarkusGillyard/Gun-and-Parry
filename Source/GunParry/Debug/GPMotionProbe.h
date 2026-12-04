@@ -86,6 +86,7 @@ private:
 	int32 HandPops = 0;
 	int32 ShadowPops = 0;
 	TArray<FFound> Worst;
+	FString Details;   // samples around each pop (capped)
 	TArray<double> ShadowSpeedP95;
 	double HandSpeedP95 = 0.0;
 };

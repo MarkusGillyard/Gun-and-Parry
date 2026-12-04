@@ -33,6 +33,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "NavigationInvokerComponent.h"
 #include "Misc/Parse.h"
@@ -72,6 +73,17 @@ namespace
 	{
 		Part->SetCustomPrimitiveDataFloat(0, static_cast<float>(Color));
 		Part->SetCustomPrimitiveDataFloat(1, Brightness);
+	}
+
+	/**
+	 * This frame's real seconds (not slowed by hit-stop or slow motion), capped at 0.1. Taken from
+	 * the engine's frame time, not the game delta divided by the time dilation: hit-stop changes
+	 * the dilation mid-frame, so that division made the hands leap 0.1 s as a pause began and
+	 * stall a frame as it ended (found by the motion check, 2026-12-04).
+	 */
+	float PlayerRealDelta()
+	{
+		return FMath::Min(0.1f, static_cast<float>(FApp::GetDeltaTime()));
 	}
 
 	UGPRunSubsystem* PlayerRun(const AActor* Actor)
@@ -340,7 +352,7 @@ void AGPCharacter::OnLookStick(const FInputActionValue& Value)
 		return;
 	}
 	// Turn rate in real time, so slow motion and hit-stop never slow the camera.
-	const float Dt = GetWorld()->GetDeltaSeconds() / FMath::Max(0.0001f, static_cast<float>(UGameplayStatics::GetGlobalTimeDilation(this)));
+	const float Dt = PlayerRealDelta();
 	bLookByStick = true;
 	// Aim assist's slowdown: the stick turns slower with a Shadow near the crosshair.
 	const float Slow = AssistAngle >= 0.f ? static_cast<float>(GP::AimAssist::Slowdown(AssistAngle, AimAssist)) : 1.f;
@@ -899,7 +911,7 @@ void AGPCharacter::Tick(float DeltaTime)
 	{
 		OnFire(); // the bot retries from the results screen with a fire press, as a player would
 	}
-	UpdateAimAssist(DeltaTime / FMath::Max(0.0001f, static_cast<float>(UGameplayStatics::GetGlobalTimeDilation(this))));
+	UpdateAimAssist(PlayerRealDelta());
 	UpdateAimCover();
 	UpdateFooting(DeltaTime);
 	UpdateHands(RealNow, DeltaTime);
@@ -1101,7 +1113,7 @@ void AGPCharacter::UpdateHands(double RealNow, float DeltaTime)
 {
 	// Real seconds: the arms keep reacting through hit-stop and slow motion, which is what makes a
 	// frozen frame feel like an impact rather than a stall.
-	const float RealDt = FMath::Min(0.1f, DeltaTime / FMath::Max(0.0001f, static_cast<float>(UGameplayStatics::GetGlobalTimeDilation(this))));
+	const float RealDt = PlayerRealDelta();
 	FeelClock += RealDt;
 	const EGPDefendState State = Defend->GetState();
 	const bool bRaised = State == EGPDefendState::ParryWindow || State == EGPDefendState::Block;
