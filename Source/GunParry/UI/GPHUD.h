@@ -6,7 +6,11 @@
 #include "GameFramework/HUD.h"
 #include "GPHUD.generated.h"
 
-class UFont;
+namespace GPHud
+{
+	enum class EFace : uint8;
+	enum class EBrush : uint8;
+}
 
 /**
  * Everything on screen, drawn on the canvas in the five colors (section 16). Canvas drawing exists
@@ -39,15 +43,34 @@ private:
 	void DrawOverlay();
 	void DrawGameHud();
 	void DrawThreats();
+	void DrawCaptions();
+	void DrawWaveBanner();
+	void NoteScore(int64 Score, double RealNow);
+	void DrawScorePops(float Cx, float Cy);
+
+	// GPHUDMenus.cpp
 	void DrawResults();
 	void DrawMenu();
 	void DrawContentNote();
 	void DrawOpening();
-	void DrawTitleLogo(float CenterY);
+	void DrawTitleLogo(float X, float Y, float S);
+	void DrawWipe();
+	/** The menus' ink panel from the left edge to X, with its torn edge beyond. */
+	void Panel(float X);
+	/** One menu entry with its brush stroke when chosen; returns its hit box. */
+	FBox2D Entry(const FString& Label, float X, float Y, float Pixels, bool bChosen, float Grow, float PanelX);
+	/** The keys that work here, along the bottom of the panel. */
+	void KeyHints(float X, float Y, float S, bool bAdjust, bool bBack);
 
-	void DrawCaptions();
 	void Text(const FString& Value, float X, float Y, const FColor& Color, float Size, float AlignX = 0.f);
-	void Bar(float X, float Y, float W, float H, float Fill, const FColor& Back, const FColor& Front);
+	/** Text in either face at a size in screen pixels; Tracking in thousandths of an em. */
+	void Type(const FString& Value, float X, float Y, float Pixels, const FColor& Color, GPHud::EFace Face, float AlignX = 0.f, float Tracking = 0.f, bool bOutline = false);
+	float TypeWidth(const FString& Value, float Pixels, GPHud::EFace Face, float Tracking = 0.f) const;
+	/** One of the brush shapes, stretched and colored; bFlip mirrors it. */
+	void Paint(GPHud::EBrush Shape, float X, float Y, float W, float H, const FColor& Color, bool bFlip = false, float U0 = 0.f, float U1 = 1.f);
+	void Plate(const FString& Value, float Cx, float Y, float Pixels, const FColor& Color, GPHud::EFace Face);
+	void Hatch(float X, float Y, float W, float H, const FColor& Color);
+	void Bar(float X, float Y, float W, float H, float Fill, const FColor& Back, const FColor& Front, float Trail = 0.f);
 
 	FBox2D SafeArea() const;
 	float UiScale() const;
@@ -55,4 +78,17 @@ private:
 	double SmoothedFrameMs = 0.0;
 	double SmoothedGpuMs = 0.0;
 	double ShownScore = 0.0;
+
+	struct FScorePop
+	{
+		int64 Amount;
+		double RealTime;
+	};
+	TArray<FScorePop> ScorePops;
+	int64 LastScore = -1;
+	float HealthTrail = 0.f;
+	double HealthTrailHold = 0.0;
+	int32 BannerWave = 0;
+	double BannerAt = -1.0;
+	int32 ResultRowsShown = 0;
 };

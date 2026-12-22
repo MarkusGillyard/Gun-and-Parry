@@ -45,6 +45,8 @@ class GUNPARRY_API AGPCharacter : public ACharacter
 	GENERATED_BODY()
 
 public:
+	/** While a menu shows the Undercroft from elsewhere, the player's body casts no shadow there and its hands are put away. */
+	void SetOffstage(bool bOffstage);
 	AGPCharacter();
 
 	virtual void BeginPlay() override;

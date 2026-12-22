@@ -41,7 +41,7 @@ licenses in [Docs/LICENSES.md](Docs/LICENSES.md), and what has and has not been 
 ## Playing
 
 `Tools/ue.sh run_game` (or `GunParry.sh` in a package). First launch shows the content note and the
-opening; then the title: Play, Leaderboard, Settings, Extras (opening, onboarding, stats and
+opening; then the title: Play, Records, Settings, Extras (opening, onboarding, stats and
 achievements, credits), Quit. Records and achievements stay on this computer; the game is offline only.
 
 | | Keyboard & mouse | Controller |
@@ -64,6 +64,8 @@ Tools/ue.sh editor
 Tools/ue.sh run_game
 Tools/ue.sh editor_py Tools/editor/import_waves.py
 Tools/ue.sh editor_py Tools/editor/build_game.py   # sounds, Shadow material, the Undercroft
+Tools/blender/run_blender.sh Tools/blender/build_undercroft.py   # the stonework (13 s), then import and lay it:
+Tools/ue.sh editor_py Tools/editor/build_undercroft.py meshes materials level
 Tools/ue.sh package_linux Shipping && Tools/make_release.sh Shipping
 ```
 
@@ -75,8 +77,11 @@ the repository folder on the SSD (Markus's choice, 2026-11-29).
 Automation switches for evidence runs (all start with `-GP`): `Bot=play|parry|block|idle`,
 `AutoStart`, `QuitAfter=<s>`, `Report=<file>`, `FrameStats=<csv>`, `Shot=<png>`, `ShotUI`,
 `Screen=<name>`, `MaxFPS=<n>`, `Quality=0-3`, `Brightness=`, `RenderScale=`, `RetryEvery=<s>`,
-`Retries=<n>`, `StartWave=<n>`, `RageAlways`, `HideHands`. Bot runs keep their own profile
-(`Saved/ProfileBot`). Offscreen runs need `-windowed -ForceRes` for a true resolution.
+`Retries=<n>`, `StartWave=<n>`, `RageAlways`, `HideHands`, `Motion=<file>`, `EveryWay`,
+`Views=<file>` (a capture from each listed camera) and `Menu=<steps>` (drives the menus and the mouse;
+see `GPAutomation.h`). `GP_SOUND=1 SDL_AUDIODRIVER=disk SDL_AUDIO_DISK_OUTPUT_FILE=<raw>` records the
+game's own sound output. Bot and `Menu` runs keep their own
+profile (`Saved/ProfileBot`). Offscreen runs need `-windowed -ForceRes` for a true resolution.
 
 After changing `Data/Waves.csv`, re-import it with `import_waves.py`; the automation test
 `GunParry.Data.WaveTableMatchesWavesCsv` fails until the two match.

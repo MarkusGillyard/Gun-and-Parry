@@ -2,6 +2,7 @@
 
 #include "Audio/GPAudio.h"
 
+#include "Components/AudioComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
@@ -20,6 +21,7 @@ namespace
 	double GLastDanger = -1e9;
 	bool GMono = false;
 	TArray<FGPCaption> GCaptions;
+	TWeakObjectPtr<UAudioComponent> GAmbience;
 
 	const TCHAR* AudioCaption(EGPSound Sound, bool& bOutThreat)
 	{
@@ -101,6 +103,11 @@ const TCHAR* UGPAudio::AssetName(EGPSound Sound)
 	case EGPSound::Step: return TEXT("S_Step");
 	case EGPSound::Land: return TEXT("S_Land");
 	case EGPSound::Chip: return TEXT("S_Chip");
+	case EGPSound::MenuMove: return TEXT("S_MenuMove");
+	case EGPSound::MenuConfirm: return TEXT("S_MenuConfirm");
+	case EGPSound::MenuBack: return TEXT("S_MenuBack");
+	case EGPSound::WaveBell: return TEXT("S_WaveBell");
+	case EGPSound::Ambience: return TEXT("S_Ambience");
 	default: return TEXT("");
 	}
 }
@@ -145,6 +152,10 @@ void UGPAudio::SetOptions(float EffectsVolume, bool bPewPew, bool bMono)
 	GEffectsVolume = FMath::Clamp(EffectsVolume, 0.f, 1.f);
 	GPewPew = bPewPew;
 	GMono = bMono;
+	if (GAmbience.IsValid())
+	{
+		GAmbience->SetVolumeMultiplier(FMath::Max(0.001f, GEffectsVolume)); // never 0: that would stop it
+	}
 	if (GAttenuation)
 	{
 		GAttenuation->Attenuation.bSpatialize = !GMono;
@@ -152,6 +163,24 @@ void UGPAudio::SetOptions(float EffectsVolume, bool bPewPew, bool bMono)
 	if (GNearAttenuation)
 	{
 		GNearAttenuation->Attenuation.bSpatialize = !GMono;
+	}
+}
+
+void UGPAudio::StartAmbience(const UObject* WorldContext)
+{
+	if (GAmbience.IsValid() && GAmbience->IsPlaying())
+	{
+		return;
+	}
+	if (USoundBase* Asset = Get(EGPSound::Ambience))
+	{
+		// As a UI sound, so it goes on under Pause.
+		GAmbience = UGameplayStatics::CreateSound2D(WorldContext, Asset, FMath::Max(0.001f, GEffectsVolume), 1.f, 0.f, nullptr, false, false);
+		if (GAmbience.IsValid())
+		{
+			GAmbience->bIsUISound = true;
+			GAmbience->FadeIn(2.f, 1.f);
+		}
 	}
 }
 

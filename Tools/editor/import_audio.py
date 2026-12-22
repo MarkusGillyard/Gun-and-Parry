@@ -5,7 +5,7 @@
 #   Tools/ue.sh editor_py Tools/editor/import_audio.py            everything
 #   Tools/ue.sh editor_py Tools/editor/import_audio.py S_Hit      only these sounds
 #
-# The music loops (S_Music_*) are set to loop; everything else plays once.
+# The music loops (S_Music_*) and the ambience are set to loop; everything else plays once.
 import glob
 import os
 import sys
@@ -50,7 +50,7 @@ def import_audio(only=()):
         wave = unreal.load_asset(f"{DEST}/{name}.{name}")
         if not isinstance(wave, unreal.SoundWave):
             raise RuntimeError(f"{name} did not import as a sound wave")
-        if name.startswith("S_Music_"):
+        if name.startswith("S_Music_") or name == "S_Ambience":
             wave.set_editor_property("looping", True)
             ASSETS.save_loaded_asset(wave, only_if_is_dirty=False)
             loops += 1

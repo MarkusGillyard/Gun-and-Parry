@@ -16,6 +16,9 @@
  *   -GPShotDelay=<s>        seconds to wait after the scene is ready (default 2)
  *   -GPViews=<file>         with -GPShot: look through a list of cameras instead of the player's eyes, one
  *                           per line (x y z pitch yaw fov), and save <shot>_00.png, _01.png ...
+ *   -GPMenu=<a,b,c>         drive the menus, a step every 0.3 s: the commands of
+ *                           AGPPlayerController::MenuCommand, wait:<s>, until:results, and shot:<name>, which saves
+ *                           <shot>_<name>.png with the HUD (needs -GPShot and usually -GPScreen)
  *   -GPFrameStats=<file>    frame and GPU times, one row per frame, from ready + 2 s until quit
  *   -GPQuitAfter=<s>        quit this long after the scene is ready (and after the capture)
  *   -GPTimeout=<s>          quit regardless after this long (default 900)
@@ -49,6 +52,11 @@ private:
 
 	/** Steps through the -GPViews cameras; true once every one has been captured (or there are none). */
 	bool TickViews(UWorld& World, double Now);
+	/** Steps through -GPMenu; true when it has all been done. */
+	bool TickMenu(UWorld& World, double Now);
+	TArray<FString> MenuSteps;
+	int32 NextStep = 0;
+	double NextStepAt = 0.0;
 	struct FView
 	{
 		FVector Location;

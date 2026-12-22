@@ -136,7 +136,7 @@ run_game() {
 	local sound=(-nosound)
 	if [ -n "${GP_SOUND:-}" ]; then
 		sound=()
-		export SDL_AUDIODRIVER=dummy
+		export SDL_AUDIODRIVER="${SDL_AUDIODRIVER:-dummy}" # SDL_AUDIODRIVER=disk records the mix to SDL_DISKAUDIOFILE
 	fi
 	local offscreen=()
 	if [ -n "${GP_OFFSCREEN:-}" ] || [ "$(xrandr --listmonitors 2>/dev/null | head -1 | awk '{print $2}')" = "0" ]; then

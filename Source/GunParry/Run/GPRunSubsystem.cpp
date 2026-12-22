@@ -2,6 +2,8 @@
 
 #include "Run/GPRunSubsystem.h"
 
+#include "Audio/GPAudio.h"
+
 #include "Combat/GPHealthComponent.h"
 #include "Data/GPTuning.h"
 #include "Director/GPDirectorSubsystem.h"
@@ -163,6 +165,7 @@ void UGPRunSubsystem::GoIdle()
 	if (UGPDirectorSubsystem* Director = GetWorld()->GetSubsystem<UGPDirectorSubsystem>())
 	{
 		Director->SetPaused(true);
+		Director->ClearArena(); // the title stands in the same rooms
 	}
 }
 
@@ -245,6 +248,7 @@ void UGPRunSubsystem::OnWaveStarted(int32 Wave, int32 Size)
 {
 	if (IsScoring())
 	{
+		UGPAudio::Play2D(GetWorld(), EGPSound::WaveBell);
 		Award(Achievements.OnWaveStarted(Wave, Size));
 	}
 }

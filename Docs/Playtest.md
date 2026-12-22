@@ -29,6 +29,13 @@ launch.
 - [ ] **Running (0.12.0):** watch a Green Eye back away and one circle you. Do the legs look right?
   Do the feet feel planted?
 - [ ] **Misses (0.12.0):** shoot a wall. Are the dash, the ink blot and the tick good, or too much?
+- [ ] **The Undercroft (0.13.0):** does it feel like a place? Do you ever lose a Shadow against the
+  stone, or bump into something you could not see? Do the four Gallery columns get in the way?
+- [ ] **Menus (0.13.0):** try them with the mouse, then the pad. Is the ink wipe into a run quick
+  enough? Is anything hard to read?
+- [ ] **HUD (0.13.0):** are the ink strokes, the point pop-ups and the wave banner useful, or too much?
+- [ ] **New sounds (0.13.0):** the draught in the room, the wave bell, the menu clicks. Louder,
+  quieter, gone?
 - [ ] **The Shadows:** still robotic anywhere? Name the move (running, the lunge, getting shot,
   dying) and I will rework that clip.
 

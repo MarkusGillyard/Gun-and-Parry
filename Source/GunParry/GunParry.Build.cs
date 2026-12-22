@@ -14,7 +14,7 @@ public class GunParry : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput" });
 
 		// RHI: GPU frame time for the debug overlay and frame statistics.
-		PrivateDependencyModuleNames.AddRange(new string[] { "RHI", "ImageWrapper", "AIModule", "NavigationSystem", "Json", "ApplicationCore", "SlateCore" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "RHI", "ImageWrapper", "AIModule", "NavigationSystem", "Json", "ApplicationCore", "Slate", "SlateCore" });
 
 		if (Target.bBuildEditor)
 		{

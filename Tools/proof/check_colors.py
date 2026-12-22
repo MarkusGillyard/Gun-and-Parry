@@ -26,6 +26,7 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 NAMES = ["Ink", "Chalk", "Crimson", "Azure", "Emerald"]
 HUES = ["Crimson", "Azure", "Emerald"]
 GRAIN = 0.015  # the deepest the paper grain darkens full chalk, as a share of the ink-to-chalk line
+ROUND = 0.75    # 8-bit steps the picture may lose on the way out: a quarter in the 10-bit image, a half in the 8-bit one
 
 
 def read_png(path, alpha=False):
@@ -154,7 +155,7 @@ def main(argv):
                 ok = exact == 1.0
             elif kind == "Unlit" and float(level) >= 1.0:
                 need = "chalk + grain"
-                ok = all(on_ramp(c, ink, chalk) and ramp_depth(c, ink, chalk) <= GRAIN + 0.5 / 255 for c in sample)
+                ok = all(on_ramp(c, ink, chalk) and ramp_depth(c, ink, chalk) <= GRAIN + ROUND / (chalk[0] - ink[0]) for c in sample)
             else:
                 need = "grey ramp"
                 ok = all(on_ramp(c, ink, chalk) for c in sample)

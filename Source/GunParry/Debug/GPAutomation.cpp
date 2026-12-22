@@ -86,6 +86,13 @@ void UGPAutomation::Initialize(FSubsystemCollectionBase& Collection)
 		}
 		ViewBase = ShotPath;
 	}
+	FString MenuText;
+	if (FParse::Value(Cmd, TEXT("-GPMenu="), MenuText, false))
+	{
+		MenuText.ParseIntoArray(MenuSteps, TEXT(","));
+		ViewBase = ShotPath;
+		bShotUI = true;
+	}
 	FParse::Value(Cmd, TEXT("-GPFrameStats="), StatsPath);
 	FParse::Value(Cmd, TEXT("-GPReport="), ReportPath);
 	FParse::Value(Cmd, TEXT("-GPQuitAfter="), QuitAfter);
@@ -217,6 +224,14 @@ void UGPAutomation::Tick(float DeltaTime)
 		GpuMs.Add(static_cast<float>(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles())));
 	}
 
+	if (MenuSteps.Num() > 0)
+	{
+		if (SinceReady >= ShotDelay && TickMenu(*const_cast<UWorld*>(World), Now))
+		{
+			Finish(TEXT("menu steps done"));
+		}
+		return;
+	}
 	if (Views.Num() > 0)
 	{
 		if (SinceReady >= ShotDelay && TickViews(*const_cast<UWorld*>(World), Now))
@@ -252,6 +267,48 @@ void UGPAutomation::Tick(float DeltaTime)
 	{
 		Finish(TEXT("quit after the set time"));
 	}
+}
+
+bool UGPAutomation::TickMenu(UWorld& World, double Now)
+{
+	AGPPlayerController* Player = Cast<AGPPlayerController>(World.GetFirstPlayerController());
+	if (!Player || Now < NextStepAt || (bShotRequested && !bShotDone))
+	{
+		return false;
+	}
+	bShotRequested = false;
+	if (!MenuSteps.IsValidIndex(NextStep))
+	{
+		return true;
+	}
+	if (MenuSteps[NextStep] == TEXT("until:results"))
+	{
+		const UGPRunSubsystem* Run = World.GetSubsystem<UGPRunSubsystem>();
+		if (!Run || Run->GetPhase() != EGPRunPhase::Results)
+		{
+			return false;
+		}
+	}
+	const FString Step = MenuSteps[NextStep++];
+	NextStepAt = Now + 0.3;
+	if (Step.StartsWith(TEXT("wait:")))
+	{
+		NextStepAt = Now + FCString::Atod(*Step.Mid(5));
+	}
+	else if (Step.StartsWith(TEXT("shot:")))
+	{
+		bShotRequested = true;
+		bShotDone = false;
+		ShotPath = FString::Printf(TEXT("%s_%s.png"), *FPaths::Combine(FPaths::GetPath(ViewBase), FPaths::GetBaseFilename(ViewBase)), *Step.Mid(5));
+		ShotHandle = UGameViewportClient::OnScreenshotCaptured().AddUObject(this, &UGPAutomation::OnScreenshot);
+		FScreenshotRequest::RequestScreenshot(true);
+	}
+	else
+	{
+		UE_LOG(LogGunParry, Log, TEXT("Automation: menu %s"), *Step);
+		Player->MenuCommand(Step);
+	}
+	return false;
 }
 
 bool UGPAutomation::TickViews(UWorld& World, double Now)

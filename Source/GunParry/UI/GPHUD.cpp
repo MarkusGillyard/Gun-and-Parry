@@ -2,12 +2,15 @@
 
 #include "UI/GPHUD.h"
 
+#include "UI/GPHUDStyle.h"
+
 #include "Combat/GPDefendComponent.h"
 #include "Combat/GPHealthComponent.h"
 #include "Combat/GPProjectileSubsystem.h"
 #include "Combat/GPWeaponComponent.h"
 #include "Director/GPDirectorSubsystem.h"
 #include "DynamicRHI.h"
+#include "CanvasItem.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Audio/GPAudio.h"
@@ -19,7 +22,10 @@
 #include "GameFramework/Pawn.h"
 #include "GPCore/GPPalette.h"
 #include "GPCore/GPVersion.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
+#include "Rendering/SlateRenderer.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -37,38 +43,10 @@ namespace
 
 	bool GOverlaySuppressed = false;
 
-	FColor Hud(const GP::FColor8& C) { return FColor(C.R, C.G, C.B, 255); }
-	const FColor HudInk = Hud(GP::Palette::Ink);
-	const FColor HudChalk = Hud(GP::Palette::Chalk);
-	const FColor HudCrimson = Hud(GP::Palette::Crimson);
-	const FColor HudAzure = Hud(GP::Palette::Azure);
-	const FColor HudEmerald = Hud(GP::Palette::Emerald);
-	const FColor HudGrey(0x6E, 0x6D, 0x6B, 255); // a grey on the ink-chalk line
-
 	FString HudTime(double Seconds)
 	{
 		return Seconds < 0.0 ? FString(TEXT("-")) : FString::Printf(TEXT("%.3f s"), Seconds);
 	}
-
-	FString HudNumber(int64 Value)
-	{
-		FString Digits = FString::Printf(TEXT("%lld"), Value);
-		for (int32 Index = Digits.Len() - 3; Index > 0; Index -= 3)
-		{
-			Digits.InsertAt(Index, TEXT(","));
-		}
-		return Digits;
-	}
-
-	// The Outline's story, exactly, split across the opening's six shots (section 3).
-	const TCHAR* const HudOpening[] = {
-		TEXT("A faceless man once stood upon the edge of a rooftop, a lone cigarette held between his lips."),
-		TEXT("With his gaze fixed upon the heavens, he drew one final breath of smoke before lowering his head."),
-		TEXT("He cast aside his cigarette, closed his eyes, and surrendered himself to gravity."),
-		TEXT("Yet death was not his end."),
-		TEXT("When he awoke, he was but a Shadow, surrounded by others of his kind. Bereft of speech and ignorant of the purpose behind his existence, he found within himself a single, inexplicable desire."),
-		TEXT("To fight."),
-	};
 }
 
 bool AGPHUD::IsOverlayEnabled()
@@ -110,97 +88,182 @@ FBox2D AGPHUD::SafeArea() const
 
 namespace
 {
-	// Section 16's fonts, both SIL OFL 1.1 (SourceArt/Fonts): Noto Serif Display Bold for titles and
-	// large numbers, Noto Sans Bold for everything small. Built at runtime from the imported faces
+	// Section 16's fonts, both SIL OFL 1.1 (SourceArt/Fonts), built at runtime from the imported faces
 	// (Tools/editor/import_fonts.py); the engine's font stands in if a face is missing.
 	TStrongObjectPtr<UFont> GHudFonts[2];
-
-	UFont* HudFont(bool bDisplay)
-	{
-		TStrongObjectPtr<UFont>& Slot = GHudFonts[bDisplay ? 1 : 0];
-		if (!Slot)
-		{
-			const TCHAR* const Path = bDisplay ? TEXT("/Game/GunParry/UI/NotoSerifDisplay-Bold.NotoSerifDisplay-Bold") : TEXT("/Game/GunParry/UI/NotoSans-Bold.NotoSans-Bold");
-			UFontFace* Face = LoadObject<UFontFace>(nullptr, Path, nullptr, LOAD_NoWarn);
-			if (!Face)
-			{
-				return GEngine ? GEngine->GetLargeFont() : nullptr;
-			}
-			UFont* Font = NewObject<UFont>(GetTransientPackage());
-			Font->FontCacheType = EFontCacheType::Runtime;
-			FTypefaceEntry& Entry = Font->GetMutableInternalCompositeFont().DefaultTypeface.Fonts.AddDefaulted_GetRef();
-			Entry.Name = TEXT("Regular");
-			Entry.Font = FFontData(Face);
-			Font->LegacyFontSize = bDisplay ? 22 : 18;
-			Slot.Reset(Font);
-		}
-		return Slot.Get();
-	}
+	TStrongObjectPtr<UTexture2D> GHudBrushes[static_cast<int32>(GPHud::EBrush::Count)];
+	// Markus's drawn art, when it exists (Tools/editor/import_art.py brings it in from SourceArt/).
+	// Until a file is there, the HUD draws its placeholder. A missing texture is looked for only once.
+	TStrongObjectPtr<UTexture2D> GHudArt[7];
+	bool GHudArtTried[7] = {};
 }
+
+UFont* GPHud::Font(EFace Face)
+{
+	const bool bDisplay = Face == EFace::Display;
+	TStrongObjectPtr<UFont>& Slot = GHudFonts[bDisplay ? 1 : 0];
+	if (!Slot)
+	{
+		const TCHAR* const Path = bDisplay ? TEXT("/Game/GunParry/UI/NotoSerifDisplay-Bold.NotoSerifDisplay-Bold") : TEXT("/Game/GunParry/UI/NotoSans-Bold.NotoSans-Bold");
+		UFontFace* File = LoadObject<UFontFace>(nullptr, Path, nullptr, LOAD_NoWarn);
+		if (!File)
+		{
+			return GEngine ? GEngine->GetLargeFont() : nullptr;
+		}
+		UFont* Made = NewObject<UFont>(GetTransientPackage());
+		Made->FontCacheType = EFontCacheType::Runtime;
+		FTypefaceEntry& Entry = Made->GetMutableInternalCompositeFont().DefaultTypeface.Fonts.AddDefaulted_GetRef();
+		Entry.Name = TEXT("Regular");
+		Entry.Font = FFontData(File);
+		Made->LegacyFontSize = bDisplay ? 22 : 18;
+		Slot.Reset(Made);
+	}
+	return Slot.Get();
+}
+
+UTexture2D* GPHud::Brush(EBrush Shape)
+{
+	const int32 Index = static_cast<int32>(Shape);
+	static const TCHAR* const Names[] = {TEXT("Edge"), TEXT("Stroke"), TEXT("Hatch")};
+	if (!GHudBrushes[Index])
+	{
+		GHudBrushes[Index].Reset(LoadObject<UTexture2D>(nullptr, *FString::Printf(TEXT("/Game/GunParry/UI/T_UI_%s.T_UI_%s"), Names[Index], Names[Index]), nullptr, LOAD_NoWarn));
+	}
+	return GHudBrushes[Index].Get();
+}
+
+UTexture2D* GPHud::Art(int32 Index)
+{
+	if (Index < 0 || Index >= 7)
+	{
+		return nullptr;
+	}
+	if (!GHudArtTried[Index])
+	{
+		GHudArtTried[Index] = true;
+		const FString Path = Index < 6 ? FString::Printf(TEXT("/Game/GunParry/Opening/T_Opening_%d.T_Opening_%d"), Index + 1, Index + 1)
+			: FString(TEXT("/Game/GunParry/UI/T_Logo.T_Logo"));
+		if (UTexture2D* Texture = LoadObject<UTexture2D>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet))
+		{
+			GHudArt[Index].Reset(Texture);
+		}
+	}
+	return GHudArt[Index].Get();
+}
+
+FString GPHud::Number(int64 Value)
+{
+	FString Digits = FString::Printf(TEXT("%lld"), Value);
+	for (int32 Index = Digits.Len() - 3; Index > 0; Index -= 3)
+	{
+		Digits.InsertAt(Index, TEXT(","));
+	}
+	return Digits;
+}
+
+float GPHud::Ease(double Start, double Seconds, double Now)
+{
+	const float T = FMath::Clamp(static_cast<float>((Now - Start) / FMath::Max(1e-3, Seconds)), 0.f, 1.f);
+	return 1.f - FMath::Cube(1.f - T);
+}
+
+// ---- Drawing ----
 
 namespace
 {
-	// Markus's drawn art, when it exists (Tools/editor/import_art.py brings it in from SourceArt/):
-	// the six opening stills (section 3) and the hand-lettered title logo. Until a file is there, the
-	// HUD draws its placeholder. Loaded once; a missing texture is looked for only once.
-	TStrongObjectPtr<UTexture2D> GHudArt[7];
-	bool GHudArtTried[7] = {};
-
-	/** Index 0-5: opening still 1-6; index 6: the logo. Null when that art has not been made. */
-	UTexture2D* HudArt(int32 Index)
+	FSlateFontInfo HudType(GPHud::EFace Face, float Pixels, float Tracking)
 	{
-		if (Index < 0 || Index >= 7)
-		{
-			return nullptr;
-		}
-		if (!GHudArtTried[Index])
-		{
-			GHudArtTried[Index] = true;
-			const FString Path = Index < 6 ? FString::Printf(TEXT("/Game/GunParry/Opening/T_Opening_%d.T_Opening_%d"), Index + 1, Index + 1)
-				: FString(TEXT("/Game/GunParry/UI/T_Logo.T_Logo"));
-			if (UTexture2D* Texture = LoadObject<UTexture2D>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet))
-			{
-				GHudArt[Index].Reset(Texture);
-			}
-		}
-		return GHudArt[Index].Get();
+		// The glyphs are made at the size they are shown, so type is sharp at any resolution. Slate
+		// counts in points at 96 dpi; Tracking is in thousandths of an em.
+		FSlateFontInfo Info(GPHud::Font(Face), FMath::Max(6.f, FMath::RoundToFloat(Pixels)) * 72.f / 96.f);
+		Info.LetterSpacing = FMath::RoundToInt(Tracking);
+		return Info;
 	}
+}
+
+float AGPHUD::TypeWidth(const FString& Value, float Pixels, GPHud::EFace Face, float Tracking) const
+{
+	if (!FSlateApplication::IsInitialized() || !FSlateApplication::Get().GetRenderer())
+	{
+		return 0.f;
+	}
+	return static_cast<float>(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Value, HudType(Face, Pixels, Tracking)).X);
+}
+
+void AGPHUD::Type(const FString& Value, float X, float Y, float Pixels, const FColor& Color, GPHud::EFace Face, float AlignX, float Tracking, bool bOutline)
+{
+	if (Value.IsEmpty() || !GPHud::Font(Face))
+	{
+		return;
+	}
+	const FSlateFontInfo Info = HudType(Face, Pixels, Tracking);
+	const FVector2D At(FMath::RoundToFloat(X - (AlignX != 0.f ? TypeWidth(Value, Pixels, Face, Tracking) * AlignX : 0.f)), FMath::RoundToFloat(Y));
+	const FText Words = FText::FromString(Value);
+	if (bOutline)
+	{
+		// An ink outline, so chalk text reads on chalk walls as well as on the black void.
+		const float O = FMath::Max(1.f, FMath::RoundToFloat(2.f * UiScale()));
+		for (const FVector2D& D : {FVector2D(-O, 0), FVector2D(O, 0), FVector2D(0, -O), FVector2D(0, O), FVector2D(-O, -O), FVector2D(O, O), FVector2D(-O, O), FVector2D(O, -O)})
+		{
+			FCanvasTextItem Under(At + D, Words, Info, FLinearColor(GPHud::Ink));
+			Canvas->DrawItem(Under);
+		}
+	}
+	FCanvasTextItem Item(At, Words, Info, FLinearColor(Color));
+	Canvas->DrawItem(Item);
 }
 
 void AGPHUD::Text(const FString& Value, float X, float Y, const FColor& Color, float Size, float AlignX)
 {
-	UFont* Font = HudFont(Size >= 1.4f);
-	if (!Font)
-	{
-		return;
-	}
-	const float Scale = Size * UiScale();
-	float W = 0.f, H = 0.f;
-	Canvas->TextSize(Font, Value, W, H, Scale, Scale);
-	// An ink outline, so chalk text reads on chalk walls as well as on the black void.
-	if (Color != HudInk)
-	{
-		const float O = FMath::Max(1.f, 2.f * UiScale());
-		Canvas->SetDrawColor(HudInk);
-		for (const FVector2D& D : {FVector2D(-O, 0), FVector2D(O, 0), FVector2D(0, -O), FVector2D(0, O), FVector2D(-O, -O), FVector2D(O, O), FVector2D(-O, O), FVector2D(O, -O)})
-		{
-			Canvas->DrawText(Font, Value, X - W * AlignX + D.X, Y + D.Y, Scale, Scale);
-		}
-	}
-	Canvas->SetDrawColor(Color);
-	Canvas->DrawText(Font, Value, X - W * AlignX, Y, Scale, Scale);
+	// The play HUD's sizes: 1 is a 24-pixel line at 1080p; from 1.4 up it is the display face.
+	const bool bDisplay = Size >= 1.4f;
+	Type(Value, X, Y, Size * UiScale() * (bDisplay ? 29.33f : 24.f), Color, bDisplay ? GPHud::EFace::Display : GPHud::EFace::Sans, AlignX, 0.f, Color != GPHud::Ink);
 }
 
-void AGPHUD::Bar(float X, float Y, float W, float H, float Fill, const FColor& Back, const FColor& Front)
+void AGPHUD::Paint(GPHud::EBrush Shape, float X, float Y, float W, float H, const FColor& Color, bool bFlip, float U0, float U1)
+{
+	UTexture2D* Texture = GPHud::Brush(Shape);
+	if (!Texture)
+	{
+		DrawRect(FLinearColor(Color), X, Y, W, H);
+		return;
+	}
+	DrawTexture(Texture, X, Y, W, H, bFlip ? U1 : U0, 0.f, bFlip ? U0 - U1 : U1 - U0, 1.f, FLinearColor(Color), BLEND_Translucent);
+}
+
+void AGPHUD::Plate(const FString& Value, float Cx, float Y, float Pixels, const FColor& Color, GPHud::EFace Face)
+{
+	// Words that must be read at once, over any stone: chalk on a stroke of ink.
+	const float W = TypeWidth(Value, Pixels, Face, 20.f);
+	Paint(GPHud::EBrush::Stroke, Cx - W * 0.5f - Pixels * 0.9f, Y - Pixels * 0.12f, W + Pixels * 2.7f, Pixels * 1.62f, GPHud::Ink);
+	Type(Value, Cx - W * 0.5f, Y, Pixels, Color, Face, 0.f, 20.f);
+}
+
+void AGPHUD::Hatch(float X, float Y, float W, float H, const FColor& Color)
+{
+	if (UTexture2D* Texture = GPHud::Brush(GPHud::EBrush::Hatch))
+	{
+		const float Tile = FMath::Max(48.f, FMath::RoundToFloat(64.f * Canvas->ClipY / 1080.f));
+		DrawTexture(Texture, X, Y, W, H, 0.f, 0.f, W / Tile, H / Tile, FLinearColor(Color), BLEND_Translucent);
+	}
+}
+
+void AGPHUD::Bar(float X, float Y, float W, float H, float Fill, const FColor& Back, const FColor& Front, float Trail)
 {
 	// An ink rim, so a chalk bar reads on a chalk floor (it used to vanish there, leaving only the
 	// part that was missing), and a grey line inside it, so an empty bar reads on the black void.
 	const float Rim = FMath::Max(2.f, 3.f * UiScale());
 	const float Line = FMath::Max(1.f, 1.5f * UiScale());
-	DrawRect(FLinearColor(HudInk), X - Rim - Line, Y - Rim - Line, W + 2.f * (Rim + Line), H + 2.f * (Rim + Line));
-	DrawRect(FLinearColor(HudGrey), X - Line, Y - Line, W + 2.f * Line, H + 2.f * Line);
+	Fill = FMath::Clamp(Fill, 0.f, 1.f);
+	DrawRect(FLinearColor(GPHud::Ink), X - Rim - Line, Y - Rim - Line, W + 2.f * (Rim + Line), H + 2.f * (Rim + Line));
+	DrawRect(FLinearColor(GPHud::Grey), X - Line, Y - Line, W + 2.f * Line, H + 2.f * Line);
 	DrawRect(FLinearColor(Back), X, Y, W, H);
-	DrawRect(FLinearColor(Front), X, Y, W * FMath::Clamp(Fill, 0.f, 1.f), H);
+	if (Trail > Fill)
+	{
+		// What was just lost, in crimson, before it drains away.
+		DrawRect(FLinearColor(GPHud::Crimson), X + W * Fill, Y, W * (FMath::Min(Trail, 1.f) - Fill), H);
+	}
+	DrawRect(FLinearColor(Front), X, Y, W * Fill, H);
 }
 
 void AGPHUD::DrawHUD()
@@ -215,9 +278,9 @@ void AGPHUD::DrawHUD()
 	{
 		return;
 	}
+	const AGPPlayerController* Controller = Cast<AGPPlayerController>(GetOwningPlayerController());
 	if (!GOverlaySuppressed)
 	{
-		const AGPPlayerController* Controller = Cast<AGPPlayerController>(GetOwningPlayerController());
 		const EGPScreen Screen = Controller ? Controller->GetScreen() : EGPScreen::Playing;
 		switch (Screen)
 		{
@@ -232,19 +295,19 @@ void AGPHUD::DrawHUD()
 			break;
 		case EGPScreen::Playing:
 			DrawGameHud();
+			DrawWaveBanner();
 			DrawResults();
 			break;
 		case EGPScreen::Paused:
 		case EGPScreen::Settings:
 		case EGPScreen::Controls:
 		case EGPScreen::Display:
-			DrawGameHud();
 			DrawMenu();
 			break;
 		}
+		DrawWipe();
 	}
-	const AGPPlayerController* OverlayController = Cast<AGPPlayerController>(GetOwningPlayerController());
-	if (IsOverlayEnabled() && (!OverlayController || OverlayController->GetScreen() == EGPScreen::Playing))
+	if (IsOverlayEnabled() && (!Controller || Controller->GetScreen() == EGPScreen::Playing))
 	{
 		DrawOverlay(); // over play only, never over a menu's text
 	}
@@ -258,9 +321,9 @@ void AGPHUD::DrawGameHud()
 	const UWorld* World = GetWorld();
 	const UGPRunSubsystem* Run = World ? World->GetSubsystem<UGPRunSubsystem>() : nullptr;
 	const UGPDirectorSubsystem* Director = World ? World->GetSubsystem<UGPDirectorSubsystem>() : nullptr;
-	if (!Player || !Run || Run->GetPhase() == EGPRunPhase::Idle)
+	if (!Player || !Run || Run->GetPhase() == EGPRunPhase::Idle || Run->GetPhase() == EGPRunPhase::Results)
 	{
-		return;
+		return; // the results page tells the run's numbers itself
 	}
 	const float S = UiScale();
 	const FBox2D Safe = SafeArea();
@@ -273,33 +336,33 @@ void AGPHUD::DrawGameHud()
 
 	if (Player->IsAlive())
 	{
-		// A crimson edge for a moment when hit (skipped with reduced flashes).
-		if (!bReducedFlashes && RealNow - Player->GetLastHurtRealTime() < 0.15)
+		// Crimson strokes at both sides for a moment when hit (skipped with reduced flashes).
+		const double SinceHurt = RealNow - Player->GetLastHurtRealTime();
+		if (!bReducedFlashes && SinceHurt < 0.28)
 		{
-			const float E = 10.f * S;
-			DrawRect(FLinearColor(HudCrimson), 0, 0, Canvas->ClipX, E);
-			DrawRect(FLinearColor(HudCrimson), 0, Canvas->ClipY - E, Canvas->ClipX, E);
-			DrawRect(FLinearColor(HudCrimson), 0, 0, E, Canvas->ClipY);
-			DrawRect(FLinearColor(HudCrimson), Canvas->ClipX - E, 0, E, Canvas->ClipY);
+			const float In = 1.f - FMath::Square(static_cast<float>(SinceHurt / 0.28));
+			const float Side = 150.f * S * In;
+			Paint(GPHud::EBrush::Edge, 0.f, 0.f, Side, Canvas->ClipY, GPHud::Crimson);
+			Paint(GPHud::EBrush::Edge, Canvas->ClipX - Side, 0.f, Side, Canvas->ClipY, GPHud::Crimson, true);
 		}
 		// Crosshair: azure dot and ring; white for 0.1 s after a parry; grey when the shot would hit cover.
 		const bool bFlash = RealNow - Player->GetLastParryRealTime() < 0.1;
-		const FLinearColor Color(bFlash ? HudChalk : Player->IsShotBlockedByCover() ? HudGrey : HudAzure);
+		const FLinearColor Color(bFlash ? GPHud::Chalk : Player->IsShotBlockedByCover() ? GPHud::Grey : GPHud::Azure);
 		const bool bHighContrast = Profile && Profile->Settings.bHighContrastCrosshair;
 		const float Dot = (bHighContrast ? 6.f : 4.f) * S;
 		if (bHighContrast)
 		{
 			// An ink backing behind the dot and ring, so it reads on chalk and on ink alike.
 			const float Back = Dot + 4.f * S;
-			DrawRect(FLinearColor(HudInk), Cx - Back * 0.5f, Cy - Back * 0.5f, Back, Back);
+			DrawRect(FLinearColor(GPHud::Ink), Cx - Back * 0.5f, Cy - Back * 0.5f, Back, Back);
 			for (int32 Index = 0; Index < 24; ++Index)
 			{
 				const float A0 = 2.f * PI * Index / 24.f, A1 = 2.f * PI * (Index + 1) / 24.f;
 				const float R = 16.f * S;
-				DrawLine(Cx + R * FMath::Cos(A0), Cy + R * FMath::Sin(A0), Cx + R * FMath::Cos(A1), Cy + R * FMath::Sin(A1), FLinearColor(HudInk), 6.f * S);
+				DrawLine(Cx + R * FMath::Cos(A0), Cy + R * FMath::Sin(A0), Cx + R * FMath::Cos(A1), Cy + R * FMath::Sin(A1), FLinearColor(GPHud::Ink), 6.f * S);
 			}
 		}
-		DrawRect(bHighContrast && !bFlash ? FLinearColor(HudChalk) : Color, Cx - Dot * 0.5f, Cy - Dot * 0.5f, Dot, Dot);
+		DrawRect(bHighContrast && !bFlash ? FLinearColor(GPHud::Chalk) : Color, Cx - Dot * 0.5f, Cy - Dot * 0.5f, Dot, Dot);
 		const float Radius = (bHighContrast ? 16.f : 14.f) * S;
 		for (int32 Index = 0; Index < 24; ++Index)
 		{
@@ -317,35 +380,63 @@ void AGPHUD::DrawGameHud()
 			const float Inner = (bKill ? 13.f + 10.f * T : 11.f + 3.f * T) * S;
 			const float Length = (bKill ? 11.f : 7.f) * S * (1.f - 0.4f * T);
 			const float Width = (Player->WasLastHitHead() || bKill ? 3.f : 2.f) * S;
-			const FLinearColor Tick(bKill ? HudCrimson : HudChalk);
+			const FLinearColor Tick(bKill ? GPHud::Crimson : GPHud::Chalk);
 			for (int32 Corner = 0; Corner < 4; ++Corner)
 			{
 				const float Ax = (Corner & 1) ? 1.f : -1.f;
 				const float Ay = (Corner & 2) ? 1.f : -1.f;
 				const float X0 = Cx + Ax * Inner * 0.7071f, Y0 = Cy + Ay * Inner * 0.7071f;
 				const float X1 = X0 + Ax * Length * 0.7071f, Y1 = Y0 + Ay * Length * 0.7071f;
-				DrawLine(X0, Y0, X1, Y1, FLinearColor(HudInk), Width + 3.f * S);
+				DrawLine(X0, Y0, X1, Y1, FLinearColor(GPHud::Ink), Width + 3.f * S);
 				DrawLine(X0, Y0, X1, Y1, Tick, Width);
 			}
 		}
 		DrawThreats();
+		DrawScorePops(Cx, Cy);
 		if (Profile && Profile->Settings.bCaptions)
 		{
 			DrawCaptions();
 		}
 	}
 
-	// Health, bottom left: a chalk bar and a number.
+	// Health, bottom left: a chalk bar and a number; what a hit took stays crimson a moment.
 	const UGPHealthComponent* Health = Player->GetHealth();
 	const float BarY = Canvas->ClipY - M - 14.f * S;
-	Bar(Safe.Min.X + M, BarY, 300.f * S, 14.f * S, Health->GetMax() > 0 ? static_cast<float>(Health->GetCurrent()) / Health->GetMax() : 0.f, HudInk, HudChalk);
-	Text(FString::Printf(TEXT("%d"), Health->GetCurrent()), Safe.Min.X + M, BarY - 58.f * S, HudChalk, 1.4f);
+	const float HealthNow = Health->GetMax() > 0 ? static_cast<float>(Health->GetCurrent()) / Health->GetMax() : 0.f;
+	if (HealthNow >= HealthTrail)
+	{
+		HealthTrail = HealthNow;
+		HealthTrailHold = RealNow;
+	}
+	else if (RealNow - FMath::Max(HealthTrailHold, Player->GetLastHurtRealTime()) > 0.35)
+	{
+		HealthTrail = FMath::Max(HealthNow, HealthTrail - 0.9f * FApp::GetDeltaTime());
+	}
+	// Each corner sits on its own stroke of ink: thin numerals need it over pale stone.
+	auto Under = [&](float X, float Y, float W, float H, bool bRight)
+	{
+		Paint(GPHud::EBrush::Stroke, bRight ? X - W + 30.f * S : X - 30.f * S, Y, W, H, GPHud::Ink, bRight);
+	};
+	Under(Safe.Min.X + M, BarY - 72.f * S, 452.f * S, 116.f * S, false);
+	Bar(Safe.Min.X + M, BarY, 300.f * S, 14.f * S, HealthNow, GPHud::Ink, GPHud::Chalk, HealthTrail);
+	Text(FString::Printf(TEXT("%d"), Health->GetCurrent()), Safe.Min.X + M, BarY - 58.f * S, HealthNow <= 0.3f ? GPHud::Crimson : GPHud::Chalk, 1.6f);
 
-	// Ammo, bottom right.
+	// Ammo, bottom right: what is in the hand large, what is left small.
 	const UGPWeaponComponent* Weapon = Player->GetWeapon();
-	const FString Ammo = Weapon->IsRage() ? FString(TEXT("HAND CANNONS")) : Weapon->IsReloading() ? FString(TEXT("RELOADING"))
-		: FString::Printf(TEXT("%d / %d"), Weapon->GetMagazine(), Weapon->GetReserve());
-	Text(Ammo, Safe.Max.X - M, Canvas->ClipY - M - 36.f * S, Weapon->GetMagazine() == 0 && !Weapon->IsRage() ? HudCrimson : HudChalk, 1.4f, 1.f);
+	const float AmmoY = Canvas->ClipY - M;
+	if (Weapon->IsRage() || Weapon->IsReloading())
+	{
+		Under(Safe.Max.X - M, AmmoY - 56.f * S, 520.f * S, 76.f * S, true);
+		Text(Weapon->IsRage() ? TEXT("HAND CANNONS") : TEXT("RELOADING"), Safe.Max.X - M, AmmoY - 44.f * S, GPHud::Chalk, 1.5f, 1.f);
+	}
+	else
+	{
+		const FString Reserve = FString::Printf(TEXT("/ %d"), Weapon->GetReserve());
+		const float ReserveW = TypeWidth(Reserve, 1.1f * 24.f * S, GPHud::EFace::Sans);
+		Under(Safe.Max.X - M, AmmoY - 76.f * S, ReserveW + 190.f * S, 100.f * S, true);
+		Text(Reserve, Safe.Max.X - M, AmmoY - 34.f * S, Weapon->GetReserve() == 0 ? GPHud::Crimson : GPHud::Chalk, 1.1f, 1.f);
+		Text(FString::FromInt(Weapon->GetMagazine()), Safe.Max.X - M - ReserveW - 12.f * S, AmmoY - 66.f * S, Weapon->GetMagazine() == 0 ? GPHud::Crimson : GPHud::Chalk, 2.2f, 1.f);
+	}
 
 	// Rage, bottom centre: fills azure; says when it is ready; the multiplier large during Rage.
 	const GP::Score::FState& Score = Run->GetScore();
@@ -353,18 +444,18 @@ void AGPHUD::DrawGameHud()
 	if (Score.IsRage())
 	{
 		const double Left = Score.GetRageEnd() - World->GetTimeSeconds();
-		Bar(Cx - RageW * 0.5f, BarY, RageW, 14.f * S, static_cast<float>(Left / Score.GetParams().RageMaxDuration), HudInk, HudAzure);
-		Text(FString::Printf(TEXT("RAGE  x%.0f"), Score.RageMultiplier()), Cx, BarY - 84.f * S, HudAzure, 2.2f, 0.5f);
+		Bar(Cx - RageW * 0.5f, BarY, RageW, 14.f * S, static_cast<float>(Left / Score.GetParams().RageMaxDuration), GPHud::Ink, GPHud::Azure);
+		Plate(FString::Printf(TEXT("RAGE  x%.0f"), Score.RageMultiplier()), Cx, BarY - 92.f * S, 60.f * S, GPHud::Azure, GPHud::EFace::Display);
 	}
 	else
 	{
-		Bar(Cx - RageW * 0.5f, BarY, RageW, 14.f * S, static_cast<float>(Score.GetMeterFraction()), HudInk, HudAzure);
+		Bar(Cx - RageW * 0.5f, BarY, RageW, 14.f * S, static_cast<float>(Score.GetMeterFraction()), GPHud::Ink, GPHud::Azure);
 		if (Score.GetMeterFraction() >= 1.0)
 		{
 			const bool bPulse = FMath::Frac(RealNow * 1.5) < 0.6;
 			const AGPPlayerController* PromptController = Cast<AGPPlayerController>(GetOwningPlayerController());
 			const FString RageKey = PromptController ? PromptController->PromptKey(GP::Bindings::EAction::Rage) : FString(TEXT("Q"));
-			Text(FString::Printf(TEXT("RAGE READY  (%s)"), *RageKey), Cx, BarY - 40.f * S, bPulse ? HudAzure : HudChalk, 1.1f, 0.5f);
+			Plate(FString::Printf(TEXT("RAGE READY  (%s)"), *RageKey), Cx, BarY - 46.f * S, 25.f * S, bPulse ? GPHud::Azure : GPHud::Chalk, GPHud::EFace::Sans);
 		}
 	}
 
@@ -374,23 +465,33 @@ void AGPHUD::DrawGameHud()
 	{
 		ShownScore = Score.GetScore();
 	}
-	Text(HudNumber(static_cast<int64>(ShownScore)), Safe.Max.X - M, M, HudChalk, 1.8f, 1.f);
+	NoteScore(Score.GetScore(), RealNow);
+	const FString ScoreText = GPHud::Number(static_cast<int64>(ShownScore));
+	// The stroke steps with the digits rather than jittering as they count.
+	Under(Safe.Max.X - M, M - 10.f * S, (130.f + 36.f * ScoreText.Len()) * S, 84.f * S, true);
+	Text(ScoreText, Safe.Max.X - M, M - 4.f * S, GPHud::Chalk, 1.8f, 1.f);
 	if (Score.GetSteps() > 0)
 	{
-		Text(FString::Printf(TEXT("x%.1f"), Score.ComboMultiplier()), Safe.Max.X - M, M + 72.f * S, HudEmerald, 1.3f, 1.f);
+		Under(Safe.Max.X - M, M + 70.f * S, 262.f * S, 74.f * S, true);
+		Text(FString::Printf(TEXT("x%.1f"), Score.ComboMultiplier()), Safe.Max.X - M, M + 74.f * S, GPHud::Emerald, 1.3f, 1.f);
 		const double Left = Score.GetComboExpire() - World->GetTimeSeconds();
-		Bar(Safe.Max.X - M - 160.f * S, M + 124.f * S, 160.f * S, 6.f * S, static_cast<float>(Left / Score.GetParams().ComboTimer), HudInk, HudEmerald);
+		Bar(Safe.Max.X - M - 160.f * S, M + 124.f * S, 160.f * S, 6.f * S, static_cast<float>(Left / Score.GetParams().ComboTimer), GPHud::Ink, GPHud::Emerald);
 	}
 	if (Run->GetPhase() == EGPRunPhase::Playing && Director && Director->GetCurrentWave() > 0)
 	{
-		Text(FString::Printf(TEXT("WAVE %d"), Director->GetCurrentWave()), Safe.Min.X + M, M, HudChalk, 1.5f);
+		Under(Safe.Min.X + M, M - 6.f * S, 300.f * S, 66.f * S, false);
+		Text(FString::Printf(TEXT("WAVE %d"), Director->GetCurrentWave()), Safe.Min.X + M, M - 2.f * S, GPHud::Chalk, 1.4f);
 	}
 
 	// An achievement just unlocked: one line under the wave number for 3 s (section 11).
 	const double SinceAchievement = FPlatformTime::Seconds() - Run->GetLastAchievementRealTime();
 	if (Run->GetLastAchievementRealTime() > 0.0 && SinceAchievement < 3.0)
 	{
-		Text(TEXT("ACHIEVEMENT  ") + Run->GetLastAchievement(), Safe.Min.X + M, M + 64.f * S, HudEmerald, 1.0f);
+		// On a green stroke, laid down as it is earned.
+		const FString Earned = Run->GetLastAchievement();
+		const float P = 24.f * S, Grow = GPHud::Ease(Run->GetLastAchievementRealTime(), 0.25, FPlatformTime::Seconds());
+		Paint(GPHud::EBrush::Stroke, Safe.Min.X + M - 18.f * S, M + 66.f * S, (TypeWidth(Earned, P, GPHud::EFace::Sans, 40.f) + 90.f * S) * Grow, 44.f * S, GPHud::Emerald);
+		Type(Earned, Safe.Min.X + M, M + 71.f * S, P, GPHud::Ink, GPHud::EFace::Sans, 0.f, 40.f);
 	}
 
 	// Boss health, top centre, only while a Boss is alive.
@@ -398,9 +499,10 @@ void AGPHUD::DrawGameHud()
 	{
 		const UGPHealthComponent* BossHealth = Boss->GetHealth();
 		const float W = 600.f * S;
-		Text(TEXT("BOSS"), Cx, M - 6.f * S, HudChalk, 1.f, 0.5f);
+		Paint(GPHud::EBrush::Stroke, Cx - W * 0.5f - 60.f * S, M - 22.f * S, W + 170.f * S, 86.f * S, GPHud::Ink);
+		Type(TEXT("BOSS"), Cx, M - 10.f * S, 22.f * S, GPHud::Chalk, GPHud::EFace::Sans, 0.5f, 240.f);
 		Bar(Cx - W * 0.5f, M + 26.f * S, W, 12.f * S, BossHealth->GetMax() > 0 ? static_cast<float>(BossHealth->GetCurrent()) / BossHealth->GetMax() : 0.f,
-			HudInk, Boss->GetState() == EGPShadowState::Transition ? HudChalk : HudCrimson);
+			GPHud::Ink, Boss->GetState() == EGPShadowState::Transition ? GPHud::Chalk : GPHud::Crimson);
 	}
 
 	// Onboarding prompts.
@@ -421,9 +523,76 @@ void AGPHUD::DrawGameHud()
 			Prompt.ParseIntoArray(Lines, TEXT("\n"));
 			for (int32 Index = 0; Index < Lines.Num(); ++Index)
 			{
-				Text(Lines[Index], Cx, Canvas->ClipY * 0.66f + Index * 40.f * S, Index == 0 ? HudChalk : HudGrey, Index == 0 ? 1.4f : 1.0f, 0.5f);
+				Plate(Lines[Index], Cx, Canvas->ClipY * 0.655f + (Index == 0 ? 0.f : 26.f + Index * 38.f) * S, (Index == 0 ? 40.f : 22.f) * S, Index == 0 ? GPHud::Chalk : GPHud::Pale,
+					Index == 0 ? GPHud::EFace::Display : GPHud::EFace::Sans);
 			}
 		}
+	}
+}
+
+void AGPHUD::NoteScore(int64 Score, double RealNow)
+{
+	// Each gain is shown beside the crosshair for a moment: +120 where you are looking.
+	if (Score > LastScore && LastScore >= 0)
+	{
+		if (ScorePops.Num() >= 4)
+		{
+			ScorePops.RemoveAt(0);
+		}
+		ScorePops.Add({Score - LastScore, RealNow});
+	}
+	else if (Score < LastScore)
+	{
+		ScorePops.Reset();
+	}
+	LastScore = Score;
+}
+
+void AGPHUD::DrawScorePops(float Cx, float Cy)
+{
+	const float S = UiScale();
+	const double RealNow = FPlatformTime::Seconds();
+	for (int32 Index = 0; Index < ScorePops.Num(); ++Index)
+	{
+		const float T = static_cast<float>((RealNow - ScorePops[Index].RealTime) / 0.85);
+		if (T >= 1.f)
+		{
+			continue;
+		}
+		// It lands large, settles, then lifts away; it leaves by going, not by fading to a sixth color.
+		const float Size = 1.05f + 0.5f * FMath::Square(FMath::Max(0.f, 1.f - T * 6.f));
+		const float Up = (Index - ScorePops.Num() + 1) * 30.f - 34.f * FMath::Max(0.f, T - 0.65f) / 0.35f;
+		Text(FString::Printf(TEXT("+%lld"), ScorePops[Index].Amount), Cx + 62.f * S, Cy - 58.f * S + Up * S, T > 0.85f ? GPHud::Grey : GPHud::Chalk, Size);
+	}
+}
+
+void AGPHUD::DrawWaveBanner()
+{
+	// A new wave: its number on a stroke of ink across the top, drawn in, held, and wiped away.
+	const UGPRunSubsystem* Run = GetWorld() ? GetWorld()->GetSubsystem<UGPRunSubsystem>() : nullptr;
+	const UGPDirectorSubsystem* Director = GetWorld() ? GetWorld()->GetSubsystem<UGPDirectorSubsystem>() : nullptr;
+	const int32 Wave = Run && Director && Run->GetPhase() == EGPRunPhase::Playing ? Director->GetCurrentWave() : 0;
+	const double RealNow = FPlatformTime::Seconds();
+	if (Wave != BannerWave)
+	{
+		BannerWave = Wave;
+		BannerAt = Wave > 0 ? RealNow : -1.0;
+	}
+	const double Since = RealNow - BannerAt;
+	if (BannerAt < 0.0 || Since > 1.9)
+	{
+		return;
+	}
+	const float S = UiScale();
+	const float In = GPHud::Ease(BannerAt, 0.22, RealNow);
+	const float Out = GPHud::Ease(BannerAt + 1.6, 0.3, RealNow);
+	const float W = 560.f * S, H = 112.f * S;
+	const float X = Canvas->ClipX * 0.5f - W * 0.5f, Y = Canvas->ClipY * 0.135f;
+	// The stroke grows from its left end, and leaves the same way.
+	Paint(GPHud::EBrush::Stroke, X + W * Out, Y, W * (In - Out), H, GPHud::Ink);
+	if (In > 0.75f && Out < 0.35f)
+	{
+		Type(FString::Printf(TEXT("WAVE %d"), Wave), Canvas->ClipX * 0.5f - 16.f * S, Y + 16.f * S, 58.f * S, GPHud::Chalk, GPHud::EFace::Display, 0.5f, 60.f);
 	}
 }
 
@@ -457,16 +626,16 @@ void AGPHUD::DrawThreats()
 		if (bDiamond)
 		{
 			const FVector2D A = P + Dir * L, B = P + Side * L * 0.6f, Cc = P - Dir * L * 0.4f, D = P - Side * L * 0.6f;
-			DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor(HudCrimson), 2.f * S);
-			DrawLine(B.X, B.Y, Cc.X, Cc.Y, FLinearColor(HudCrimson), 2.f * S);
-			DrawLine(Cc.X, Cc.Y, D.X, D.Y, FLinearColor(HudCrimson), 2.f * S);
-			DrawLine(D.X, D.Y, A.X, A.Y, FLinearColor(HudCrimson), 2.f * S);
+			DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor(GPHud::Crimson), 2.f * S);
+			DrawLine(B.X, B.Y, Cc.X, Cc.Y, FLinearColor(GPHud::Crimson), 2.f * S);
+			DrawLine(Cc.X, Cc.Y, D.X, D.Y, FLinearColor(GPHud::Crimson), 2.f * S);
+			DrawLine(D.X, D.Y, A.X, A.Y, FLinearColor(GPHud::Crimson), 2.f * S);
 		}
 		else
 		{
 			const FVector2D Tip = P + Dir * L * 1.4f;
-			DrawLine(P.X + Side.X * L * 0.5f, P.Y + Side.Y * L * 0.5f, Tip.X, Tip.Y, FLinearColor(HudCrimson), 3.f * S);
-			DrawLine(P.X - Side.X * L * 0.5f, P.Y - Side.Y * L * 0.5f, Tip.X, Tip.Y, FLinearColor(HudCrimson), 3.f * S);
+			DrawLine(P.X + Side.X * L * 0.5f, P.Y + Side.Y * L * 0.5f, Tip.X, Tip.Y, FLinearColor(GPHud::Crimson), 3.f * S);
+			DrawLine(P.X - Side.X * L * 0.5f, P.Y - Side.Y * L * 0.5f, Tip.X, Tip.Y, FLinearColor(GPHud::Crimson), 3.f * S);
 		}
 	};
 	if (const UGPDirectorSubsystem* Director = World->GetSubsystem<UGPDirectorSubsystem>())
@@ -489,346 +658,6 @@ void AGPHUD::DrawThreats()
 			}
 		}
 	}
-}
-
-void AGPHUD::DrawResults()
-{
-	const UGPRunSubsystem* Run = GetWorld() ? GetWorld()->GetSubsystem<UGPRunSubsystem>() : nullptr;
-	if (!Run || Run->GetPhase() != EGPRunPhase::Results)
-	{
-		return;
-	}
-	const FGPResults& R = Run->GetResults();
-	const float S = UiScale();
-	const float Cx = Canvas->ClipX * 0.5f;
-	const float Top = Canvas->ClipY * 0.2f;
-	DrawRect(FLinearColor(HudInk), 0, 0, Canvas->ClipX, Canvas->ClipY);
-	const double Since = FPlatformTime::Seconds() - Run->GetResultsRealTime();
-	const double Shown = R.Score * FMath::Clamp(Since / 0.8, 0.0, 1.0); // the score counts up
-	Text(HudNumber(static_cast<int64>(Shown)), Cx, Top, HudChalk, 3.5f, 0.5f);
-	Text(R.bNewBest ? FString(TEXT("NEW BEST")) : FString::Printf(TEXT("BEST  %s"), *HudNumber(R.Best)), Cx, Top + 110.f * S, R.bNewBest ? HudEmerald : HudGrey, 1.3f, 0.5f);
-	const TArray<FString> Lines = {
-		FString::Printf(TEXT("WAVE  %d"), R.Wave),
-		FString::Printf(TEXT("KILLS  %d"), R.Kills),
-		FString::Printf(TEXT("PARRIES  %d"), R.Parries),
-		FString::Printf(TEXT("PEAK COMBO  x%.1f"), R.PeakCombo),
-		FString::Printf(TEXT("PEAK RAGE  x%.0f"), R.PeakRage),
-	};
-	for (int32 Index = 0; Index < Lines.Num(); ++Index)
-	{
-		Text(Lines[Index], Cx, Top + (190.f + Index * 42.f) * S, HudChalk, 1.1f, 0.5f);
-	}
-	if (R.bAssisted)
-	{
-		Text(TEXT("ASSISTS ON: KEPT AS A SEPARATE BEST"), Cx, Top + 410.f * S, HudGrey, 0.9f, 0.5f);
-	}
-	if (Since > 0.6)
-	{
-		const bool bPulse = FMath::Frac(FPlatformTime::Seconds()) < 0.7;
-		const AGPPlayerController* Controller = Cast<AGPPlayerController>(GetOwningPlayerController());
-		const bool bPad = Controller && Controller->IsUsingPad();
-		const FString Fire = Controller ? Controller->PromptKey(GP::Bindings::EAction::Fire) : FString(TEXT("FIRE"));
-		Text(FString::Printf(TEXT("%s  -  GO AGAIN"), *Fire), Cx, Canvas->ClipY * 0.8f, bPulse ? HudAzure : HudChalk, 1.6f, 0.5f);
-		const FString Back = bPad && Controller ? Controller->KeyLabel(TEXT("Gamepad_Special_Right")) : FString(TEXT("ESC"));
-		Text(FString::Printf(TEXT("%s  -  TITLE"), *Back), Cx, Canvas->ClipY * 0.8f + 50.f * S, HudGrey, 0.9f, 0.5f);
-	}
-}
-
-// ---- Menus, content note, opening ----
-
-void AGPHUD::DrawTitleLogo(float CenterY)
-{
-	// Markus's hand-lettered logo when it exists; until then the name in chalk with a crimson ampersand.
-	const float S = UiScale();
-	const float Cx = Canvas->ClipX * 0.5f;
-	if (UTexture2D* Logo = HudArt(6))
-	{
-		const float H = 190.f * S;
-		const float W = H * Logo->GetSizeX() / FMath::Max(1, Logo->GetSizeY());
-		DrawTexture(Logo, Cx - W * 0.5f, CenterY - H * 0.35f, W, H, 0.f, 0.f, 1.f, 1.f, FLinearColor::White, BLEND_Translucent);
-		return;
-	}
-	// Centred as a whole: the two words are different widths, so centring the ampersand is not enough.
-	UFont* Font = HudFont(true);
-	if (!Font)
-	{
-		return;
-	}
-	const TCHAR* const Words[3] = {TEXT("GUN"), TEXT("&"), TEXT("PARRY")};
-	const float Gap = 26.f * S;
-	float Widths[3], Total = 2.f * Gap, H = 0.f;
-	for (int32 Index = 0; Index < 3; ++Index)
-	{
-		Canvas->TextSize(Font, Words[Index], Widths[Index], H, 3.f * S, 3.f * S);
-		Total += Widths[Index];
-	}
-	float X = Cx - Total * 0.5f;
-	for (int32 Index = 0; Index < 3; ++Index)
-	{
-		Text(Words[Index], X, CenterY, Index == 1 ? HudCrimson : HudChalk, 3.f, 0.f);
-		X += Widths[Index] + Gap;
-	}
-}
-
-void AGPHUD::DrawMenu()
-{
-	const AGPPlayerController* Controller = Cast<AGPPlayerController>(GetOwningPlayerController());
-	if (!Controller)
-	{
-		return;
-	}
-	const float S = UiScale();
-	const float Cx = Canvas->ClipX * 0.5f;
-	const EGPScreen Screen = Controller->GetScreen();
-	const bool bSettings = Screen == EGPScreen::Settings || Screen == EGPScreen::Controls || Screen == EGPScreen::Display;
-	if (Screen == EGPScreen::Display)
-	{
-		// A live view of the arena on the right, so brightness, quality and render scale show as they change.
-		const float L = FMath::Max(Cx + 380.f * S, Canvas->ClipX * 0.66f);
-		const float R = Canvas->ClipX - 40.f * S;
-		const float T = Canvas->ClipY * 0.17f;
-		const float B = Canvas->ClipY * 0.80f;
-		DrawRect(FLinearColor(HudInk), 0, 0, Canvas->ClipX, T);
-		DrawRect(FLinearColor(HudInk), 0, B, Canvas->ClipX, Canvas->ClipY - B);
-		DrawRect(FLinearColor(HudInk), 0, T, L, B - T);
-		DrawRect(FLinearColor(HudInk), R, T, Canvas->ClipX - R, B - T);
-		const float Edge = FMath::Max(1.f, 2.f * S);
-		DrawRect(FLinearColor(HudGrey), L - Edge, T - Edge, R - L + 2.f * Edge, Edge);
-		DrawRect(FLinearColor(HudGrey), L - Edge, B, R - L + 2.f * Edge, Edge);
-		DrawRect(FLinearColor(HudGrey), L - Edge, T, Edge, B - T);
-		DrawRect(FLinearColor(HudGrey), R, T, Edge, B - T);
-		Text(TEXT("LIVE VIEW"), L, T - 26.f * S, HudGrey, 0.55f, 0.f);
-	}
-	else
-	{
-		DrawRect(FLinearColor(HudInk), 0, 0, Canvas->ClipX, Canvas->ClipY);
-	}
-	float Y = Canvas->ClipY * (bSettings ? 0.08f : 0.18f);
-	if (Screen == EGPScreen::Title)
-	{
-		DrawTitleLogo(Y);
-		const UGPProfile* Profile = GetGameInstance()->GetSubsystem<UGPProfile>();
-		if (Profile && Profile->Records.Best > 0)
-		{
-			Text(FString::Printf(TEXT("BEST  %s"), *HudNumber(Profile->Records.Best)), Cx, Y + 120.f * S, HudGrey, 1.f, 0.5f);
-		}
-		Text(TEXT("© 2026–2027 Cinqic. All rights reserved."), Cx, Canvas->ClipY - 50.f * S, HudGrey, 0.7f, 0.5f);
-	}
-	else
-	{
-		Text(Controller->GetMenuTitle(), Cx, Y, HudChalk, 2.f, 0.5f);
-	}
-	const TArray<FGPMenuItem> Items = Controller->GetMenuItems();
-	Y = Canvas->ClipY * (bSettings ? 0.17f : 0.45f);
-	if (AGPPlayerController::IsPage(Screen))
-	{
-		// An information page: label on the left of the centre line, value on the right; a line
-		// with no value is a centred heading or note. BACK sits below.
-		const TArray<FGPPageLine> Lines = Controller->GetPageLines();
-		const float LineStep = 38.f * S;
-		float LineY = Canvas->ClipY * 0.3f; // below the title
-		for (const FGPPageLine& Line : Lines)
-		{
-			if (Line.Right.IsEmpty())
-			{
-				LineY += Line.bDim ? 0.f : 12.f * S;
-				Text(Line.Left, Cx, LineY, Line.bDim ? HudGrey : HudChalk, Line.bDim ? 0.7f : 0.95f, 0.5f);
-			}
-			else
-			{
-				Text(Line.Left, Cx - 20.f * S, LineY, Line.bDim ? HudGrey : HudChalk, 0.8f, 1.f);
-				Text(Line.Right, Cx + 20.f * S, LineY, Line.bDim ? HudGrey : HudEmerald, 0.8f, 0.f);
-			}
-			LineY += LineStep;
-		}
-		Y = FMath::Max(LineY + 30.f * S, Canvas->ClipY * 0.84f);
-	}
-	const float Step = (bSettings ? 32.f : 56.f) * S; // settings and controls: 23 lines fit above the footnote
-	// The binding rows sit a little lower, under their column headings.
-	int32 FirstBinding = Items.Num();
-	for (int32 Index = 0; Index < Items.Num(); ++Index)
-	{
-		FirstBinding = Items[Index].Value2.IsEmpty() ? FirstBinding : FMath::Min(FirstBinding, Index);
-	}
-	const float Gap = 26.f * S;
-	for (int32 Index = 0; Index < Items.Num(); ++Index)
-	{
-		const bool bSelected = Index == Controller->GetSelection();
-		const float RowY = Y + Index * Step + (Index >= FirstBinding ? Gap : 0.f);
-		const FColor Color = bSelected ? HudAzure : HudChalk;
-		const float Size = bSettings ? 1.0f : 1.4f;
-		if (Items[Index].Value.IsEmpty())
-		{
-			Text(Items[Index].Label, Cx, RowY, Color, Size, 0.5f);
-		}
-		else
-		{
-			Text(Items[Index].Label, Cx - 20.f * S, RowY, Color, Size, 1.f);
-			if (!Items[Index].Value2.IsEmpty())
-			{
-				// A binding row: keyboard & mouse, then the controller, in two columns.
-				Text(Items[Index].Value, Cx + 20.f * S, RowY, Color, Size, 0.f);
-				Text(Items[Index].Value2, Cx + 260.f * S, RowY, Color, Size, 0.f);
-			}
-			else
-			{
-				Text(bSelected ? FString::Printf(TEXT("<  %s  >"), *Items[Index].Value) : Items[Index].Value, Cx + 20.f * S, RowY, Color, Size, 0.f);
-			}
-		}
-	}
-	if (Screen == EGPScreen::Settings)
-	{
-		Text(TEXT("ASSISTS KEEP THEIR OWN BEST SCORE"), Cx, Canvas->ClipY - 60.f * S, HudGrey, 0.8f, 0.5f);
-	}
-	else if (Screen == EGPScreen::Display)
-	{
-		const FString Note = Controller->GetDisplayNote();
-		Text(Note.IsEmpty() ? FString(TEXT("NO PRESET EVER TURNS OFF EYE GLOWS, WIND-UPS OR THE FIVE COLORS")) : Note, Cx, Canvas->ClipY - 60.f * S,
-			Controller->IsDisplayPending() ? HudAzure : HudGrey, 0.8f, 0.5f);
-	}
-	else if (Screen == EGPScreen::Controls)
-	{
-		// Waiting for a key, or the last change (a swap is the conflict warning, in crimson).
-		const FString Note = Controller->GetControlsNote();
-		const bool bWarn = Note.Contains(TEXT(" WAS ON ")) || Note.Contains(TEXT("CAN'T")) || Note.Contains(TEXT("ALWAYS"));
-		if (FirstBinding < Items.Num())
-		{
-			// Column headings in the gap above the first binding row.
-			const float HeadY = Y + FirstBinding * Step + 6.f * S;
-			Text(TEXT("KEYBOARD & MOUSE"), Cx + 20.f * S, HeadY, HudGrey, 0.55f, 0.f);
-			Text(TEXT("CONTROLLER"), Cx + 260.f * S, HeadY, HudGrey, 0.55f, 0.f);
-		}
-		Text(Note.IsEmpty() ? FString(TEXT("CONFIRM A ROW, THEN PRESS THE NEW KEY OR BUTTON")) : Note, Cx, Canvas->ClipY - 60.f * S,
-			Controller->IsCapturing() ? HudAzure : bWarn ? HudCrimson : HudGrey, 0.8f, 0.5f);
-	}
-}
-
-void AGPHUD::DrawContentNote()
-{
-	// Appendix D's first-launch note, with two equally prominent buttons.
-	const float S = UiScale();
-	const float Cx = Canvas->ClipX * 0.5f;
-	DrawRect(FLinearColor(HudInk), 0, 0, Canvas->ClipX, Canvas->ClipY);
-	Text(TEXT("BEFORE YOU BEGIN"), Cx, Canvas->ClipY * 0.2f, HudChalk, 1.8f, 0.5f);
-	const TCHAR* const Lines[] = {
-		TEXT("The opening of Gun & Parry implies a suicide and shows smoking."),
-		TEXT("The act itself is not shown. You can skip it now, at any time while it plays,"),
-		TEXT("and watch it later from Extras."),
-		TEXT(""),
-		TEXT("If you are struggling, you are not alone. Free, confidential support is available:"),
-		TEXT("findahelpline.com lists helplines in your country."),
-	};
-	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Lines); ++Index)
-	{
-		Text(Lines[Index], Cx, Canvas->ClipY * 0.32f + Index * 34.f * S, HudChalk, 0.9f, 0.5f);
-	}
-	const AGPPlayerController* Controller = Cast<AGPPlayerController>(GetOwningPlayerController());
-	const int32 Selected = Controller ? Controller->GetSelection() : 0;
-	Text(TEXT("PLAY OPENING"), Cx - 200.f * S, Canvas->ClipY * 0.72f, Selected == 0 ? HudAzure : HudChalk, 1.4f, 0.5f);
-	Text(TEXT("SKIP TO GAME"), Cx + 200.f * S, Canvas->ClipY * 0.72f, Selected == 1 ? HudAzure : HudChalk, 1.4f, 0.5f);
-	Text(TEXT("UP / DOWN TO CHOOSE"), Cx, Canvas->ClipY * 0.72f + 60.f * S, HudGrey, 0.7f, 0.5f);
-}
-
-void AGPHUD::DrawOpening()
-{
-	// A placeholder for the six drawn stills (section 3), in the colors' first roles: a red ember,
-	// a blue sky, and the green of the other Shadows' world. Text in chalk; no voice.
-	const AGPPlayerController* Controller = Cast<AGPPlayerController>(GetOwningPlayerController());
-	if (!Controller)
-	{
-		return;
-	}
-	const float S = UiScale();
-	const float W = Canvas->ClipX, H = Canvas->ClipY, Cx = W * 0.5f;
-	const int32 Card = Controller->GetOpeningCard();
-	const float A = Controller->GetOpeningCardAlpha();
-	DrawRect(FLinearColor(HudInk), 0, 0, W, H);
-	const float Horizon = H * 0.58f;
-	if (UTexture2D* Still = HudArt(Card))
-	{
-		// A drawn still: it fills the height (16:9 art, ink at the sides of wider screens) and drifts
-		// slowly closer while its line is shown (section 3's "slow camera drift").
-		const float Zoom = 1.f + 0.04f * A;
-		const float SH = H * Zoom;
-		const float SW = SH * Still->GetSizeX() / FMath::Max(1, Still->GetSizeY());
-		DrawTexture(Still, Cx - SW * 0.5f, (H - SH) * 0.5f, SW, SH, 0.f, 0.f, 1.f, 1.f, FLinearColor::White, BLEND_Opaque);
-	}
-	else if (Card <= 2)
-	{
-		// The rooftop: a flat blue sky, the roof edge in chalk, the figure's silhouette.
-		DrawRect(FLinearColor(HudAzure), 0, 0, W, Horizon);
-		DrawLine(0, Horizon, W, Horizon, FLinearColor(HudChalk), 3.f * S);
-		const float Fx = W * 0.62f, FigH = 220.f * S;
-		const float Lean = Card == 2 ? A * 0.25f : 0.f;
-		DrawRect(FLinearColor(HudInk), Fx - 22.f * S + Lean * FigH, Horizon - FigH, 44.f * S, FigH);
-		DrawRect(FLinearColor(HudInk), Fx - 18.f * S + Lean * FigH * 1.2f, Horizon - FigH - 46.f * S, 36.f * S, 46.f * S);
-		// The ember: at his lips, flaring on the inhale, then falling and dying to grey.
-		FVector2D Ember(Fx + 20.f * S + Lean * FigH * 1.2f, Horizon - FigH - 18.f * S);
-		float Size = 6.f * S;
-		FColor Color = HudCrimson;
-		if (Card == 1)
-		{
-			Size *= 1.f + 0.6f * FMath::Max(0.f, FMath::Sin(A * PI));
-		}
-		if (Card == 2)
-		{
-			Ember.Y += A * (H - Ember.Y);
-			Color = A > 0.5f ? HudGrey : HudCrimson;
-		}
-		DrawRect(FLinearColor(Color), Ember.X - Size * 0.5f, Ember.Y - Size * 0.5f, Size, Size);
-	}
-	else if (Card == 3 || Card == 5)
-	{
-		// Black, and two azure eyes slash open.
-		const float Open = FMath::Clamp((A - 0.25f) * 4.f, 0.f, 1.f);
-		DrawRect(FLinearColor(HudAzure), Cx - 90.f * S, H * 0.42f, 60.f * S * Open, 8.f * S);
-		DrawRect(FLinearColor(HudAzure), Cx + 30.f * S, H * 0.42f, 60.f * S * Open, 8.f * S);
-	}
-	else if (Card == 4)
-	{
-		// Stone walls in white ink; red and green eyes open in the dark; one of each under an arch.
-		for (int32 Index = 0; Index < 7; ++Index)
-		{
-			const float X = W * (0.1f + 0.13f * Index);
-			DrawLine(X, H * 0.15f, X + 30.f * S, H * 0.85f, FLinearColor(HudChalk), 2.f * S);
-		}
-		const int32 Pairs = static_cast<int32>(A * 10.f);
-		for (int32 Index = 0; Index < Pairs; ++Index)
-		{
-			const float X = W * (0.12f + 0.075f * Index), Y = H * (0.3f + 0.08f * ((Index * 7) % 5));
-			const FColor Eye = Index % 3 == 1 ? HudEmerald : HudCrimson;
-			DrawRect(FLinearColor(Eye), X, Y, 16.f * S, 4.f * S);
-			DrawRect(FLinearColor(Eye), X + 26.f * S, Y, 16.f * S, 4.f * S);
-		}
-		DrawRect(FLinearColor(HudCrimson), Cx - 40.f * S, H * 0.25f, 22.f * S, 5.f * S);
-		DrawRect(FLinearColor(HudEmerald), Cx + 18.f * S, H * 0.25f, 22.f * S, 5.f * S);
-	}
-	const float TextAlpha = FMath::Clamp(A * 4.f, 0.f, 1.f);
-	if (TextAlpha > 0.1f)
-	{
-		// Wrap the line to the screen.
-		TArray<FString> Words;
-		FString(HudOpening[Card]).ParseIntoArray(Words, TEXT(" "));
-		TArray<FString> Lines;
-		FString Line;
-		for (const FString& Word : Words)
-		{
-			if (Line.Len() + Word.Len() > 60)
-			{
-				Lines.Add(Line);
-				Line.Reset();
-			}
-			Line += (Line.IsEmpty() ? TEXT("") : TEXT(" ")) + Word;
-		}
-		Lines.Add(Line);
-		for (int32 Index = 0; Index < Lines.Num(); ++Index)
-		{
-			Text(Lines[Index], Cx, H * 0.78f + Index * 38.f * S, HudChalk, Card == 5 ? 2.f : 1.1f, 0.5f);
-		}
-	}
-	const float Hold = Controller->GetSkipHold();
-	const FString SkipKey = Controller->IsUsingPad() ? Controller->KeyLabel(TEXT("Gamepad_FaceButton_Bottom")) : FString(TEXT("ENTER"));
-	Text(Hold > 0.f ? FString::Printf(TEXT("SKIPPING %.0f%%"), Hold * 100.f) : FString::Printf(TEXT("HOLD %s TO SKIP"), *SkipKey), W - 40.f * S, H - 50.f * S, HudGrey, 0.7f, 1.f);
 }
 
 // ---- Debug overlay ----
@@ -892,13 +721,10 @@ void AGPHUD::DrawCaptions()
 			const TCHAR* Where = Forward > 0.82f ? TEXT("AHEAD") : Forward < -0.57f ? TEXT("BEHIND") : Right > 0.f ? TEXT("RIGHT") : TEXT("LEFT");
 			Line += FString::Printf(TEXT(", %s"), Where);
 		}
-		float W = 0.f, H = 0.f;
-		if (UFont* Font = HudFont(false))
-		{
-			Canvas->TextSize(Font, Line, W, H, 0.9f * S, 0.9f * S);
-		}
-		DrawRect(FLinearColor(HudInk), Canvas->ClipX * 0.5f - W * 0.5f - 12.f * S, Y - 2.f * S, W + 24.f * S, H + 4.f * S);
-		Text(Line, Canvas->ClipX * 0.5f, Y, Caption.bThreat ? HudCrimson : HudChalk, 0.9f, 0.5f);
+		const float W = TypeWidth(Line, 0.9f * 24.f * S, GPHud::EFace::Sans);
+		const float H = 0.9f * 33.f * S;
+		DrawRect(FLinearColor(GPHud::Ink), Canvas->ClipX * 0.5f - W * 0.5f - 12.f * S, Y - 2.f * S, W + 24.f * S, H + 4.f * S);
+		Text(Line, Canvas->ClipX * 0.5f, Y, Caption.bThreat ? GPHud::Crimson : GPHud::Chalk, 0.9f, 0.5f);
 		Y += 38.f * S;
 	}
 }
@@ -917,10 +743,10 @@ void AGPHUD::DrawOverlay()
 	const float Width = 900.f * Scale;
 	const float X = 16.f * Scale;
 	const float Y = 90.f * Scale;
-	DrawRect(FLinearColor(HudInk), X, Y, Width, LineHeight * Lines.Num() + Pad * 2.f);
+	DrawRect(FLinearColor(GPHud::Ink), X, Y, Width, LineHeight * Lines.Num() + Pad * 2.f);
 	for (int32 Index = 0; Index < Lines.Num(); ++Index)
 	{
-		Canvas->SetDrawColor(Index == 0 ? HudAzure : HudChalk);
+		Canvas->SetDrawColor(Index == 0 ? GPHud::Azure : GPHud::Chalk);
 		Canvas->DrawText(Font, Lines[Index], X + Pad, Y + Pad + LineHeight * Index, Scale, Scale);
 	}
 }

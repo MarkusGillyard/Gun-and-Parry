@@ -136,7 +136,7 @@ AGPShadow* UGPDirectorSubsystem::GetLivingBoss() const
 	return nullptr;
 }
 
-void UGPDirectorSubsystem::StartRun(bool bWithOnboarding)
+void UGPDirectorSubsystem::ClearArena()
 {
 	for (const TWeakObjectPtr<AGPShadow>& Shadow : Shadows)
 	{
@@ -154,6 +154,11 @@ void UGPDirectorSubsystem::StartRun(bool bWithOnboarding)
 	ShadowWave.Reset();
 	WaveRemaining.Reset();
 	Queue.Reset();
+}
+
+void UGPDirectorSubsystem::StartRun(bool bWithOnboarding)
+{
+	ClearArena();
 	Rng.Initialize(DirectorSeed);
 	Wave = 0;
 	Kills = 0;

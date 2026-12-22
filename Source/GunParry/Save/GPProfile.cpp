@@ -70,9 +70,9 @@ namespace
 
 FString UGPProfile::Dir()
 {
-	// Automated runs (-GPBot) keep their own profile, so a bot's scores, records and achievements
+	// Automated runs (-GPBot, -GPMenu) keep their own profile, so a bot's scores, records and achievements
 	// never mix with a player's.
-	static const bool bBot = FCString::Strifind(FCommandLine::Get(), TEXT("-GPBot=")) != nullptr;
+	static const bool bBot = FCString::Strifind(FCommandLine::Get(), TEXT("-GPBot=")) != nullptr || FCString::Strifind(FCommandLine::Get(), TEXT("-GPMenu=")) != nullptr;
 	return FPaths::ProjectSavedDir() / (bBot ? TEXT("ProfileBot") : TEXT("Profile"));
 }
 

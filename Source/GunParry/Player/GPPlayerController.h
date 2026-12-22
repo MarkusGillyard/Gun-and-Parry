@@ -43,6 +43,10 @@ struct FGPMenuItem
 	FString Value; // empty for plain buttons
 	int32 Id = -1; // what the row changes (settings and controls screens)
 	FString Value2; // a binding row's controller column
+	FString Help;   // one line about the row, shown under the list while it is chosen
+	float Slider = -1.f; // 0-1 for a row with a slider
+	FString Group;  // a heading above this row
+	bool bOff = false; // the value reads as "off": drawn quieter
 };
 
 /**
@@ -51,7 +55,9 @@ struct FGPMenuItem
  * Extras (opening, onboarding, stats, credits), Quit.
  * Pause (Esc / Start, or the window losing focus): Resume, Restart, Settings, Quit to title.
  * Settings change and save at once. Menus are drawn by AGPHUD and driven by their own input
- * context, so keyboard, mouse buttons and pads all work.
+ * context, so keyboard, mouse and pads all work: the mouse chooses the row under it, a click confirms
+ * (or steps a setting: right click steps back) and sliders drag. Behind the menus is the Undercroft
+ * itself (AGPStage); behind Pause, the frozen game. Leaving for play and back is an ink wipe.
  *
  * Automated runs (-GPBot, -GPAutoStart) skip straight into a run; -GPScreen=contentnote|opening|title|settings|controls|display|extras|leaderboard|stats|credits
  * opens that screen for a capture.
@@ -65,7 +71,8 @@ public:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void SetupInputComponent() override;
-	virtual void PlayerTick(float DeltaTime) override;
+	/** Runs while paused too: the music, the display countdown and the wipe are in real time. */
+	virtual void Tick(float DeltaTime) override;
 
 	UGPInput* GetInput();
 	EGPScreen GetScreen() const { return Screen; }
@@ -82,6 +89,21 @@ public:
 	static int32 OpeningCardCount();
 
 	void ShowScreen(EGPScreen NewScreen);
+
+	/** When this screen came up and when the choice last moved (real time), for the menus' motion. */
+	double GetScreenRealTime() const { return ScreenReal; }
+	double GetSelectionRealTime() const { return SelectionReal; }
+	/** Pause, or the settings opened from it: the frozen game is behind the menu. */
+	bool InPauseMenus() const;
+	/** The ink wipe: 0 none, up to 1 covering, 1 to 2 leaving. */
+	float GetWipe() const;
+	/** Where the menu's rows and sliders were just drawn (screen pixels), so the mouse can use them. */
+	void SetMenuBoxes(const TArray<FBox2D>& Rows, const TArray<FBox2D>& Sliders);
+	/**
+	 * For automated checks (-GPMenu): up, down, left, right, confirm, back, click, rclick,
+	 * point:<x>:<y> (0-1 across the screen) and release.
+	 */
+	void MenuCommand(const FString& Command);
 
 	/** Rebuilds the gameplay bindings from the profile (after loading or any change). */
 	void ApplyBindings();
@@ -106,6 +128,7 @@ public:
 
 private:
 	void OnPause();
+	void Choose(int32 Index);
 	void OnMenuUp();
 	void OnMenuDown();
 	void OnMenuLeft();
@@ -114,11 +137,22 @@ private:
 	void OnMenuConfirmReleased();
 	void OnMenuBack();
 	void Adjust(int32 Direction);
+	/** Steps the chosen setting without saving; false if nothing changed. */
+	bool StepSetting(int32 Direction);
+	void SaveSettingsNow();
+	/** Steps a slider row to the place pointed at. */
+	void DragSlider(int32 Row, float Fraction);
+	void PressPointer(bool bSecond);
+	void UpdatePointer();
+	/** Covers the screen in ink, runs Then behind it, and uncovers. Automated runs skip the ink. */
+	void WipeTo(TFunction<void()> Then, double Delay = 0.0);
+	void UpdateWipe(double RealNow);
+	void UpdateStage();
+	bool InMenu() const { return Screen != EGPScreen::Playing; }
 	void Activate();
 	void StartPlaying(bool bOnboarding = false);
 	void UpdateContexts();
 	void UpdateMusic(float DeltaTime);
-	bool InPauseMenus() const;
 	void FinishCapture(const FKey& Key);
 	void SaveBindings();
 	void ChangeWindow(int32 Mode, int32 ResX, int32 ResY);
@@ -144,6 +178,22 @@ private:
 	double OpeningStartReal = 0.0;
 	double SkipHeldSince = -1.0;
 	bool bAutomated = false;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class AGPStage> Stage;
+	double ScreenReal = 0.0;
+	double SelectionReal = 0.0;
+
+	double WipeReal = -1.0; // when the ink starts to cover
+	bool bWipeDone = false; // what it hides has happened
+	TFunction<void()> WipeThen;
+	bool bShotDue = false; // the title Shadow's shot, just before the ink
+
+	TArray<FBox2D> RowBoxes;
+	TArray<FBox2D> SliderBoxes;
+	FVector2D Pointer = FVector2D(-1.0, -1.0);
+	FVector2D PointerOverride = FVector2D(-1.0, -1.0); // -GPMenu's pointer
+	int32 DragRow = -1;
 
 	GP::Bindings::FTable Bindings = GP::Bindings::Defaults();
 	int32 CaptureAction = -1;   // the action waiting for a key on the Controls screen

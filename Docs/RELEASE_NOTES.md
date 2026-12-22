@@ -6,6 +6,27 @@ This file ships beside every release package. `VERSION.txt` next to it names the
 `SHA256SUMS` lists a checksum for every file. Full evidence is in `Docs/Validation.md` in the
 repository.
 
+## 0.13.0: the Undercroft in stone (2026-12-22)
+
+- **The arena is a real place.** The grey blocks are gone: the Undercroft is now cut stone, drawn in
+  ink, with vaults going up into the dark, a bell cracked through, tombs with stone sleepers, a
+  candle shrine, a rose window, a broken statue and pools of ink. You walk, jump and hide exactly
+  where you did before; only four columns in the Gallery are new to bump into.
+- **The title is a live scene.** Your Shadow waits in the Lamp Court with two others behind it, and
+  aims at you when you choose Play. Every other menu looks at its own corner of the Undercroft.
+- **New menus.** Sharp type at every size, brush strokes for what is chosen, sliders, a line of help
+  for each setting, and full mouse control (point, click, drag, right-click to go back) beside the
+  keyboard and the pad. Ink wipes across between the title and a run.
+- **New results page:** your score counts up, the run is told line by line, and a new best slams in
+  green.
+- **A HUD you can read anywhere:** health, ammunition, score and wave sit on strokes of ink, so pale
+  stone never hides them. Each wave has a banner and a bell, points pop up as you earn them, and the
+  health bar shows what a hit took.
+- **The room has a sound:** a low draught under everything. Menus click and thud softly. The effects
+  volume turns all of it down.
+- **Fixed:** Shadows stayed standing in the arena after quitting to the title. The 12-second undo
+  for a new display mode never ran out when it was opened from the pause menu.
+
 ## 0.12.0 (2026-12-22)
 
 - **Shadows run properly.** They always face you, but until now their legs only knew how to run

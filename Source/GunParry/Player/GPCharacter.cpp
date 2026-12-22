@@ -153,6 +153,7 @@ void AGPCharacter::BeginPlay()
 	const UGPGameInstance* GameInstance = Cast<UGPGameInstance>(GetGameInstance());
 	Tuning = GameInstance ? GameInstance->GetTuning() : GetDefault<UGPTuning>();
 	UGPAudio::Preload(this);
+	UGPAudio::StartAmbience(this);
 
 	UCharacterMovementComponent* Move = GetCharacterMovement();
 	Move->MaxWalkSpeed = Tuning->RunSpeed;
@@ -707,6 +708,14 @@ FVector AGPCharacter::Fingertip(bool bLeft) const
 	const FVector Joint = Hand->GetBoneLocation(bLeft ? TEXT("index_03_l") : TEXT("index_03_r"));
 	const FVector Before = Hand->GetBoneLocation(bLeft ? TEXT("index_02_l") : TEXT("index_02_r"));
 	return Joint + (Joint - Before).GetSafeNormal() * 3.f;
+}
+
+void AGPCharacter::SetOffstage(bool bOffstage)
+{
+	PlayerLook.Body->SetCastHiddenShadow(!bOffstage);
+	// The first-person arms belong to the first-person view alone.
+	LeftForearm->SetHiddenInGame(bOffstage);
+	RightHand->SetHiddenInGame(bOffstage);
 }
 
 void AGPCharacter::ShotEffects(const FGPShotResult& Shot, bool bCannon, bool bLeft)
