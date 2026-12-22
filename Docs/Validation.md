@@ -679,3 +679,12 @@ What still separates it from a big-budget game, in order:
 4. **The animation** is keyframed in code. It is clean now, but a hand animator or motion capture
    would give it more weight and character.
 5. **Scale:** one arena and three kinds of enemy. That is the game's chosen size, not a fault.
+
+Release: `GunParry-0.13.0-linux-x86_64` from `813fe92`, folder
+`release/813fe92df1-20261222-150223/`, archive SHA-256
+`f8982bc41a2b0a6a2449b18eed4a5856b1c2ac03d97fe561f4aa73da97b22d5c` (110 MB). Smoke test of the
+release itself (Shipping, 1920 x 1080): a 40 s bot fight, exit 0, 4,561 frames, slowest 8.34 ms, 0
+pops, Red Eyes 14% and Green Eyes 18% sliding, GPU p99 4.78 ms, memory 1,400 MB and steady. A second
+launch went title, Settings, back, Play: exit 0, its only three long frames (84 to 115 ms) match the
+three screenshots it took. The cursor is in the package. The bot did not die in the fight, so the
+replay check above is from the editor build only.
