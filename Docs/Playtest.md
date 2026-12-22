@@ -26,6 +26,9 @@ launch.
   Kick off removes all of it.)
 - [ ] **Deaths and footsteps (0.11.0):** does the death read as the shot's force? Can you hear
   where Shadows are coming from? Are the steps too loud or too busy?
+- [ ] **Running (0.12.0):** watch a Green Eye back away and one circle you. Do the legs look right?
+  Do the feet feel planted?
+- [ ] **Misses (0.12.0):** shoot a wall. Are the dash, the ink blot and the tick good, or too much?
 - [ ] **The Shadows:** still robotic anywhere? Name the move (running, the lunge, getting shot,
   dying) and I will rework that clip.
 

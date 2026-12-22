@@ -55,20 +55,6 @@ namespace
 	constexpr float PlayerFovPunchDegrees = 5.f;
 	constexpr double PlayerRageSlowMo = 0.25;      // real seconds of slow motion on Rage activation
 
-	UStaticMeshComponent* MakePlayerPart(AActor* Owner, const TCHAR* Name, UStaticMesh* Mesh, UMaterialInterface* Material, USceneComponent* Parent,
-		const FVector& Location, const FVector& Scale)
-	{
-		UStaticMeshComponent* Part = Owner->CreateDefaultSubobject<UStaticMeshComponent>(Name);
-		Part->SetupAttachment(Parent);
-		Part->SetStaticMesh(Mesh);
-		Part->SetMaterial(0, Material);
-		Part->SetRelativeLocation(Location);
-		Part->SetRelativeScale3D(Scale);
-		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Part->SetCastShadow(false);
-		return Part;
-	}
-
 	void SetPlayerPartColor(UPrimitiveComponent* Part, GP::EPaletteColor Color, float Brightness = 1.f)
 	{
 		Part->SetCustomPrimitiveDataFloat(0, static_cast<float>(Color));
@@ -138,9 +124,6 @@ AGPCharacter::AGPCharacter()
 	NavInvoker = CreateDefaultSubobject<UNavigationInvokerComponent>(TEXT("NavInvoker"));
 	NavInvoker->SetGenerationRadii(4500.f, 5500.f);
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Unlit(TEXT("/Game/GunParry/Look/M_Swatch_Unlit.M_Swatch_Unlit"));
 
 	// The player's own Shadow: the shared body, azure eyes; never drawn, but it casts the player's
 	// shadow (section 13).
@@ -155,8 +138,6 @@ AGPCharacter::AGPCharacter()
 	HandsRoot->SetupAttachment(FirstPersonCamera);
 	LeftForearm = MakePlayerArm(this, TEXT("LeftForearm"), ArmMesh.Object, ArmBodyMaterial.Object, HandsRoot);
 	RightHand = MakePlayerArm(this, TEXT("RightHand"), ArmMesh.Object, ArmBodyMaterial.Object, HandsRoot);
-	MuzzleStar = MakePlayerPart(this, TEXT("MuzzleStar"), Sphere.Object, Unlit.Object, HandsRoot, FVector(48, 20, -30), FVector(0.04f));
-	CannonRing = MakePlayerPart(this, TEXT("CannonRing"), Sphere.Object, Unlit.Object, HandsRoot, FVector(50, -4, -10), FVector(0.12f));
 
 	UCharacterMovementComponent* Move = GetCharacterMovement();
 	Move->bOrientRotationToMovement = false;
@@ -196,10 +177,6 @@ void AGPCharacter::BeginPlay()
 	PlayerLook.Setup(GP::EPaletteColor::Azure, GP::EPaletteColor::Azure, false);
 	SetPlayerPartColor(LeftForearm, GP::EPaletteColor::Ink);
 	SetPlayerPartColor(RightHand, GP::EPaletteColor::Ink);
-	SetPlayerPartColor(MuzzleStar, GP::EPaletteColor::Chalk, 4.f);
-	SetPlayerPartColor(CannonRing, GP::EPaletteColor::Azure, 4.f);
-	MuzzleStar->SetVisibility(false);
-	CannonRing->SetVisibility(false);
 	ArmMaterial = RightHand->GetMaterial(0);
 	if (UMaterialInterface* Eye = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/GunParry/Look/M_Eye.M_Eye")))
 	{
@@ -640,7 +617,6 @@ void AGPCharacter::OnCannonShot(const FGPShotResult& Result)
 {
 	LastShotTime = GetWorld()->GetTimeSeconds();
 	UGPAudio::Play2D(this, EGPSound::Cannon);
-	CannonUntil = FPlatformTime::Seconds() + 0.08;
 	// The Hand Cannon is the big one: the hand flies up and back and the view kicks hard.
 	HandShot(false);
 	RecoilPitch.Kick(2200.0);
@@ -654,7 +630,7 @@ void AGPCharacter::OnCannonShot(const FGPShotResult& Result)
 		CamYaw.Kick(FMath::FRandRange(-30.0, 30.0));
 	}
 	Rumble(0.7f, 0.12f, true, true);
-	ShotEffects(Result, true);
+	ShotEffects(Result, true, false);
 	OnShotHit(Result, true);
 	if (UGPRunSubsystem* Run = PlayerRun(this))
 	{
@@ -667,7 +643,6 @@ void AGPCharacter::OnRageShot(const FGPShotResult& Result)
 {
 	LastShotTime = GetWorld()->GetTimeSeconds();
 	UGPAudio::Play2D(this, EGPSound::Cannon, 1.1f, 0.7f);
-	CannonUntil = FPlatformTime::Seconds() + 0.06;
 	// Two Hand Cannons, alternating: each hand kicks in turn.
 	HandShot(Weapon->LastShotLeft());
 	LastImpulseFrame = GFrameCounter;
@@ -687,7 +662,7 @@ void AGPCharacter::OnRageShot(const FGPShotResult& Result)
 		CamYaw.Kick(Weapon->LastShotLeft() ? -25.0 : 25.0);
 	}
 	Rumble(0.5f, 0.08f, true, false);
-	ShotEffects(Result, true);
+	ShotEffects(Result, true, Weapon->LastShotLeft());
 	OnShotHit(Result, true);
 }
 
@@ -695,7 +670,6 @@ void AGPCharacter::OnFingerShot(const FGPShotResult& Result)
 {
 	LastShotTime = GetWorld()->GetTimeSeconds();
 	UGPAudio::Play2D(this, EGPSound::FingerShot, FMath::FRandRange(0.94f, 1.06f), 0.8f);
-	MuzzleUntil = FPlatformTime::Seconds() + 0.05;
 	HandShot(false);
 	// The Finger Gun's kick: the hand snaps up about 8 degrees and back 2.5 cm, with a little
 	// random sideways flick so no two shots look the same, and the view nudges up half a degree.
@@ -709,7 +683,7 @@ void AGPCharacter::OnFingerShot(const FGPShotResult& Result)
 		CamYaw.Kick(FMath::FRandRange(-12.0, 12.0));
 	}
 	Rumble(0.25f, 0.05f, true, false); // the large motors, so the parry pulse (small motors) feels different
-	ShotEffects(Result, false);
+	ShotEffects(Result, false, false);
 	OnShotHit(Result, false);
 	if (UGPRunSubsystem* Run = PlayerRun(this))
 	{
@@ -725,7 +699,17 @@ void AGPCharacter::OnFingerShot(const FGPShotResult& Result)
 	}
 }
 
-void AGPCharacter::ShotEffects(const FGPShotResult& Result, bool bCannon)
+FVector AGPCharacter::Fingertip(bool bLeft) const
+{
+	// The end of the index finger as it is posed now: the last joint, and as far again past it as the
+	// fingertip reaches. (A fixed point in front of the camera before; it was below the real hand.)
+	const USkeletalMeshComponent* Hand = bLeft ? LeftForearm : RightHand;
+	const FVector Joint = Hand->GetBoneLocation(bLeft ? TEXT("index_03_l") : TEXT("index_03_r"));
+	const FVector Before = Hand->GetBoneLocation(bLeft ? TEXT("index_02_l") : TEXT("index_02_r"));
+	return Joint + (Joint - Before).GetSafeNormal() * 3.f;
+}
+
+void AGPCharacter::ShotEffects(const FGPShotResult& Result, bool bCannon, bool bLeft)
 {
 	UGPEffectsSubsystem* Effects = GetWorld()->GetSubsystem<UGPEffectsSubsystem>();
 	if (!Effects)
@@ -735,10 +719,20 @@ void AGPCharacter::ShotEffects(const FGPShotResult& Result, bool bCannon)
 	const UGPProfile* Profile = GetGameInstance() ? GetGameInstance()->GetSubsystem<UGPProfile>() : nullptr;
 	const float Flash = Profile && Profile->Settings.bReducedFlashes ? 0.6f : 1.f;
 	// A muzzle star at the fingertip: chalk, three or four quick frames.
-	const FVector Muzzle = (bCannon ? CannonRing : MuzzleStar)->GetComponentLocation();
+	const FVector Muzzle = Fingertip(bLeft);
 	// The cards sit half a metre from the eye, so they are drawn small.
-	const float Star = bCannon ? 16.f : 8.f;
+	const float Star = bCannon ? 13.f : 8.f;
 	Effects->Play(EGPEffect::MuzzleStar, Muzzle, GP::EPaletteColor::Chalk, Star * Flash, 40.f, bCannon ? 4 : 3);
+	// The shot itself: a dash of chalk from the fingertip to wherever it landed.
+	Effects->Tracer(Muzzle, Result.End, bCannon ? 1.6f : 0.7f);
+	// A miss marks the wall: a blot that stays a while, a chip flying off it and a dry tick, so every
+	// shot does something to the room.
+	if (Result.bSurface)
+	{
+		Effects->Mark(Result.End, Result.Normal, bCannon ? 46.f : 22.f);
+		Effects->Play(EGPEffect::InkSplash, Result.End + Result.Normal * 6.f, GP::EPaletteColor::Ink, bCannon ? 60.f : 26.f, 40.f);
+		UGPAudio::PlayAt(this, EGPSound::Chip, Result.End, bCannon ? 0.75f : FMath::FRandRange(0.9f, 1.1f), bCannon ? 0.7f : 0.5f);
+	}
 	// Ink where the shot lands on a Shadow.
 	if (Result.bHit)
 	{
@@ -927,9 +921,8 @@ void AGPCharacter::UpdateBody(double Now)
 	// Most urgent first: a hit, the parry snap, Defend, the reload, a shot, the air, then the feet.
 	const FVector Velocity = GetVelocity();
 	const float Speed = Velocity.Size2D();
-	const float RunRate = FMath::Clamp(Speed / 420.f, 0.6f, 1.8f);
 	const bool bGrounded = GetCharacterMovement()->IsMovingOnGround();
-	const float Sideways = FVector::DotProduct(Velocity.GetSafeNormal2D(), GetActorRightVector());
+	const FVector Local = GetActorTransform().InverseTransformVectorNoScale(Velocity);
 	if (Now - LastHurtTime < 0.3)
 	{
 		PlayerLook.Play(EGPClip::Hurt, false);
@@ -948,19 +941,22 @@ void AGPCharacter::UpdateBody(double Now)
 	}
 	else if (Now - LastShotTime < 0.35)
 	{
-		PlayerLook.Play(bGrounded && Speed > 60.f ? EGPClip::RunShoot : EGPClip::Point, bGrounded && Speed > 60.f, RunRate);
+		if (bGrounded && Speed > 60.f)
+		{
+			PlayerLook.PlayTravel(Local, true, 1.f);
+		}
+		else
+		{
+			PlayerLook.Play(EGPClip::Point, false);
+		}
 	}
 	else if (!bGrounded)
 	{
 		PlayerLook.Play(EGPClip::Bounce, false);
 	}
-	else if (Speed > 60.f && FMath::Abs(Sideways) > 0.75f)
-	{
-		PlayerLook.Play(Sideways > 0.f ? EGPClip::StrafeRight : EGPClip::StrafeLeft, true, RunRate);
-	}
 	else if (Speed > 60.f)
 	{
-		PlayerLook.Play(EGPClip::Run, true, RunRate);
+		PlayerLook.PlayTravel(Local, false, 1.f);
 	}
 	else
 	{
@@ -1217,8 +1213,6 @@ void AGPCharacter::UpdateHands(double RealNow, float DeltaTime)
 		LeftForearm->SetMaterial(0, bFlash || bRageOn ? static_cast<UMaterialInterface*>(AzureArm) : ArmMaterial.Get());
 		RightHand->SetMaterial(0, bRageOn ? static_cast<UMaterialInterface*>(AzureArm) : ArmMaterial.Get());
 	}
-	MuzzleStar->SetVisibility(false); // an anchor only: the flipbook star is drawn by UGPEffectsSubsystem
-	CannonRing->SetVisibility(false); // an anchor only: the flipbook star is drawn by UGPEffectsSubsystem
 	const bool bShowHands = IsAlive() && !bHideHands;
 	LeftForearm->SetVisibility(bShowHands);
 	RightHand->SetVisibility(bShowHands);

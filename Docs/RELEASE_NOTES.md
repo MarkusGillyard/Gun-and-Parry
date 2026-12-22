@@ -6,6 +6,21 @@ This file ships beside every release package. `VERSION.txt` next to it names the
 `SHA256SUMS` lists a checksum for every file. Full evidence is in `Docs/Validation.md` in the
 repository.
 
+## 0.12.0 (2026-12-22)
+
+- **Shadows run properly.** They always face you, but until now their legs only knew how to run
+  forward: one backing away looked like a moonwalk and one circling you slid sideways. Now they
+  backpedal, sidestep and run, with their hips turned toward where they are going and their eyes
+  still on you. Their feet stay where they land instead of skating.
+- **Red Eyes hunch** from the spine, so their shoulders come down over their feet.
+- **Every shot does something.** A dash of chalk flies from your fingertip to where the shot lands.
+  A miss leaves a blot of ink on the wall for nine seconds, with a chip and a dry tick. The muzzle
+  flash is on the fingertip (it was drawn below the hand).
+- **Bars you can read:** the health, Rage, combo and Boss bars have a rim. Your health bar no longer
+  disappears against a white floor.
+- The title is centred.
+- For development: the motion check (`-GPMotion=`) now also measures how far feet slide.
+
 ## 0.11.0 (2026-12-04)
 
 - **Deaths:** the killing shot throws a Shadow back (further from the Hand Cannon, never through a

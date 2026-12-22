@@ -204,6 +204,8 @@ FGPShotResult UGPWeaponComponent::Trace(const FVector& AimPoint, int32 BodyDamag
 	if (!Health)
 	{
 		Result.bBlockedByCover = FVector::DistSquared(Hit.ImpactPoint, AimPoint) > FMath::Square(20.f);
+		Result.bSurface = true;
+		Result.Normal = Hit.ImpactNormal;
 		return Result;
 	}
 	Result.bHit = true;

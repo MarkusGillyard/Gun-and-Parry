@@ -2,11 +2,13 @@
 # Copyright 2026-2027 Cinqic. All rights reserved.
 #
 #   python3 -I Tools/audio/make_sounds.py && python3 -I Tools/audio/make_music.py
-#   Tools/ue.sh editor_py Tools/editor/import_audio.py
+#   Tools/ue.sh editor_py Tools/editor/import_audio.py            everything
+#   Tools/ue.sh editor_py Tools/editor/import_audio.py S_Hit      only these sounds
 #
 # The music loops (S_Music_*) are set to loop; everything else plays once.
 import glob
 import os
+import sys
 
 import unreal
 
@@ -20,8 +22,13 @@ def log(text):
     unreal.log(f"GP import_audio: {text}")
 
 
-def import_audio():
+def import_audio(only=()):
     files = sorted(glob.glob(os.path.join(SRC, "*.wav")))
+    if only:
+        files = [os.path.join(SRC, name + ".wav") for name in sorted(only)]
+        missing = [f for f in files if not os.path.exists(f)]
+        if missing:
+            raise RuntimeError("no such sounds: " + ", ".join(missing))
     if not files:
         raise RuntimeError("no sounds in " + SRC + ": run Tools/audio/make_sounds.py and make_music.py")
     tasks = []
@@ -51,4 +58,4 @@ def import_audio():
 
 
 if __name__ == "__main__":
-    import_audio()
+    import_audio(set(sys.argv[1:]))

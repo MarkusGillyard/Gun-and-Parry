@@ -4,11 +4,10 @@
 
 #include "CoreMinimal.h"
 #include "GPCore/GPMotion.h"
+#include "Shadows/GPShadow.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Tickable.h"
 #include "GPMotionProbe.generated.h"
-
-class AGPShadow;
 
 /**
  * The motion check: lets Claude see movement, not just still frames. Driven from the command line
@@ -17,10 +16,13 @@ class AGPShadow;
  *                          and every Shadow's head and right hand (in its own space); at the end,
  *                          write how many pops each had (GPCore/GPMotion.h: one frame that jumps
  *                          far faster than the frames around it), the worst ones with the clips
- *                          that were playing, and how lively each was overall
+ *                          that were playing, and how lively each was overall; and how far each
+ *                          travelling Shadow's feet slid over the floor while they were down
  *   -GPFrames=<folder>     save consecutive frames as frame_000.png ... from -GPFramesAt=<s> (after
  *                          the world starts, default 12) for -GPFramesCount=<n> (default 90);
  *                          Tools/proof/frames_sheet.py turns them into a contact sheet and a GIF
+ *   -GPEveryWay            (not in Shipping) Shadows walk every way round instead of hunting, so
+ *                          the sidesteps and the turned hips get checked too
  * Intended kicks (shots, hits, landings) may snap; only jumps without one count.
  */
 UCLASS()
@@ -49,6 +51,13 @@ private:
 	{
 		FTrack Head;
 		FTrack Hand;
+		// The feet while the body travels, one list per foot; a pause in the travel breaks them.
+		std::vector<GP::Motion::FFootSample> Feet[2];
+		bool bTravelling = false;
+		int32 TravelClip = -1;
+		double ClipTime = 0.0; // how long that clip has been on top
+		int32 Change = -1;     // how it came on: -1 setting off, -2 from another way of travelling
+		EGPShadowKind Kind = EGPShadowKind::RedEye;
 	};
 	struct FFound
 	{
@@ -60,6 +69,7 @@ private:
 	void SampleShadows(const UWorld& World, double GameDt);
 	/** Counts a finished track's pops into the totals. */
 	void Close(FTrack& Track);
+	void CloseFeet(FShadowTracks& Tracks);
 	void WriteReport();
 	void OnFrame(int32 Width, int32 Height, const TArray<FColor>& Colors);
 
@@ -88,5 +98,8 @@ private:
 	TArray<FFound> Worst;
 	FString Details;   // samples around each pop (capped)
 	TArray<double> ShadowSpeedP95;
+	GP::Motion::FFootSlide Slides[3]; // by EGPShadowKind
+	double TravelTime[3] = {0.0, 0.0, 0.0};
+	std::map<int, GP::Motion::FFootSlide> SlidesByClip; // or -1: setting off, -2: changing way
 	double HandSpeedP95 = 0.0;
 };

@@ -18,6 +18,8 @@ struct FGPShotResult
 	bool bBlockedByCover = false;
 	TWeakObjectPtr<AActor> Target;
 	FVector End = FVector::ZeroVector;
+	bool bSurface = false; // a miss that landed on a wall, floor or cover ...
+	FVector Normal = FVector::UpVector; // ... facing this way
 };
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FGPOnShot, const FGPShotResult& /*Result*/);

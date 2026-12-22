@@ -603,3 +603,30 @@ Release: `GunParry-0.11.0-linux-x86_64` from `296f49f`, folder
 `Licenses/LICENSE.txt`. Smoke test of the release itself (`-GPBot=play -GPMotion=`, 60 s,
 Shipping, 1920 x 1080): exit 0, wave 5, 0 frames over 50 ms of 6,958, 0 pops in 44,824 samples,
 316 footsteps.
+
+## 0.12.0: running legs, misses, bars (2026-12-22)
+
+Claude looked for weak spots and Markus said "Build all four". The main one: Shadows always face the
+player but only ever played the forward run, so one backing away moonwalked and one circling slid
+sideways, and the feet skated even straight ahead. The 0.11.0 motion check could not see it: it looks
+for sudden jumps, and sliding is smooth.
+
+The motion check now also measures sliding: how far the ball of a foot moves over the floor while it
+is down (within 3 cm), as a share of how far the body moved. 0% is a planted foot; 100% is a foot
+carried along with the body.
+
+| Check | How | Result |
+|---|---|---|
+| Gait and slide rules | `Tests/Core/run.sh` (`GPGait.h`, `GPMotion.h`) | 336 checks pass (15 new): every direction has a clip, the hips never turn more than 60 degrees, a path along a boundary keeps its clip, and the game's three clip speeds equal the ones the clips are made to. |
+| Engine tests | `Tools/ue.sh run_tests` | 8 of 8 pass. |
+| The clips | `Tools/blender/build_shadow.py` | All eight travelling clips plant at exactly their speed (280, 200 and 210 cm/s at rate 1, straying 0.0). The build stops if one strays by 3%. `Docs/Evidence/Game/shadow_gaits.png`. |
+| Sliding before | the 0.11.0 clips, `-GPBot=play -GPMotion=`, 65 s | Red Eyes 102%, Green Eyes 154%, the Boss 111%. |
+| Sliding after | the same, 45 s | Red Eyes 15%, Green Eyes 19%, the Boss 19%. The run alone is 11%; most of the rest is the first 0.2 s of setting off or changing direction, where two poses blend. |
+| Every direction | `-GPEveryWay` (new, not in Shipping): Shadows walk all the way round, 45 s | Run 10%, backpedal 17%, sidesteps 16% and 18%. In ordinary bot play they mostly come and go, so the sidesteps need this switch to be seen at all. |
+| Pops | the same runs | 0. The first every-direction run had 1: a Green Eye that fired on the run and then stopped played its recoil late. It now holds its aim. |
+| Shots | `-GPFrames=`, 1280 x 720 | The dash runs from the fingertip to the crosshair; misses leave ink on the wall (`Docs/Evidence/Game/shot_dash_and_marks.png`). The frames showed the muzzle flash had been drawn below the hand since the skinned hands of 0.10.0: it now sits on the fingertip. |
+| Title | `-GPScreen=title`, measured in the capture | The name's centre is 1 px from the screen's at 1920 wide (it was about 54 px off). |
+| Sounds | `make_sounds.py`, git | Only `S_Chip` is new; every other sound is byte-identical. |
+
+Not verified: nobody has watched the new running in motion, or heard the chip on a wall. A player who
+circles a Shadow will see the sidesteps more than the bot does.

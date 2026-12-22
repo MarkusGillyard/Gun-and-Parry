@@ -18,6 +18,19 @@ struct FGPAnimLayer
 	bool bLoop = false;
 	float BlendTime = 0.f; // seconds to fade in
 	float Blend = 1.f;     // 0..1 of BlendTime done
+
+	// A run, sidestep or backpedal: the way it travels (degrees from the body's facing), and how far
+	// the hips are turned from it so the legs point along the real path.
+	bool bTravel = false;
+	float Heading = 0.f;
+	float HipTurn = 0.f;
+};
+
+/** Posture laid over every clip: the lean of the spine, and how far the whole body is turned. */
+struct FGPPosture
+{
+	float SpineLean = 0.f; // degrees forward, shared by the three spine bones
+	float BodyTurn = 0.f;  // degrees the body component is turned; the legs undo it while travelling
 };
 
 /** Evaluates the layers on the animation thread: each newer clip blended over the older ones. */
@@ -29,6 +42,7 @@ struct FGPShadowAnimProxy : public FAnimInstanceProxy
 	virtual bool Evaluate(FPoseContext& Output) override;
 
 	TArray<FGPAnimLayer, TInlineAllocator<8>> Layers;
+	FGPPosture Posture;
 };
 
 /**
@@ -37,6 +51,10 @@ struct FGPShadowAnimProxy : public FAnimInstanceProxy
  * A hard cut between two poses is what made the Shadows look robotic; a 0.1-0.25 s blend carries
  * the body through the change. Attacks blend in fast so every telegraph keeps its timing (the clip
  * time is untouched; only its weight ramps).
+ *
+ * Travelling clips cover four ways to go; between them the hips turn toward the path and the spine
+ * turns back, a third at each joint, so the chest and eyes stay on the target. The lean of a
+ * posture is in the spine too, so the feet stay on the floor.
  */
 UCLASS(Transient, NotBlueprintable)
 class GUNPARRY_API UGPShadowAnimInstance : public UAnimInstance
@@ -44,8 +62,13 @@ class GUNPARRY_API UGPShadowAnimInstance : public UAnimInstance
 	GENERATED_BODY()
 
 public:
-	/** Starts Sequence from its start, fading it in over BlendTime seconds. */
-	void PlayClip(const UAnimSequence* Sequence, bool bLoop, float Rate, float BlendTime);
+	/** Starts Sequence at StartPhase (0..1 of its length), fading it in over BlendTime seconds. */
+	void PlayClip(const UAnimSequence* Sequence, bool bLoop, float Rate, float BlendTime, float StartPhase = 0.f);
+	/** The clip on top carries the body along Heading (degrees from the body's facing). */
+	void SetHeading(float Heading);
+	/** The way the body is really going, degrees from its facing: the hips of travelling clips follow. */
+	void SetTravel(float Degrees);
+	void SetPosture(const FGPPosture& InPosture);
 	/** Changes the rate of the clip on top. */
 	void SetRate(float Rate);
 	/** How far through its length the clip on top is (0..1), or -1 with nothing playing. */
@@ -57,5 +80,10 @@ protected:
 	virtual void DestroyAnimInstanceProxy(FAnimInstanceProxy* InProxy) override;
 
 private:
+	/** How far a travelling layer's hips have to turn. */
+	float WantedHipTurn(const FGPAnimLayer& Layer) const;
+
 	TArray<FGPAnimLayer, TInlineAllocator<8>> Layers;
+	FGPPosture Posture;
+	float Travel = 0.f;
 };

@@ -24,6 +24,10 @@ enum class EGPEffect : uint8
  * pooled at start, nothing is spawned mid-fight; when the pool is full the oldest card is reused.
  * Cards run on game time, so hit-stop freezes them with everything else.
  *
+ * A shot that misses leaves a mark: a blot of ink lying flat on the surface, which stays a while and
+ * dries up. A tracer is a short chalk dash that flies from the fingertip to where the shot landed.
+ * Both have their own small pools, so they never push out a parry ring or a splash.
+ *
  * A reward streak is a spark that flies from a dead Shadow's eyes into the player, in the eyes'
  * color ("you are taking its light"), and chimes when it arrives.
  */
@@ -35,6 +39,8 @@ class GUNPARRY_API UGPEffectsSubsystem : public UTickableWorldSubsystem
 public:
 	static constexpr int32 PoolSize = 64;
 	static constexpr int32 Frames = 8;
+	static constexpr int32 MarkPool = 32;
+	static constexpr int32 TracerPool = 8;
 
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
@@ -45,6 +51,10 @@ public:
 	void Play(EGPEffect Effect, const FVector& Location, GP::EPaletteColor Color, float Size, float Fps = 12.f, int32 FrameCount = Frames);
 	/** A reward streak from a dead Shadow's eyes to the player; ChimePitch 0 arrives silently. */
 	void Streak(const FVector& From, GP::EPaletteColor Color, float ChimePitch);
+	/** A miss: a blot of ink Size centimetres across on a surface. */
+	void Mark(const FVector& Location, const FVector& Normal, float Size);
+	/** The dash of a shot from From to To; Width in centimetres. */
+	void Tracer(const FVector& From, const FVector& To, float Width);
 	void Clear();
 
 	int32 GetActiveCount() const;
@@ -65,6 +75,23 @@ private:
 		float ChimePitch = 0.f;
 	};
 
+	struct FMark
+	{
+		bool bActive = false;
+		double Start = 0.0;
+		float Size = 10.f;
+	};
+	struct FTracer
+	{
+		bool bActive = false;
+		double Start = 0.0;
+		FVector From = FVector::ZeroVector;
+		FVector To = FVector::ZeroVector;
+		float Width = 1.f;
+	};
+
+	void TickMarks(double Now);
+	void TickTracers(double Now);
 	int32 Take();
 	int32 Spawn(EGPEffect Effect, const FVector& Location, GP::EPaletteColor Color, float Size, float Fps, int32 FrameCount);
 	bool GetView(FVector& OutLocation, FRotator& OutRotation) const;
@@ -72,6 +99,14 @@ private:
 	TArray<FCard> Cards;
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> Visuals;
+	TArray<FMark> Marks;
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> MarkVisuals;
+	int32 NextMark = 0;
+	TArray<FTracer> Tracers;
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> TracerVisuals;
+	int32 NextTracer = 0;
 	UPROPERTY()
 	TObjectPtr<AActor> VisualActor;
 };

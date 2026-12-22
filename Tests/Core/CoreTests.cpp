@@ -5,6 +5,7 @@
 #include "GPDisplay.h"
 #include "GPDefend.h"
 #include "GPFeel.h"
+#include "GPGait.h"
 #include "GPMotion.h"
 #include "GPPalette.h"
 #include "GPRules.h"
@@ -17,6 +18,7 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <map>
 #include <regex>
 #include <sstream>
 #include <string>
@@ -730,7 +732,71 @@ namespace
 		for (int Frame = 80; Frame < 84; ++Frame) Freeze[Frame] = Freeze[79], Freeze[Frame].Dt = 0.0;
 		for (size_t I = 84; I < Freeze.size(); ++I) Freeze[I].X = Swing[I - 4].X;
 		Check(FindPops(Freeze).empty(), "a hit-stop freeze is not a pop");
+		// Feet: a runner at 600 cm/s whose foot stays put for a tenth of a second, then swings.
+		const auto Runner = [](double FootSpeed)
+		{
+			std::vector<FFootSample> Track;
+			double Foot = 0.0;
+			for (int Frame = 0; Frame < 120; ++Frame)
+			{
+				const bool bDown = Frame % 40 < 12;
+				Foot += (bDown ? FootSpeed : 850.0) / 120.0;
+				Track.push_back({Foot, 0.0, bDown ? 1.0 : 20.0, Frame == 0 ? 0.0 : 1.0 / 120.0, 600.0});
+			}
+			return Track;
+		};
+		const FFootSlide Planted = FootSlide(Runner(0.0), 3.0);
+		Check(Planted.Plants == 3 && Planted.Slid < 1e-9 && Planted.PlantedTime > 0.25, "a planted foot does not slide");
+		const FFootSlide Skating = FootSlide(Runner(150.0), 3.0);
+		Check(std::abs(Skating.Share() - 0.25) < 1e-9, "a foot carried at a quarter of the body's speed slides 25%");
+		Check(FootSlide(Runner(600.0), 3.0).Share() > 0.999, "a foot dragged along with the body slides 100%");
+		std::vector<FFootSample> Tagged = Runner(150.0);
+		for (size_t I = 0; I < Tagged.size(); ++I) Tagged[I].Tag = I < 60 ? 1 : 2;
+		std::map<int, FFootSlide> ByTag;
+		const FFootSlide Both = FootSlide(Tagged, 3.0, &ByTag);
+		Check(ByTag.size() == 2 && Near(ByTag[1].Slid + ByTag[2].Slid, Both.Slid), "the slide splits by clip and adds up");
+		Check(FootSlide(Runner(150.0), 0.5).Plants == 0, "a foot that never comes down is not judged");
 		Check(SpeedPercentile(Swing, 0.5) > 50.0 && SpeedPercentile(Swing, 1.0) <= 2.0 * Pi * 2.0 * 10.0 + 1e-6, "speed percentiles stay within the motion's peak");
+	}
+
+	void TestGait(const std::string& Root)
+	{
+		using namespace GP::Gait;
+		Check(Near(Wrap(190.0), -170.0), "angles wrap past 180");
+		Check(Near(Wrap(-540.0), 180.0), "angles wrap down to 180, never -180");
+		Check(Choose(0.0, EWay::Forward, false) == EWay::Forward && Choose(180.0, EWay::Forward, false) == EWay::Back
+			&& Choose(90.0, EWay::Forward, false) == EWay::Right && Choose(-90.0, EWay::Forward, false) == EWay::Left, "each quarter has its clip");
+		bool bCovered = true, bClose = true;
+		for (int Angle = -180; Angle <= 180; ++Angle)
+		{
+			for (int From = 0; From < 4; ++From)
+			{
+				for (const bool bMoving : {false, true})
+				{
+					const EWay Way = Choose(Angle, static_cast<EWay>(From), bMoving);
+					const double Turn = std::abs(HipTurn(Angle, Way));
+					bCovered = bCovered && Turn <= 60.0;
+					bClose = bClose && (bMoving || Turn <= 50.0);
+				}
+			}
+		}
+		Check(bCovered && bClose, "the hips never turn more than 60 degrees, 50 from a standing start");
+		Check(Choose(55.0, EWay::Forward, true) == EWay::Forward && Choose(55.0, EWay::Right, true) == EWay::Right
+			&& Choose(65.0, EWay::Forward, true) == EWay::Right, "a path along a boundary keeps the clip it has");
+		Check(Near(Rate(800.0, EWay::Forward, 1.0) * RunSpeed, 800.0), "the run's foot matches a Red Eye's speed");
+		Check(Near(Rate(650.0, EWay::Back, 1.15) * BackSpeed * 1.15, 650.0), "and the Boss's, at its size");
+		// The clips are made to the same speeds (metres in the script; build_shadow.py measures the
+		// finished clips and stops if a planted foot strays from its number).
+		const std::string Script = ReadFile(Root + "/Tools/blender/shadow_anim.py");
+		const auto Made = [&Script](const char* Gait)
+		{
+			std::smatch Match;
+			const std::regex Line("\"" + std::string(Gait) + "\": \\{\"speed\": ([0-9.]+)");
+			return std::regex_search(Script, Match, Line) ? std::atof(Match[1].str().c_str()) * 100.0 : -1.0;
+		};
+		Check(Near(Made("run"), RunSpeed), "the run is made at RunSpeed");
+		Check(Near(Made("side"), SideSpeed), "the sidestep is made at SideSpeed");
+		Check(Near(Made("back"), BackSpeed), "the backpedal is made at BackSpeed");
 	}
 }
 
@@ -750,6 +816,7 @@ int main(int ArgCount, char** Args)
 	TestPadPrompts();
 	TestFeel();
 	TestMotion();
+	TestGait(Root);
 	std::printf("core tests: %d checks, %d failed\n", Checks, Failures);
 	return Failures == 0 ? 0 : 1;
 }

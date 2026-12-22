@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GPCore/GPFeel.h"
+#include "GPCore/GPGait.h"
 #include "GPCore/GPPalette.h"
 #include "GPShadowLook.generated.h"
 
@@ -36,6 +37,10 @@ enum class EGPClip : uint8
 	RunShoot,
 	Parry,
 	Hurt,
+	Backpedal,
+	BackpedalShoot,
+	StrafeLeftShoot,
+	StrafeRightShoot,
 	Count
 };
 
@@ -45,7 +50,8 @@ enum class EGPClip : uint8
  * ink with a chalk rim, plus slanted almond eyes in their own material slots. It plays one clip at
  * a time, crossfading from the old clip into the new one (UGPShadowAnimInstance): attacks blend in
  * within a few frames so every telegraph keeps its timing, calmer changes over up to a quarter
- * second. Posture (lean, twist) moves on springs, and hits kick it. An invisible head collider for headshots and the Boss's crack ride on the head bone. Only the eyes'
+ * second. Posture (lean, twist) moves on springs, and hits kick it. Travelling, the legs follow the
+ * way the body really goes (PlayTravel), whichever way it faces. An invisible head collider for headshots and the Boss's crack ride on the head bone. Only the eyes'
  * colors differ between the player, Red Eyes, Green Eyes and the Boss.
  */
 USTRUCT()
@@ -66,6 +72,7 @@ struct FGPShadowLook
 	bool bHasCrack = false;
 	EGPClip Current = EGPClip::Count;
 	bool bCurrentLoops = false;
+	GP::Gait::EWay Way = GP::Gait::EWay::Forward; // the way the travelling clip goes
 
 	// Posture on springs: the lean and twist a state asks for, and the kick of a hit on top.
 	GP::Feel::FSpring Lean;
@@ -81,20 +88,29 @@ struct FGPShadowLook
 	/**
 	 * Plays a clip from its start, crossfading from the current one, unless it is already playing;
 	 * Rate scales its speed and may change while it plays. Looping clips repeat; the others hold
-	 * their last frame.
+	 * their last frame. StartPhase (0..1) starts part-way: 1 goes straight to a clip's held end.
 	 */
-	void Play(EGPClip Clip, bool bLoop, float Rate = 1.f);
+	void Play(EGPClip Clip, bool bLoop, float Rate = 1.f, float StartPhase = 0.f);
+	/**
+	 * Carries the body along: a run, sidestep or backpedal for the way it moves (Velocity in the
+	 * actor's own space, cm/s), its hips turned to the path and its planted feet still on the floor.
+	 * bAiming holds the Finger Gun out; Scale is the actor's size. Crossing from one way to another
+	 * keeps the stride.
+	 */
+	void PlayTravel(const FVector& Velocity, bool bAiming, float Scale);
 	/** Restarts the clip even if it is playing (a second shot, a second stagger). */
-	void Restart(EGPClip Clip, bool bLoop, float Rate = 1.f);
+	void Restart(EGPClip Clip, bool bLoop, float Rate = 1.f, float StartPhase = 0.f);
 	/** How far through the clip on top (0..1), or -1. */
 	double GetPhase() const;
 	/** A clip's asset name ("Run"), for reports. */
 	static const TCHAR* ClipName(EGPClip Clip);
+	/** Whether a clip carries the body along (a run, a sidestep, a backpedal, aiming or not). */
+	static bool IsTravel(EGPClip Clip);
 	/** A clip's length in seconds at rate 1. */
 	float GetLength(EGPClip Clip) const;
 	/**
-	 * Leans the whole body (posture) and offsets it vertically (rising from ink). Lean and twist
-	 * ease toward the values asked for over Dt (game seconds); 0 snaps them.
+	 * Posture: leans the spine, turns the whole body, and offsets it vertically (rising from ink).
+	 * Lean and twist ease toward the values asked for over Dt (game seconds); 0 snaps them.
 	 */
 	void SetPose(float InLean, float InTwist, float Lower, float Dt = 0.f);
 	/** A hit: the body jolts by about LeanDegrees back and TwistDegrees around, and recovers. */

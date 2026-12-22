@@ -31,6 +31,10 @@ GP_STORAGE_UUID="3b337640-5967-4ef8-b7bb-44331c5bbbf4"
 # -LocalDataCachePath override explicitly; the UE-LocalDataCachePath variable was not picked up.
 GP_DDC_ARGS=(-ddc=InstalledNoZenLocalFallback "-LocalDataCachePath=$GP_STORAGE/ddc")
 
+# No Unreal Build Accelerator: since the libc6 update of 2026-12-11 (2.39-0ubuntu8.13) its sandbox
+# breaks every link step ("/bin/sh: cannot open rm"). The plain executor is as fast here.
+GP_UBT_ARGS=(-NoUBA)
+
 gp_fail() { echo "ue.sh: $*" >&2; return 1; }
 
 gp_check_engine() {
@@ -76,12 +80,12 @@ generate_project_files() {
 
 build_editor() {
 	gp_check_engine && gp_check_storage && gp_require_quiet || return 1
-	capped bash "$GP_ENGINE/Engine/Build/BatchFiles/Linux/Build.sh" GunParryEditor Linux Development "-Project=$GP_PROJECT" -waitmutex -MaxParallelActions="${JOBS:-8}"
+	capped bash "$GP_ENGINE/Engine/Build/BatchFiles/Linux/Build.sh" GunParryEditor Linux Development "-Project=$GP_PROJECT" -waitmutex "${GP_UBT_ARGS[@]}" -MaxParallelActions="${JOBS:-8}"
 }
 
 build_game() {
 	gp_check_engine && gp_check_storage && gp_require_quiet || return 1
-	capped bash "$GP_ENGINE/Engine/Build/BatchFiles/Linux/Build.sh" GunParry Linux "${1:-Development}" "-Project=$GP_PROJECT" -waitmutex -MaxParallelActions="${JOBS:-8}"
+	capped bash "$GP_ENGINE/Engine/Build/BatchFiles/Linux/Build.sh" GunParry Linux "${1:-Development}" "-Project=$GP_PROJECT" -waitmutex "${GP_UBT_ARGS[@]}" -MaxParallelActions="${JOBS:-8}"
 }
 
 # Runs an editor Python script headless (no GPU), then quits the editor. The engine splits
@@ -174,7 +178,7 @@ package_linux() {
 	capped bash "$GP_ENGINE/Engine/Build/BatchFiles/RunUAT.sh" BuildCookRun -project="$GP_PROJECT" -platform=Linux \
 		-clientconfig="$cfg" -target=GunParry -installed -nop4 -utf8output -nocompileeditor -skipbuildeditor \
 		-unrealexe=UnrealEditor-Cmd -build -cook -stage -pak -iostore -compressed -package -archive -unattended \
-		"${GP_DDC_ARGS[@]}" -stagingdirectory="$staging" -archivedirectory="$out" "${extra[@]}" \
+		"${GP_DDC_ARGS[@]}" -ubtargs="${GP_UBT_ARGS[*]}" -stagingdirectory="$staging" -archivedirectory="$out" "${extra[@]}" \
 		2>&1 | tee "$out/package.log"
 	local status=${PIPESTATUS[0]}
 	[ "$status" -eq 0 ] || gp_fail "packaging failed ($status); see $out/package.log" || return 1

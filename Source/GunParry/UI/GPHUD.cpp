@@ -193,6 +193,12 @@ void AGPHUD::Text(const FString& Value, float X, float Y, const FColor& Color, f
 
 void AGPHUD::Bar(float X, float Y, float W, float H, float Fill, const FColor& Back, const FColor& Front)
 {
+	// An ink rim, so a chalk bar reads on a chalk floor (it used to vanish there, leaving only the
+	// part that was missing), and a grey line inside it, so an empty bar reads on the black void.
+	const float Rim = FMath::Max(2.f, 3.f * UiScale());
+	const float Line = FMath::Max(1.f, 1.5f * UiScale());
+	DrawRect(FLinearColor(HudInk), X - Rim - Line, Y - Rim - Line, W + 2.f * (Rim + Line), H + 2.f * (Rim + Line));
+	DrawRect(FLinearColor(HudGrey), X - Line, Y - Line, W + 2.f * Line, H + 2.f * Line);
 	DrawRect(FLinearColor(Back), X, Y, W, H);
 	DrawRect(FLinearColor(Front), X, Y, W * FMath::Clamp(Fill, 0.f, 1.f), H);
 }
@@ -542,9 +548,26 @@ void AGPHUD::DrawTitleLogo(float CenterY)
 		DrawTexture(Logo, Cx - W * 0.5f, CenterY - H * 0.35f, W, H, 0.f, 0.f, 1.f, 1.f, FLinearColor::White, BLEND_Translucent);
 		return;
 	}
-	Text(TEXT("GUN"), Cx - 60.f * S, CenterY, HudChalk, 3.f, 1.f);
-	Text(TEXT("&"), Cx, CenterY, HudCrimson, 3.f, 0.5f);
-	Text(TEXT("PARRY"), Cx + 60.f * S, CenterY, HudChalk, 3.f, 0.f);
+	// Centred as a whole: the two words are different widths, so centring the ampersand is not enough.
+	UFont* Font = HudFont(true);
+	if (!Font)
+	{
+		return;
+	}
+	const TCHAR* const Words[3] = {TEXT("GUN"), TEXT("&"), TEXT("PARRY")};
+	const float Gap = 26.f * S;
+	float Widths[3], Total = 2.f * Gap, H = 0.f;
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		Canvas->TextSize(Font, Words[Index], Widths[Index], H, 3.f * S, 3.f * S);
+		Total += Widths[Index];
+	}
+	float X = Cx - Total * 0.5f;
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		Text(Words[Index], X, CenterY, Index == 1 ? HudCrimson : HudChalk, 3.f, 0.f);
+		X += Widths[Index] + Gap;
+	}
 }
 
 void AGPHUD::DrawMenu()

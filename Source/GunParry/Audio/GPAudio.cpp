@@ -100,6 +100,7 @@ const TCHAR* UGPAudio::AssetName(EGPSound Sound)
 	case EGPSound::Kill: return TEXT("S_Kill");
 	case EGPSound::Step: return TEXT("S_Step");
 	case EGPSound::Land: return TEXT("S_Land");
+	case EGPSound::Chip: return TEXT("S_Chip");
 	default: return TEXT("");
 	}
 }

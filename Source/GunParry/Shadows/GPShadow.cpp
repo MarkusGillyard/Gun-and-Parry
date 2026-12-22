@@ -22,6 +22,8 @@
 #include "GPGameInstance.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "NavigationSystem.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "Player/GPCharacter.h"
@@ -177,6 +179,17 @@ bool AGPShadow::WantsToAttack(double Now, APawn* Player) const
 
 void AGPShadow::UpdateMovement(double Now, APawn* Player)
 {
+#if !UE_BUILD_SHIPPING
+	// -GPEveryWay (development): walk in a direction that turns slowly all the way round, to check the
+	// legs every way a Shadow can go (with -GPMotion=). In play they mostly come and go.
+	static const bool bEveryWay = FParse::Param(FCommandLine::Get(), TEXT("GPEveryWay"));
+	if (bEveryWay)
+	{
+		const float Angle = static_cast<float>(FMath::Fmod(Now * 30.0 + (GetUniqueID() % 8) * 45.0, 360.0));
+		AddMovementInput(GetActorRotation().RotateVector(FRotator(0.f, Angle, 0.f).Vector()));
+		return;
+	}
+#endif
 	const float Distance = FVector::Dist2D(Player->GetActorLocation(), GetActorLocation());
 	const bool bKeepsDistance = Kind == EGPShadowKind::GreenEye || (Kind == EGPShadowKind::Boss && bPhaseTwo);
 	const float Want = bKeepsDistance ? Tuning->GreenRangeMin : (Kind == EGPShadowKind::Boss ? 700.f : Tuning->RedLungeRange * 0.6f);
@@ -392,6 +405,14 @@ void AGPShadow::StartAction(EGPClip Clip, double Time)
 {
 	ActionClip = Clip;
 	ActionUntil = Time + Look.GetLength(Clip);
+	// A Green Eye firing on the run keeps its stride (UpdateLook holds the aiming run for the length of
+	// the shot): starting the standing shot under it for one frame made the legs start over. If it
+	// stops before the shot is over it only holds its aim; the recoil has been and gone.
+	if (Kind == EGPShadowKind::GreenEye && FGPShadowLook::IsTravel(Look.Current))
+	{
+		ActionClip = EGPClip::Point;
+		return;
+	}
 	Look.Restart(Clip, false);
 }
 
@@ -617,10 +638,9 @@ void AGPShadow::UpdateDeath(float DeltaTime)
 
 void AGPShadow::UpdateFootsteps()
 {
-	// The run and strafe clips land a foot at a quarter and three quarters of each loop
+	// Every travelling clip lands a foot at a quarter and three quarters of its loop
 	// (Tools/blender/shadow_anim.py): a step sound on each, from the Shadow's feet, close by only.
-	const bool bStepping = State != EGPShadowState::Rising
-		&& (Look.Current == EGPClip::Run || Look.Current == EGPClip::RunShoot || Look.Current == EGPClip::StrafeLeft || Look.Current == EGPClip::StrafeRight);
+	const bool bStepping = State != EGPShadowState::Rising && FGPShadowLook::IsTravel(Look.Current);
 	const double Phase = bStepping ? Look.GetPhase() : -1.0;
 	if (Phase >= 0.0 && LastStepPhase >= 0.0)
 	{
@@ -646,13 +666,15 @@ void AGPShadow::UpdateLook(double Now, float DeltaTime)
 	// One clip at a time, chosen from the state, crossfaded (FGPShadowLook, Tools/blender/shadow_anim.py).
 	// Posture on top: Red Eyes hunch a little; Green Eyes turn side-on while they aim.
 	const bool bAiming = State == EGPShadowState::WindingUp || Now < ActionUntil;
-	const float Hunch = Kind == EGPShadowKind::RedEye ? 6.f : 0.f;
+	const float Hunch = Kind == EGPShadowKind::RedEye ? 12.f : 0.f; // in the spine: the shoulders come down over the feet
 	const float Side = Kind == EGPShadowKind::GreenEye && bAiming ? 25.f : 0.f;
 	const float Speed = GetVelocity().Size2D();
-	const float RunRate = FMath::Clamp(Speed / 420.f, 0.6f, 1.8f);
+	// They always face the player, so the legs go their own way: forward, back or sideways.
+	const FVector Velocity = GetActorTransform().InverseTransformVectorNoScale(GetVelocity());
+	const float Size = GetActorScale3D().Z;
 	if (Kind == EGPShadowKind::GreenEye && bAiming && Speed > 60.f && State != EGPShadowState::Staggered)
 	{
-		Look.Play(EGPClip::RunShoot, true, RunRate); // Green Eyes aim and shoot on the run
+		Look.PlayTravel(Velocity, true, Size); // Green Eyes aim and shoot on the run
 	}
 	else if (State == EGPShadowState::Staggered)
 	{
@@ -672,13 +694,13 @@ void AGPShadow::UpdateLook(double Now, float DeltaTime)
 	}
 	else if (Now < ActionUntil)
 	{
-		Look.Play(ActionClip, false);
+		Look.Play(ActionClip, false, 1.f, ActionClip == EGPClip::Point ? 1.f : 0.f);
 	}
 	else
 	{
 		if (State != EGPShadowState::Rising && Speed > 60.f)
 		{
-			Look.Play(EGPClip::Run, true, RunRate);
+			Look.PlayTravel(Velocity, false, Size);
 		}
 		else
 		{

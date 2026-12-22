@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <vector>
 
 namespace GP::Motion
@@ -124,5 +125,70 @@ namespace GP::Motion
 		std::sort(Speeds.begin(), Speeds.end());
 		const size_t At = std::min(Speeds.size() - 1, static_cast<size_t>(std::ceil(Fraction * Speeds.size())) - (Fraction > 0.0 ? 1 : 0));
 		return Speeds[At];
+	}
+
+	/** One frame of a foot while its body travels: where it is over the floor, and its height. */
+	struct FFootSample
+	{
+		double X = 0.0, Y = 0.0; // the ball of the foot in the world, cm
+		double Height = 0.0;     // above the floor, cm
+		double Dt = 0.0;         // seconds since the previous sample (0 breaks the track)
+		double BodySpeed = 0.0;  // the body's own speed over the floor, cm/s
+		int Tag = -1;            // what was playing, for the report
+	};
+
+	struct FFootSlide
+	{
+		double PlantedTime = 0.0; // seconds with the foot down
+		double Slid = 0.0;        // cm it moved over the floor while down
+		double Travelled = 0.0;   // cm the body moved in that time
+		int Plants = 0;           // how many times it came down
+
+		/** 0 is a foot that stays where it lands; 1 is a foot carried along with the body. */
+		double Share() const { return Travelled > 0.0 ? Slid / Travelled : 0.0; }
+		double PerPlant() const { return Plants > 0 ? Slid / Plants : 0.0; }
+		void Add(const FFootSlide& Other)
+		{
+			PlantedTime += Other.PlantedTime;
+			Slid += Other.Slid;
+			Travelled += Other.Travelled;
+			Plants += Other.Plants;
+		}
+	};
+
+	/**
+	 * How much a foot skates: while it is down (at or under MaxHeight on both ends of a frame) it
+	 * should not move at all, however fast the body goes.
+	 */
+	inline FFootSlide FootSlide(const std::vector<FFootSample>& Track, double MaxHeight, std::map<int, FFootSlide>* ByTag = nullptr, double MinDt = 1e-4)
+	{
+		FFootSlide Out;
+		bool bDown = false;
+		for (size_t I = 1; I < Track.size(); ++I)
+		{
+			const FFootSample& A = Track[I - 1];
+			const FFootSample& B = Track[I];
+			if (B.Dt < MinDt)
+			{
+				bDown = false; // a frozen frame, or the start of a new stretch of travel
+				continue;
+			}
+			const bool bNow = A.Height <= MaxHeight && B.Height <= MaxHeight;
+			if (bNow)
+			{
+				FFootSlide Step;
+				Step.Plants = bDown ? 0 : 1;
+				Step.PlantedTime = B.Dt;
+				Step.Slid = std::hypot(B.X - A.X, B.Y - A.Y);
+				Step.Travelled = B.BodySpeed * B.Dt;
+				Out.Add(Step);
+				if (ByTag)
+				{
+					(*ByTag)[B.Tag].Add(Step);
+				}
+			}
+			bDown = bNow;
+		}
+		return Out;
 	}
 }

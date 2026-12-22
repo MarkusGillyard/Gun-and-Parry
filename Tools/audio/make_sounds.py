@@ -370,6 +370,19 @@ def sounds(rng):
     dust = mul(biquad(noise(hrng, c), "lp", 900, 0.7, freq_end=300), env(c, 0.002, 0.08))
     write("S_Land", mix((thud, 1.0, 0), (dust, 0.7, 0.003)))
 
+    # A miss chips the stone (added 2026-12-22, its own seed): a hard dry tick, a short stony ping,
+    # and two or three crumbs falling after it.
+    crng = random.Random(1222)
+    c = n(0.2)
+    tick = mul(biquad(noise(crng, c), "hp", 2400), env(c, 0.0002, 0.006))
+    stone = partials(c, [(1430.0, 1.0, 0.012), (2310.0, 0.7, 0.009), (3170.0, 0.4, 0.006)])
+    grit = mul(biquad(noise(crng, c), "bp", 1700, 1.2, freq_end=900), env(c, 0.0005, 0.02))
+    parts = [(tick, 1.0, 0), (stone, 0.5, 0), (grit, 0.5, 0.002)]
+    for k in range(3):
+        cl = n(0.012)
+        parts.append((mul(biquad(noise(crng, cl), "bp", 2600 + 500 * k, 2.5), env(cl, 0.0002, 0.003)), 0.22 - 0.05 * k, 0.05 + 0.035 * k + crng.uniform(0, 0.012)))
+    write("S_Chip", mix(*parts))
+
 
 def main():
     rng = random.Random(1130)  # seeded: the same files every time

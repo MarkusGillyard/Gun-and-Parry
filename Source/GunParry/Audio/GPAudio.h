@@ -46,6 +46,7 @@ enum class EGPSound : uint8
 	Kill,        // a shot kills: a deeper crunch with a glassy tick on top
 	Step,        // a footstep on stone, quiet
 	Land,        // touching down from a bounce or a fall
+	Chip,        // a missed shot chips the stone: a dry tick
 	Count
 };
 

@@ -11,6 +11,7 @@ How the clips avoid looking robotic (2026-12-01, after Markus's first play):
   its own slice of the clip; `lag` delays a cycle.
 - Strikes overshoot and settle (`back`), recoils ring out and die (`ring`), and hits snap in fast
   and recover slowly (`hit`), instead of every move being one smooth sine.
+- Running feet are placed on the floor and stay there (GAITS, solve_leg); see Locomotion.
 - The hips carry weight: they bob twice per stride, sway over the standing foot and twist against
   the shoulders. The pelvis is the one bone that also moves (Pose.move).
 - Idle breathes, shifts its weight and glances around, on loops of several different rhythms.
@@ -19,7 +20,7 @@ How the clips avoid looking robotic (2026-12-01, after Markus's first play):
 import math
 
 import bpy
-from mathutils import Quaternion, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 FPS = 30
 FWD = Vector((0, -1, 0))
@@ -34,7 +35,7 @@ TAU = 2 * math.pi
 FINGERS = ["thumb", "index", "middle", "ring", "pinky"]
 BODY_BONES = ["pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "head",
               "clavicle_l", "upperarm_l", "lowerarm_l", "hand_l", "clavicle_r", "upperarm_r", "lowerarm_r", "hand_r",
-              "thigh_l", "calf_l", "foot_l", "thigh_r", "calf_r", "foot_r"] + [
+              "thigh_l", "calf_l", "foot_l", "ball_l", "thigh_r", "calf_r", "foot_r", "ball_r"] + [
               "%s_%02d_%s" % (f, j, side) for f in FINGERS for j in (1, 2, 3) for side in ("l", "r")]
 MOVING_BONES = ["pelvis"]  # also keyed for location
 
@@ -185,55 +186,219 @@ def fingers_alive(p, side, shape, t, amount=1.0, cycles=1):
 
 
 # ---- Locomotion ----
+#
+# The legs are placed, not swung: each foot has a path (down on the floor, carried back at one
+# steady speed, then lifted through), and the hip and knee are solved to reach it. So a planted foot
+# has an exact ground speed, and the game plays the clip at body speed over that speed: no skating.
+# (Before 2026-12-22 the thighs swung on a sine, whose foot moves fastest under the body and was
+# down for a fifth of the time; it slid whatever the rate.)
+#
+# One stride (two steps) is 40 frames. The left foot lands at t = 0.25 and the right at 0.75 in every
+# gait, so the game can cross from one to another mid-stride and time the footstep sounds.
+GAIT_FRAMES = 40
 
-def run_cycle(p, t, lean, arms=True):
-    """Shared by the run and the run while aiming: t in [0, 1) over one stride (two steps).
+# speed: the planted foot's, m/s at rate 1 (GPCore/GPGait.h has the same numbers in cm/s).
+# down: the share of a stride each foot is on the floor. land: where the ball of the foot comes down,
+# metres ahead of the hips along the way of travel. lift, drop: how high it swings, how low the hips
+# ride. toe: the heel's angle off the floor as the foot lands and as it leaves.
+GAITS = {
+    "run": {"speed": 2.8, "down": 0.21, "land": (0.385, 0.385), "lift": 0.44, "drop": 0.060, "bob": 0.025, "toe": (0, 42), "kick": 78, "carry": 0.5},
+    "back": {"speed": 2.1, "down": 0.26, "land": (0.30, 0.30), "lift": 0.20, "drop": 0.070, "bob": 0.018, "toe": (28, 0), "kick": 34, "carry": 0.35},
+    # Sidestep: the leading foot reaches out and the trailing foot closes to the middle.
+    "side": {"speed": 2.0, "down": 0.25, "land": (0.47, 0.20), "lift": 0.17, "drop": 0.070, "bob": 0.018, "toe": (18, 24), "kick": 30, "carry": 0.35},
+}
 
-    The left foot lands at t = 0.25 and the right at 0.75. The hips drop as each foot lands, sway
-    over it and twist with the leg that swings through; the shoulders twist the other way; the arms
-    swing a beat behind the legs; the head stays steady on the target.
-    """
+
+def mix(a, b, x):
+    return a + (b - a) * x
+
+
+def solve_leg(p, side, ankle, foot_pitch, toe_pitch):
+    """Turns the thigh, knee, ankle and toes so the ankle reaches a point (metres, the character's
+    space), the foot is pitched heel-up by foot_pitch degrees and the toes by toe_pitch. The knee
+    bends forward. Call it after the pelvis is posed."""
+    bones = p.rig.data.bones
+    thigh, calf, foot, ball = (bones[n + "_" + side] for n in ("thigh", "calf", "foot", "ball"))
+    pelvis = bones["pelvis"]
+    rest_p = pelvis.matrix_local.to_quaternion()
+    turn_p = rest_p @ p.q.get("pelvis", Quaternion()) @ rest_p.inverted()
+    hip = pelvis.head_local + p.loc.get("pelvis", Vector()) + turn_p @ (thigh.head_local - pelvis.head_local)
+    d1, d2 = calf.head_local - thigh.head_local, foot.head_local - calf.head_local
+    a, b = d1.length, d2.length
+    reach = ankle - hip
+    far = max(abs(a - b) + 0.05, min(reach.length, 0.997 * (a + b)))
+    along = reach.normalized()
+    ahead = (FWD - along * FWD.dot(along)).normalized()  # the knee's side
+    cos_hip = (a * a + far * far - b * b) / (2 * a * far)
+    knee = hip + along * (a * cos_hip) + ahead * (a * math.sqrt(max(0.0, 1.0 - cos_hip * cos_hip)))
+    end = hip + along * far
+    hinge = ahead.cross(along)
+
+    def frame(direction, side_axis):
+        """The rotation whose axes are a bone's direction and the knee's hinge."""
+        y = direction.normalized()
+        x = (side_axis - y * side_axis.dot(y)).normalized()
+        z = x.cross(y)
+        return Matrix((x, y, z)).transposed().to_quaternion()
+
+    turn_1 = frame(knee - hip, hinge) @ frame(d1, LEFT).inverted()
+    turn_2 = frame(end - knee, hinge) @ frame(d2, LEFT).inverted()
+    turn_3 = Quaternion(LEFT, math.radians(foot_pitch))
+    turn_4 = Quaternion(LEFT, math.radians(toe_pitch))
+    before = turn_p
+    for bone, turn in ((thigh, turn_1), (calf, turn_2), (foot, turn_3), (ball, turn_4)):
+        rest = bone.matrix_local.to_quaternion()
+        p.q[bone.name] = rest.inverted() @ before.inverted() @ turn @ rest
+        before = turn
+
+
+def foot_path(g, u, land):
+    """One foot at u (0 where it lands, 1 a stride later): (metres ahead of the hips along the way
+    of travel, height, heel angle, toe angle)."""
+    down, sweep = g["down"], g["speed"] * g["down"] * GAIT_FRAMES / FPS
+    if u <= down:
+        v = u / down
+        # Flat (or on the toes) while the body passes over, then the heel peels up; the ball of the
+        # foot and the toes stay where they are.
+        pitch = mix(g["toe"][0], g["toe"][1], ease((v - 0.45) / 0.55) if g["toe"][1] >= g["toe"][0] else ease(v / 0.5))
+        return land - sweep * v, 0.0, pitch, 0.0
+    w = (u - down) / (1.0 - down)
+    # Lifts off still moving with the floor, and comes down already moving back with it (half its
+    # speed), so nothing jerks at either end.
+    slope = -g["carry"] * g["speed"] * (1.0 - down) * GAIT_FRAMES / FPS
+    w2, w3 = w * w, w * w * w
+    at = (2 * w3 - 3 * w2 + 1) * (land - sweep) + (w3 - 2 * w2 + w) * slope + (3 * w2 - 2 * w3) * land + (w3 - w2) * slope
+    height = g["lift"] * math.sin(math.pi * w ** 0.85) ** 1.25
+    if w < 0.28:
+        pitch = mix(g["toe"][1], g["kick"], ease(w / 0.28))
+    elif w < 0.85:
+        pitch = mix(g["kick"], g["toe"][0] - 8, ease((w - 0.28) / 0.57))
+    else:
+        pitch = mix(g["toe"][0] - 8, g["toe"][0], ease((w - 0.85) / 0.15))
+    toes = pitch * ease(w / 0.2) * (1.0 - ease((w - 0.8) / 0.2))
+    return at, height, pitch, toes
+
+
+def gait_legs(p, t, kind, way):
+    """Both legs for one frame of a gait travelling along way; the pelvis's own ride goes with it."""
+    g = GAITS[kind]
+    # The hips are lowest as each foot takes the weight, half-way through its time on the floor.
+    p.move("pelvis", DOWN * (g["drop"] + g["bob"] * math.cos(2 * TAU * (t - 0.25 - g["down"] / 2))))
+    for side, lands, outward in (("l", 0.25, 1.0), ("r", 0.75, -1.0)):
+        leading = way.dot(LEFT) * outward > 0
+        at, height, pitch, toes = foot_path(g, (t - lands) % 1.0, g["land"][0 if leading or kind != "side" else 1])
+        rest = p.rig.data.bones["ball_" + side].head_local
+        if kind == "side":
+            # The trailing foot passes a little behind the leading one.
+            ball = way * at + FWD * (0.17 if leading else 0.07)
+        else:
+            ball = way * at + LEFT * (outward * (0.095 if kind == "run" else 0.13))
+        ball.z = rest.z + height
+        ankle = ball + Quaternion(LEFT, math.radians(pitch)) @ (p.rig.data.bones["foot_" + side].head_local - rest)
+        solve_leg(p, side, ankle, pitch, toes)
+
+
+def aim_arms(p, t):
+    """The right arm on target with only the bob of the stride in it; the left swings for balance."""
+    a = wave(t, 1, 0.06)
+    p.hand("r", "gun")
+    fingers_alive(p, "l", "relaxed", t, cycles=2)
+    p.swing("upperarm_l", FWD, -28 * a).swing("lowerarm_l", FWD, 55 + 15 * max(0.0, -a))
+    p.swing("upperarm_r", FWD, 88 + 2 * math.cos(2 * TAU * t)).swing("upperarm_r", LEFT, 6).twist("spine_02", 14)
+
+
+def run_cycle(p, t, lean, aim=False):
+    """The run: the hips drop as each foot takes the weight, sway over it and twist with the leg
+    that swings through; the shoulders twist the other way; the arms swing a beat behind the legs;
+    the head stays steady on the target."""
     s = wave(t)
-    # Legs: a pure sine plus a little of its octave, so the push-off is quicker than the swing.
-    thigh = 36 * s + 5 * wave(t, 2, 0.1)
-    p.swing("thigh_l", FWD, thigh).swing("thigh_r", FWD, -thigh)
-    # The knee folds most as the leg recovers (swings forward), a beat after the push.
-    p.swing("calf_l", BACK, 14 + 64 * max(0.0, -wave(t, 1, 0.07)))
-    p.swing("calf_r", BACK, 14 + 64 * max(0.0, wave(t, 1, 0.07)))
-    # Toes up as the foot reaches forward, pointed as it pushes off behind.
-    p.swing("foot_l", UP, 12 * max(0.0, s) - 10 * max(0.0, -wave(t, 1, -0.1)))
-    p.swing("foot_r", UP, 12 * max(0.0, -s) - 10 * max(0.0, wave(t, 1, -0.1)))
-    # Hips: down on each landing (2.5 cm), over the standing foot (1.5 cm), turning with the legs.
-    drop = 0.5 * (1.0 - math.cos(2 * TAU * t))  # 0 at the passing pose, 1 at each landing
-    p.move("pelvis", DOWN * (0.025 * drop) + LEFT * (0.015 * s))
+    drop = 0.5 * (1.0 + math.cos(2 * TAU * (t - 0.25 - GAITS["run"]["down"] / 2)))
+    p.move("pelvis", LEFT * (0.015 * wave(t, 1, 0.1)))
     p.twist("pelvis", -7 * s)
     # Shoulders against the hips, a touch late; the head turns back so the eyes stay forward.
     p.swing("spine_01", FWD, lean + 2.5 * drop)
     p.twist("spine_02", 9 * wave(t, 1, 0.04))
     p.twist("head", -4 * wave(t, 1, 0.06))
     p.swing("head", BACK, lean * 0.6 + 1.5 * drop)
-    if arms:
+    if aim:
+        aim_arms(p, t)
+    else:
         a = wave(t, 1, 0.06)
+        fingers_alive(p, "l", "relaxed", t, cycles=2)
+        fingers_alive(p, "r", "relaxed", t, cycles=2)
         p.swing("upperarm_l", FWD, -32 * a).swing("upperarm_r", FWD, 32 * a)
         # Elbows bend more as the arm comes forward; the hands trail a little more.
         p.swing("lowerarm_l", FWD, 55 + 18 * max(0.0, -a)).swing("lowerarm_r", FWD, 55 + 18 * max(0.0, a))
         p.swing("hand_l", FWD, -6 * wave(t, 1, 0.14)).swing("hand_r", FWD, 6 * wave(t, 1, 0.14))
+    gait_legs(p, t, "run", FWD)
 
 
-def strafe(p, t, direction):
-    """A sidestep cycle toward direction (LEFT or RIGHT): the legs open and close sideways, the
-    hips sway onto the leading foot and dip as each foot lands."""
+def backpedal(p, t, aim=False):
+    """Backing away in quick, low steps on the toes, the chest and eyes still on the target, the
+    arms up and working for balance."""
     s = wave(t)
-    lead, trail = ("l", "r") if direction is LEFT else ("r", "l")
-    p.swing("thigh_" + lead, direction, 24 * max(0.0, s)).swing("thigh_" + trail, direction, -15 * max(0.0, -s))
-    p.swing("calf_" + lead, BACK, 10 + 32 * max(0.0, wave(t, 1, 0.06))).swing("calf_" + trail, BACK, 10 + 32 * max(0.0, -wave(t, 1, 0.06)))
-    p.swing("thigh_l", FWD, 6).swing("thigh_r", FWD, 6)
-    drop = 0.5 * (1.0 - math.cos(2 * TAU * t))
-    p.move("pelvis", DOWN * (0.02 * drop) + direction * (0.02 * s))
-    p.swing("upperarm_l", LEFT, 8 + 3 * wave(t, 1, 0.1)).swing("upperarm_r", RIGHT, 8 - 3 * wave(t, 1, 0.1))
-    p.swing("lowerarm_l", FWD, 30).swing("lowerarm_r", FWD, 30)
-    p.swing("spine_01", direction, 4 * wave(t, 1, 0.05)).swing("spine_01", FWD, 6)
-    p.swing("head", direction, -3 * wave(t, 1, 0.08))  # the head stays level
+    drop = 0.5 * (1.0 + math.cos(2 * TAU * (t - 0.25 - GAITS["back"]["down"] / 2)))
+    p.move("pelvis", LEFT * (0.02 * wave(t, 1, 0.1)))
+    p.twist("pelvis", 6 * s)
+    p.swing("spine_01", FWD, 9 + 2 * drop)
+    p.twist("spine_02", -8 * wave(t, 1, 0.05))
+    p.swing("head", BACK, 7 + drop)
+    if aim:
+        aim_arms(p, t)
+    else:
+        a = wave(t, 1, 0.08)
+        fingers_alive(p, "l", "relaxed", t, cycles=2)
+        fingers_alive(p, "r", "relaxed", t, cycles=2)
+        p.swing("upperarm_l", FWD, 14 + 16 * a).swing("upperarm_r", FWD, 14 - 16 * a)
+        p.swing("upperarm_l", LEFT, 12 + 3 * drop).swing("upperarm_r", RIGHT, 12 + 3 * drop)
+        p.swing("lowerarm_l", FWD, 66 + 10 * a).swing("lowerarm_r", FWD, 66 - 10 * a)
+    gait_legs(p, t, "back", BACK)
+
+
+def sidestep(p, t, direction, aim=False):
+    """A quick sidestep: the leading foot reaches out, the trailing foot closes behind it, the body
+    tips into the move and the arms ride out for balance."""
+    lead = 1.0 if direction is LEFT else -1.0
+    drop = 0.5 * (1.0 + math.cos(2 * TAU * (t - 0.25 - GAITS["side"]["down"] / 2)))
+    p.move("pelvis", direction * (0.02 * lead * wave(t, 1, 0.1)))
+    p.swing("spine_01", direction, 5 + 2.5 * lead * wave(t, 1, 0.05)).swing("spine_01", FWD, 9 + 2 * drop)
+    p.twist("spine_02", 5 * wave(t, 1, 0.08))
+    p.swing("head", direction, -4 - 2 * lead * wave(t, 1, 0.08)).swing("head", BACK, 6)  # the head stays level
+    if aim:
+        aim_arms(p, t)
+    else:
+        a = wave(t, 1, 0.1)
+        fingers_alive(p, "l", "relaxed", t, cycles=2)
+        fingers_alive(p, "r", "relaxed", t, cycles=2)
+        p.swing("upperarm_l", LEFT, 16 + 6 * a).swing("upperarm_r", RIGHT, 16 - 6 * a)
+        p.swing("upperarm_l", FWD, 8 + 10 * a).swing("upperarm_r", FWD, 8 - 10 * a)
+        p.swing("lowerarm_l", FWD, 58 + 8 * a).swing("lowerarm_r", FWD, 58 - 8 * a)
+    gait_legs(p, t, "side", direction)
+
+
+def foot_speeds(rig):
+    """Measures each gait clip as it will be played: the ball of the foot's speed over the floor
+    while it is down (cm/s, straight lines between the keys), and the most it strays from that.
+    build_shadow.py writes them to shadow_report.json."""
+    speeds = {}
+    for name, (frames, _, _) in CLIPS.items():
+        if frames != GAIT_FRAMES:
+            continue
+        path = {"l": [], "r": []}
+        for f in range(frames + 1):
+            pose_at(rig, name, f % frames)
+            for side in path:
+                path[side].append(rig.pose.bones["ball_" + side].head.copy())
+        kind = "run" if name.startswith("Run") else "back" if name.startswith("Back") else "side"
+        steps = []
+        for side, lands in (("l", 0.25), ("r", 0.75)):
+            first = math.ceil(lands * frames - 1e-6)
+            last = math.floor((lands + GAITS[kind]["down"]) * frames + 1e-6)
+            for f in range(first, last):
+                d = path[side][(f + 1) % frames] - path[side][f % frames]
+                steps.append(math.hypot(d.x, d.y) * FPS * 100)
+        speeds[name] = (sum(steps) / len(steps), max(abs(v - sum(steps) / len(steps)) for v in steps))
+    return speeds
 
 
 # ---- Clips: name: (frames, loop, function(pose, frame, frames)) ----
@@ -258,10 +423,7 @@ def _idle(p, f, n):
 
 
 def _run(p, f, n):
-    t = f / n
-    fingers_alive(p, "l", "relaxed", t)
-    fingers_alive(p, "r", "relaxed", t)
-    run_cycle(p, t, 10)
+    run_cycle(p, f / n, 10)
 
 
 def _windup_red(p, f, n):
@@ -438,30 +600,11 @@ def _bounce(p, f, n):
     p.swing("spine_01", FWD, 8 * legs)
 
 
-def _strafe_left(p, f, n):
-    t = f / n
-    fingers_alive(p, "l", "relaxed", t)
-    fingers_alive(p, "r", "relaxed", t)
-    strafe(p, t, LEFT)
+# The aiming versions carry the Finger Gun level whichever way the legs go (the Green Eye shoots on
+# the run; so does the player).
 
-
-def _strafe_right(p, f, n):
-    t = f / n
-    fingers_alive(p, "l", "relaxed", t)
-    fingers_alive(p, "r", "relaxed", t)
-    strafe(p, t, RIGHT)
-
-
-def _run_shoot(p, f, n):
-    # Running while aiming the Finger Gun (the Green Eye shoots on the run; so does the player):
-    # the legs run, the aiming arm stays on target with only the bob of the stride in it.
-    t = f / n
-    p.hand("r", "gun")
-    fingers_alive(p, "l", "relaxed", t)
-    run_cycle(p, t, 6, arms=False)
-    a = wave(t, 1, 0.06)
-    p.swing("upperarm_l", FWD, -28 * a).swing("lowerarm_l", FWD, 55 + 15 * max(0.0, -a))
-    p.swing("upperarm_r", FWD, 88 + 2 * math.cos(2 * TAU * t)).swing("upperarm_r", LEFT, 6).twist("spine_02", 14)
+def _travel(fn, *args, **kwargs):
+    return lambda p, f, n: fn(p, f / n, *args, **kwargs)
 
 
 def _parry(p, f, n):
@@ -536,7 +679,7 @@ def _fp_defend(p, f, n):
 
 CLIPS = {
     "Idle": (90, True, _idle),
-    "Run": (20, True, _run),
+    "Run": (GAIT_FRAMES, True, _run),
     "WindUpRed": (15, False, _windup_red),
     "LungeRed": (12, False, _lunge_red),
     "WindUpGreen": (18, False, _windup_green),
@@ -550,11 +693,15 @@ CLIPS = {
     "Death": (22, False, _death),
     "Transition": (20, True, _transition),
     "Bounce": (8, False, _bounce),
-    "StrafeLeft": (20, True, _strafe_left),
-    "StrafeRight": (20, True, _strafe_right),
-    "RunShoot": (20, True, _run_shoot),
+    "StrafeLeft": (GAIT_FRAMES, True, _travel(sidestep, LEFT)),
+    "StrafeRight": (GAIT_FRAMES, True, _travel(sidestep, RIGHT)),
+    "RunShoot": (GAIT_FRAMES, True, _travel(run_cycle, 6, aim=True)),
     "Parry": (6, False, _parry),
     "Hurt": (9, False, _hurt),
+    "Backpedal": (GAIT_FRAMES, True, _travel(backpedal)),
+    "BackpedalShoot": (GAIT_FRAMES, True, _travel(backpedal, aim=True)),
+    "StrafeLeftShoot": (GAIT_FRAMES, True, _travel(sidestep, LEFT, aim=True)),
+    "StrafeRightShoot": (GAIT_FRAMES, True, _travel(sidestep, RIGHT, aim=True)),
     "FPIdle": (90, True, _fp_idle),
     "FPShootR": (8, False, _fp_shot("r")),
     "FPShootL": (8, False, _fp_shot("l")),

@@ -127,8 +127,10 @@ private:
 	void UpdateBody(double Now);
 	/** Section 15's warnings: low ammo, low health, Rage ready, each once as it happens. */
 	void UpdateWarnings();
-	/** The muzzle star and, on a hit, the ink splash (section 14's effects). */
-	void ShotEffects(const struct FGPShotResult& Result, bool bCannon);
+	/** The muzzle star, the dash of the shot, and ink where it lands (section 14's effects). */
+	void ShotEffects(const struct FGPShotResult& Result, bool bCannon, bool bLeft);
+	/** The end of the pointing finger, in the world. */
+	FVector Fingertip(bool bLeft) const;
 	void UpdateAimCover();
 	void UpdateBot(double Now);
 	/** Stick aim assist (section 17): slowdown near a Shadow, a pull while moving, airborne magnetism. */
@@ -177,10 +179,6 @@ private:
 	TObjectPtr<class USkeletalMeshComponent> LeftForearm;
 	UPROPERTY(VisibleAnywhere, Category = "Hands")
 	TObjectPtr<class USkeletalMeshComponent> RightHand;
-	UPROPERTY(VisibleAnywhere, Category = "Hands")
-	TObjectPtr<UStaticMeshComponent> MuzzleStar;
-	UPROPERTY(VisibleAnywhere, Category = "Hands")
-	TObjectPtr<UStaticMeshComponent> CannonRing;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UGPInput> Input;
@@ -227,8 +225,6 @@ private:
 	double LastParryRealTime = -1e9;
 	double LastHurtRealTime = -1e9;
 	int32 ParryChain = 0;
-	double MuzzleUntil = 0.0;
-	double CannonUntil = 0.0;
 	double ForearmFlashUntil = 0.0;
 	float FovPunch = 0.f;
 	bool bAimBlocked = false;

@@ -5,9 +5,11 @@
 #include "Audio/GPAudio.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "GunParry.h"
 #include "HAL/FileManager.h"
@@ -161,6 +163,7 @@ void UGPMotionProbe::SampleShadows(const UWorld& World, double GameDt)
 			Tracks.Head.Name = FString::Printf(TEXT("%s head"), ProbeKind(Shadow->GetKind()));
 			Tracks.Hand.Name = FString::Printf(TEXT("%s right hand"), ProbeKind(Shadow->GetKind()));
 			Tracks.Head.bShadow = Tracks.Hand.bShadow = true;
+			Tracks.Kind = Shadow->GetKind();
 		}
 		const FTransform Body = Shadow->GetActorTransform();
 		const USkeletalMeshComponent* Mesh = Shadow->GetLook().Body;
@@ -169,6 +172,37 @@ void UGPMotionProbe::SampleShadows(const UWorld& World, double GameDt)
 		const double Dt = Tracks.Head.Samples.empty() ? 0.0 : GameDt;
 		Tracks.Head.Samples.push_back(ProbeSample(Body.InverseTransformPosition(Mesh->GetBoneLocation(TEXT("head"))), Dt, Clip, bImpulse));
 		Tracks.Hand.Samples.push_back(ProbeSample(Body.InverseTransformPosition(Mesh->GetBoneLocation(TEXT("hand_r"))), Dt, Clip, bImpulse));
+
+		// The feet, in the world, while a run, sidestep or backpedal carries the body along.
+		const double Speed = Shadow->GetVelocity().Size2D();
+		const bool bTravelling = Speed > 200.0 && FGPShadowLook::IsTravel(Shadow->GetLook().Current) && Shadow->GetCharacterMovement()->IsMovingOnGround();
+		if (bTravelling)
+		{
+			if (!Tracks.bTravelling || Tracks.TravelClip != Clip)
+			{
+				Tracks.Change = Tracks.bTravelling ? -2 : -1;
+				Tracks.ClipTime = 0.0;
+			}
+			Tracks.ClipTime += GameDt;
+			Tracks.TravelClip = Clip;
+			const double Scale = Shadow->GetActorScale3D().Z;
+			const double Floor = Shadow->GetActorLocation().Z - Shadow->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+			const FName Balls[2] = {TEXT("ball_l"), TEXT("ball_r")};
+			for (int32 Foot = 0; Foot < 2; ++Foot)
+			{
+				const FVector Ball = Mesh->GetBoneLocation(Balls[Foot]);
+				GP::Motion::FFootSample S;
+				S.X = Ball.X;
+				S.Y = Ball.Y;
+				S.Height = (Ball.Z - Floor) / Scale;
+				S.Dt = Tracks.bTravelling ? GameDt : 0.0;
+				S.BodySpeed = Speed;
+				S.Tag = Tracks.ClipTime < 0.2 ? Tracks.Change : Clip;
+				Tracks.Feet[Foot].push_back(S);
+			}
+			TravelTime[static_cast<int32>(Tracks.Kind)] += GameDt;
+		}
+		Tracks.bTravelling = bTravelling;
 	}
 	// A Shadow that died or rose no longer: its tracks are complete.
 	for (auto It = Shadows.CreateIterator(); It; ++It)
@@ -177,6 +211,7 @@ void UGPMotionProbe::SampleShadows(const UWorld& World, double GameDt)
 		{
 			Close(It.Value().Head);
 			Close(It.Value().Hand);
+			CloseFeet(It.Value());
 			It.RemoveCurrent();
 		}
 	}
@@ -238,6 +273,16 @@ void UGPMotionProbe::Close(FTrack& Track)
 	Track.Samples.clear();
 }
 
+void UGPMotionProbe::CloseFeet(FShadowTracks& Tracks)
+{
+	// The ball of the foot rests 0.9 cm up; 3 cm allows for the bend of the clip between its keys.
+	for (std::vector<GP::Motion::FFootSample>& Foot : Tracks.Feet)
+	{
+		Slides[static_cast<int32>(Tracks.Kind)].Add(GP::Motion::FootSlide(Foot, 3.0, &SlidesByClip));
+		Foot.clear();
+	}
+}
+
 void UGPMotionProbe::WriteReport()
 {
 	if (bReported)
@@ -251,6 +296,7 @@ void UGPMotionProbe::WriteReport()
 	{
 		Close(Pair.Value.Head);
 		Close(Pair.Value.Hand);
+		CloseFeet(Pair.Value);
 	}
 	Shadows.Reset();
 	ShadowSpeedP95.Sort();
@@ -259,6 +305,19 @@ void UGPMotionProbe::WriteReport()
 	Text += FString::Printf(TEXT("pops: hands %d, shadows %d\n"), HandPops, ShadowPops);
 	Text += FString::Printf(TEXT("shadow footsteps played: %d\n"), UGPAudio::GetStepsPlayed());
 	Text += FString::Printf(TEXT("liveliness (95th percentile speed): hands %.0f cm/s, shadows %.0f cm/s (median of tracks)\n"), HandSpeedP95, MedianShadowP95);
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		const GP::Motion::FFootSlide& Slide = Slides[Index];
+		if (Slide.Plants > 0)
+		{
+			Text += FString::Printf(TEXT("feet, %s: %.1f s travelling, %d plants, slid %.1f cm per plant, %.0f%% of the body's own movement\n"),
+				ProbeKind(static_cast<EGPShadowKind>(Index)), TravelTime[Index], Slide.Plants, Slide.PerPlant(), 100.0 * Slide.Share());
+		}
+	}
+	for (const auto& [Clip, Slide] : SlidesByClip)
+	{
+		Text += FString::Printf(TEXT("  %s: %.1f s planted, slid %.0f%%\n"), Clip == -1 ? TEXT("setting off") : Clip == -2 ? TEXT("changing way") : FGPShadowLook::ClipName(static_cast<EGPClip>(Clip)), Slide.PlantedTime, 100.0 * Slide.Share());
+	}
 	for (const FFound& Found : Worst)
 	{
 		Text += TEXT("  ") + Found.Text + TEXT("\n");
