@@ -14,6 +14,8 @@
  *   -GPShotOnWindUp         take the capture instead when a Shadow within 8 m is 80% through a wind-up
  *   -GPShotUI               include the HUD in the capture (default: overlay hidden)
  *   -GPShotDelay=<s>        seconds to wait after the scene is ready (default 2)
+ *   -GPViews=<file>         with -GPShot: look through a list of cameras instead of the player's eyes, one
+ *                           per line (x y z pitch yaw fov), and save <shot>_00.png, _01.png ...
  *   -GPFrameStats=<file>    frame and GPU times, one row per frame, from ready + 2 s until quit
  *   -GPQuitAfter=<s>        quit this long after the scene is ready (and after the capture)
  *   -GPTimeout=<s>          quit regardless after this long (default 900)
@@ -44,6 +46,19 @@ private:
 	void OnScreenshot(int32 Width, int32 Height, const TArray<FColor>& Colors);
 	void WriteSwatches(int32 Width, int32 Height) const;
 	void Finish(const TCHAR* Outcome);
+
+	/** Steps through the -GPViews cameras; true once every one has been captured (or there are none). */
+	bool TickViews(UWorld& World, double Now);
+	struct FView
+	{
+		FVector Location;
+		FRotator Rotation;
+		float Fov;
+	};
+	TArray<FView> Views;
+	int32 NextView = 0;
+	double ViewSetAt = -1.0;
+	FString ViewBase; // the shot path the numbers are added to
 
 	bool bActive = false;
 	FString ShotPath;

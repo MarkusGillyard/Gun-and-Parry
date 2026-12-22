@@ -128,7 +128,7 @@ private:
 	/** Section 15's warnings: low ammo, low health, Rage ready, each once as it happens. */
 	void UpdateWarnings();
 	/** The muzzle star, the dash of the shot, and ink where it lands (section 14's effects). */
-	void ShotEffects(const struct FGPShotResult& Result, bool bCannon, bool bLeft);
+	void ShotEffects(const struct FGPShotResult& Shot, bool bCannon, bool bLeft);
 	/** The end of the pointing finger, in the world. */
 	FVector Fingertip(bool bLeft) const;
 	void UpdateAimCover();

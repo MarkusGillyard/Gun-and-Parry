@@ -709,8 +709,23 @@ FVector AGPCharacter::Fingertip(bool bLeft) const
 	return Joint + (Joint - Before).GetSafeNormal() * 3.f;
 }
 
-void AGPCharacter::ShotEffects(const FGPShotResult& Result, bool bCannon, bool bLeft)
+void AGPCharacter::ShotEffects(const FGPShotResult& Shot, bool bCannon, bool bLeft)
 {
+	// What the shot did was decided against the plain blocks everything collides with; what it marks is
+	// the stone you see: the back of a niche, a rib overhead, the moulding in front of the wall.
+	FGPShotResult Result = Shot;
+	if (!Result.bHit)
+	{
+		const FVector From = Weapon->GetChestPoint();
+		FHitResult Seen;
+		FCollisionQueryParams Query(SCENE_QUERY_STAT(GPShotMark), true, this);
+		if (GetWorld()->LineTraceSingleByChannel(Seen, From, Result.End + (Result.End - From).GetSafeNormal() * 160.f, GPCollision::Stone, Query))
+		{
+			Result.End = Seen.ImpactPoint;
+			Result.Normal = Seen.ImpactNormal;
+			Result.bSurface = true;
+		}
+	}
 	UGPEffectsSubsystem* Effects = GetWorld()->GetSubsystem<UGPEffectsSubsystem>();
 	if (!Effects)
 	{
