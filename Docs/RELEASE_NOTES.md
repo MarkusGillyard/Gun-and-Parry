@@ -6,6 +6,22 @@ This file ships beside every release package. `VERSION.txt` next to it names the
 `SHA256SUMS` lists a checksum for every file. Full evidence is in `Docs/Validation.md` in the
 repository.
 
+## 0.14.0: new music (2026-12-22)
+
+- **A new score, played by real instruments.** Recorded strings, horns, trombones, trumpets, timpani,
+  harp, organ, bells and a choir replace the old synthetic ones.
+- **The fight has a full piece of music:** 1 minute 44 seconds in ten parts, with a quiet stretch in the
+  middle, before it comes round again. It used to repeat every 21 seconds.
+- **A Boss brings the weight:** low brass, organ, men's voices, war drums and a gong. **Rage brings the
+  fury:** the full choir, trumpets, bells and racing violins. Both still come in on the beat.
+- **A new theme for the title:** a lone violin over a harp, then the choir. It is the fight's tune, slow.
+- A run opens on the music's first stroke, where the old music faded in.
+- **Fixed: the Boss and Rage music played out of step.** Each started from its beginning whenever it came
+  in, over whatever bar the rest had reached. All the layers now share every bar.
+- **Fixed: the loudest moments distorted.** When shots, a Boss and the music peaked together the sound
+  could clip. The whole mix now stops just under full level.
+- The Credits page fits its longer list.
+
 ## 0.13.0: the Undercroft in stone (2026-12-22)
 
 - **The arena is a real place.** The grey blocks are gone: the Undercroft is now cut stone, drawn in

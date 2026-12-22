@@ -47,7 +47,11 @@ launch.
   where you die every time with no chance to react is worth noting.
 - [ ] **Rage:** does it feel strong? Is 5x reachable?
 - [ ] **Bounce:** is the jump fun on the 500th time?
-- [ ] **Sounds and music:** too loud, too quiet, annoying?
+- [ ] **Music (0.14.0):** all new, and no one has heard it yet. Does it fit the fight? Too busy under
+  the shooting, or too loud? Does a Boss sound heavier and Rage wilder? Is the title theme right?
+  Which part do you like least? To change it yourself, open `SourceArt/Audio/Music/GunParry-Fight.mmp`
+  or `GunParry-Menu.mmp` in LMMS.
+- [ ] **Sounds:** too loud, too quiet, annoying?
 
 Most of these are numbers in `Content/GunParry/Data/DA_Tuning` (Appendix A). Tell Claude what felt
 wrong and it can suggest a change, or open the asset in the editor and try values yourself.

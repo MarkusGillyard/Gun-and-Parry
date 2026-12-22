@@ -1,7 +1,7 @@
 # Builds the M1 assets from text: imports the sounds and builds L_M1Room.
 # Copyright 2026-2027 Cinqic. All rights reserved.
 #
-#   python3 -I Tools/audio/make_sounds.py && python3 -I Tools/audio/make_music.py
+#   python3 -I Tools/audio/make_sounds.py && Tools/audio/numpy_python.sh Tools/audio/make_music.py
 #   Tools/ue.sh editor_py Tools/editor/build_m1.py
 #
 # L_M1Room (section 21, M1: "one room"): a 24 x 24 m room, pale where you fight (chalk floor and

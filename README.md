@@ -69,6 +69,16 @@ Tools/ue.sh editor_py Tools/editor/build_undercroft.py meshes materials level
 Tools/ue.sh package_linux Shipping && Tools/make_release.sh Shipping
 ```
 
+The music is written in `Tools/audio/score.py` and played by LMMS with recorded instruments:
+
+```bash
+python3 -I Tools/audio/get_orchestra.py                      # once: the recordings, 2 GB, to Cinqic Storage
+Tools/audio/numpy_python.sh Tools/audio/build_orchestra.py   # once: the instruments LMMS plays
+Tools/audio/numpy_python.sh Tools/audio/make_music.py        # one minute: LMMS projects and the four loops
+Tools/audio/numpy_python.sh Tools/audio/check_music.py       # beat, tuning, chords, loop seams
+Tools/ue.sh editor_py Tools/editor/import_audio.py S_Music_Base S_Music_Boss S_Music_Rage S_Music_Menu
+```
+
 Heavy jobs (builds, shader compiles, cooks, packaging, game runs) refuse to start while a language
 model server or training job is running: one heavy job at a time on FLOWBOX. The derived-data
 cache, staging and packages go to `/media/cinqic/Cinqic Storage/GunParry/`; intermediates stay in

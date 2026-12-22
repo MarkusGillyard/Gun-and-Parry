@@ -9,13 +9,14 @@
 
 namespace
 {
-	// Tools/audio/make_music.py: 138 BPM, so changes land on the beat.
+	// Tools/audio/score.py: the fight is written at 138 BPM, so changes land on the beat.
 	constexpr double MusicBeat = 60.0 / 138.0;
 	constexpr float MusicFade = 0.6f;     // seconds for a layer to fade fully in or out
+	constexpr float MusicOpening = 0.04f; // the base layer comes in at once: a run opens with its first stroke
 	constexpr double MusicDuckTime = 0.45; // real seconds the music dips after a wind-up cue
 	constexpr float MusicDuck = 0.6f;
 	// The mix: wind-ups and the parry first, music last (section 15).
-	const float MusicLayerGain[FGPMusic::LayerCount] = {0.55f, 0.42f, 0.36f, 0.42f};
+	const float MusicLayerGain[FGPMusic::LayerCount] = {0.70f, 0.44f, 0.40f, 0.45f}; // menu, base, Boss, Rage
 	const TCHAR* const MusicAssets[FGPMusic::LayerCount] = {TEXT("S_Music_Menu"), TEXT("S_Music_Base"), TEXT("S_Music_Boss"), TEXT("S_Music_Rage")};
 
 	bool MusicIsRun(EGPMusicMood Mood) { return Mood != EGPMusicMood::Menu; }
@@ -107,9 +108,9 @@ void FGPMusic::Tick(UObject* Owner, EGPMusicMood Mood, bool bBoss, bool bPaused,
 		Target[Boss] = bAppliedBoss ? 1.f : 0.f;
 		Target[Rage] = Applied == EGPMusicMood::Rage ? 1.f : 0.f;
 	}
-	const float Step = RealDelta / MusicFade;
 	for (int32 Index = 0; Index < LayerCount; ++Index)
 	{
+		const float Step = RealDelta / (Index == Base && Target[Base] > 0.f ? MusicOpening : MusicFade);
 		Gain[Index] = FMath::Clamp(Gain[Index] + FMath::Clamp(Target[Index] - Gain[Index], -Step, Step), 0.f, 1.f);
 	}
 	const float WantDuck = RealNow - UGPAudio::GetLastDangerTime() < MusicDuckTime ? MusicDuck : 1.f;

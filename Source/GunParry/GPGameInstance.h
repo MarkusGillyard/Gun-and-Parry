@@ -10,6 +10,7 @@ class UDataTable;
 class UGPTuning;
 class UMaterialInterface;
 class UMaterialParameterCollection;
+class USubmixEffectDynamicsProcessorPreset;
 
 /**
  * Owns the game's data references (set in Config/DefaultGame.ini) and applies the frame cap.
@@ -24,6 +25,7 @@ class GUNPARRY_API UGPGameInstance : public UGameInstance
 
 public:
 	virtual void Init() override;
+	virtual void OnStart() override;
 
 	const UGPTuning* GetTuning() const;
 	const UDataTable* GetWaveTable() const;
@@ -50,4 +52,7 @@ private:
 	mutable TObjectPtr<UGPTuning> CachedTuning;
 	UPROPERTY(Transient)
 	mutable TObjectPtr<UGPTuning> FallbackTuning;
+	/** Holds the whole mix just under full scale, so shots, a Boss and the score together never clip. */
+	UPROPERTY(Transient)
+	TObjectPtr<USubmixEffectDynamicsProcessorPreset> OutputLimiter;
 };

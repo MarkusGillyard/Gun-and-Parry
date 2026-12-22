@@ -18,8 +18,9 @@ enum class EGPMusicMood : uint8
 };
 
 /**
- * The adaptive score (section 15; Tools/audio/make_music.py). Three game layers of one length
- * start together and keep playing in sync; the mood only fades them in and out, and every change
+ * The adaptive score (section 15; Tools/audio/score.py). Three game layers of one length
+ * start together and keep playing in sync, silent or not (the sound waves are set to play when
+ * silent; Tools/editor/import_audio.py); the mood only fades them in and out, and every change
  * waits for the next beat. A separate menu theme. Music ducks briefly when a wind-up sounds, is
  * filtered down on death and in the pause menu, and keeps playing while the game is paused.
  * Owned by the player controller (its components belong to its world).

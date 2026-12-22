@@ -2,7 +2,7 @@
 # Undercroft greybox (First Direction section 12).
 # Copyright 2026-2027 Cinqic. All rights reserved.
 #
-#   python3 -I Tools/audio/make_sounds.py && python3 -I Tools/audio/make_music.py
+#   python3 -I Tools/audio/make_sounds.py && Tools/audio/numpy_python.sh Tools/audio/make_music.py
 #   Tools/ue.sh editor_py Tools/editor/build_game.py
 #
 # The Undercroft, about 40 x 40 m, pale where you fight and black where you don't:

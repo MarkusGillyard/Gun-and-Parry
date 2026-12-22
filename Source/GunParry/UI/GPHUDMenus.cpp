@@ -157,6 +157,16 @@ void AGPHUD::DrawMenu()
 	if (bPage)
 	{
 		float LineY = H * 0.225f;
+		Y = H - 168.f * S;
+		// The credits close up when there are many, so they always end above BACK.
+		int32 Names = 0;
+		float Rest = 0.f;
+		for (const FGPPageLine& Line : Controller->GetPageLines())
+		{
+			Names += Line.Right.IsEmpty() ? 0 : 1;
+			Rest += Line.Right.IsEmpty() ? (Line.bDim ? 23.f : 54.f) * S : 0.f;
+		}
+		const float NameStep = FMath::Min(59.f * S, (Y - 24.f * S - LineY - Rest) / FMath::Max(1, Names));
 		for (const FGPPageLine& Line : Controller->GetPageLines())
 		{
 			if (Line.Right.IsEmpty())
@@ -170,7 +180,7 @@ void AGPHUD::DrawMenu()
 				// Who, under what: some of these names are long.
 				Type(Line.Left, X, LineY, 14.f * S, GPHud::Grey, EFace::Sans, 0.f, 90.f);
 				Type(Line.Right, X, LineY + 19.f * S, 20.f * S, GPHud::Chalk, EFace::Sans);
-				LineY += 59.f * S;
+				LineY += NameStep;
 			}
 			else
 			{
@@ -180,7 +190,6 @@ void AGPHUD::DrawMenu()
 				LineY += (bLarge ? 62.f : 38.f) * S;
 			}
 		}
-		Y = H - 168.f * S;
 	}
 
 	if (bList)

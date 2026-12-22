@@ -675,7 +675,7 @@ What still separates it from a big-budget game, in order:
    stills and the logo.
 2. **Playtesting.** Difficulty and feel have been tuned by numbers and one short play.
 3. **The music** is composed for the game but played by a small General MIDI soundfont. Better
-   sampled instruments would be heard at once.
+   sampled instruments would be heard at once. (Done in 0.14.0, below.)
 4. **The animation** is keyframed in code. It is clean now, but a hand animator or motion capture
    would give it more weight and character.
 5. **Scale:** one arena and three kinds of enemy. That is the game's chosen size, not a fault.
@@ -688,3 +688,37 @@ pops, Red Eyes 14% and Green Eyes 18% sliding, GPU p99 4.78 ms, memory 1,400 MB 
 launch went title, Settings, back, Play: exit 0, its only three long frames (84 to 115 ms) match the
 three screenshots it took. The cursor is in the package. The bot did not die in the fight, so the
 replay check above is from the editor build only.
+
+## 0.14.0: new music (2026-12-22)
+
+Markus: "Improve the music", and "I added an music app on my PC for you to create music from scratch".
+The app is LMMS. Both pieces were written for the game (`Tools/audio/score.py`), saved as LMMS projects
+(`SourceArt/Audio/Music/*.mmp`) and rendered by LMMS with recorded instruments.
+
+| Check | How | Result |
+|---|---|---|
+| Rules | `Tests/Core/run.sh` | 336 checks, 0 failed. |
+| Engine tests | `Tools/ue.sh run_tests` | 9 of 9 pass. New: the fight's layers are equally long, a whole number of bars, and keep playing while silent. It failed before the fix below. |
+| The score on paper | `make_music.py --check` | No note outside its instrument's range. The only clashes left are passing notes and two chords meant to rub (bars 14 and 54). |
+| The four loops | `check_music.py`: beat, tuning, chords, loop point | Attacks land 8 to 22 ms after the beat; tuning within 3.3 cents; the written chord is the best fit in 263 of 272 bars, counting each layer; no step at the loop points; the three fight layers are equally long. |
+| Level against 0.13.0 | loudness at the game's own volumes | Within 0.5 LU in every mood, so the balance with the shots is unchanged. |
+| The layers in a fight | 125 s bot fight recorded from the game (`SDL_AUDIODRIVER=disk`), each layer then found in the recording by correlation | Base, Boss and Rage share one start time to 0.2 ms, each time one comes in and after the loop point. No gaps. |
+| The title theme | 106 s on the title, recorded the same way | Plays, and loops at 96 s without a gap. |
+| Clipping | 45 s bot fight, full mix recorded | Peaks at -0.7 dB. Before the limiter: +2.4 dB, over full scale in 0.6% of 10 ms slices. |
+| Frame rate | the same fight, 1920 x 1080, cap 120 | 5,161 frames, none over 50 ms; memory did not grow. |
+| Credits | captured and looked at | The longer list fits above BACK. The choir's CC BY credit is on it. |
+
+Three faults that recording and capturing the running game showed; the sound files alone could not:
+
+1. **The Boss and Rage layers were out of step with the rest**, and had been since the layered music was
+   first added. Unreal stops a loop that is faded out and starts it from the top when it comes back.
+   Nobody noticed: the old layers were 21 s of similar bars. The music now plays while silent.
+2. **The mix clipped** when shots, a Boss and the music peaked together. There is now a limiter on the
+   output. It took three tries: `SetSettings()` before attaching is undone by the engine, and with any
+   attack time Unreal's limiter follows an average and lets peaks past by several dB. With none, and
+   4 ms of look-ahead, it holds.
+3. The Credits list had grown into the BACK button.
+
+Not verified: nobody has listened to this music. The checks say it is in tune, in time and in step, not
+that it is good; that is for Markus's ears. The choir and some tremolo notes waver by up to 0.4 of a
+semitone, as recorded singers and strings do. Only one computer has run it.
