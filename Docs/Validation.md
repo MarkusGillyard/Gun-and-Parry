@@ -722,3 +722,12 @@ Three faults that recording and capturing the running game showed; the sound fil
 Not verified: nobody has listened to this music. The checks say it is in tune, in time and in step, not
 that it is good; that is for Markus's ears. The choir and some tremolo notes waver by up to 0.4 of a
 semitone, as recorded singers and strings do. Only one computer has run it.
+
+Release: `GunParry-0.14.0-linux-x86_64` from `b785f83`, folder
+`release/b785f83174-20261222-161546/`, archive SHA-256
+`d2e087610ee410cbbedc0dbef60830ece648d818e73735da00cf1d0282a8bc08` (117 MB). Smoke test of the
+release itself (Shipping, 1920 x 1080, cap 120): a 40 s bot fight, exit 0, 4,560 frames, slowest
+8.35 ms, memory 1,461 MB and steady; its recorded sound peaks at -0.7 dB, with the Boss and Rage
+layers in step. The title theme plays, and the Credits page fits. GPU median 4.72 ms, p99 5.44 ms.
+That median is higher than the 3.50 ms noted for 0.13.0, but the 0.13.0 release run right beside it
+also gave 4.72 ms: the card was running at a lower clock, and the drawing did not change.
