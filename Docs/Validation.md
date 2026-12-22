@@ -630,3 +630,10 @@ carried along with the body.
 
 Not verified: nobody has watched the new running in motion, or heard the chip on a wall. A player who
 circles a Shadow will see the sidesteps more than the bot does.
+
+Release: `GunParry-0.12.0-linux-x86_64` from `b56f54c`, folder
+`release/b56f54c195-20261222-073549/`, archive SHA-256
+`a78f3659dbe56d7db450aa08f3cb306e2c4b960afeebd1b776e0f3500ab5c996` (101 MB). Smoke test of the
+release itself (Shipping, 1920 x 1080, 50 s, twice): exit 0, 0 pops, Red Eyes 15% and Green Eyes 18%
+sliding, waves replay identically. The first launch had 1 frame between 50 and 100 ms; the second had
+none, its slowest measured frame 8.35 ms.
