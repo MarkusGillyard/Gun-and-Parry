@@ -24,6 +24,20 @@ struct FGPRunStats
 	int32 Kills = 0;
 	int32 Deaths = 0;
 	int32 Retries = 0;
+
+	void Add(const FGPRunStats& Other)
+	{
+		Parries += Other.Parries;
+		Blocks += Other.Blocks;
+		HitsTaken += Other.HitsTaken;
+		Counters += Other.Counters;
+		CounterKills += Other.CounterKills;
+		Shots += Other.Shots;
+		ShotHits += Other.ShotHits;
+		Kills += Other.Kills;
+		Deaths += Other.Deaths;
+		Retries += Other.Retries;
+	}
 };
 
 /** What the results screen shows (section 11). */
@@ -100,9 +114,13 @@ public:
 	FString GetLastAchievement() const { return LastAchievement; }
 	double GetLastAchievementRealTime() const { return LastAchievementReal; }
 
+	/** This run only: the pause and results screens and the lifetime totals read it. */
 	FGPRunStats Stats;
 
 private:
+	/** The runs before this one since launch. GetSummary (the evidence reports) adds them back. */
+	FGPRunStats EarlierStats;
+	void StartStats();
 	double Now() const;
 
 	TWeakObjectPtr<AGPCharacter> PlayerRef;

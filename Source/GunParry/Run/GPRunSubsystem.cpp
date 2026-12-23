@@ -140,6 +140,7 @@ void UGPRunSubsystem::BeginRun(bool bAllowOnboarding, bool bForceOnboarding)
 	{
 		Stats.Retries++;
 	}
+	StartStats();
 	Score = GP::Score::FState(RunParams(RunTuning(GetWorld())));
 	Score.Reset();
 	Results = FGPResults();
@@ -157,6 +158,12 @@ void UGPRunSubsystem::BeginRun(bool bAllowOnboarding, bool bForceOnboarding)
 	Phase = bOnboarding ? EGPRunPhase::Onboarding : EGPRunPhase::Playing;
 	RunStart = Now();
 	UE_LOG(LogGunParry, Log, TEXT("Run: %s (%.1f ms to reset)"), bOnboarding ? TEXT("onboarding") : TEXT("wave 1"), (FPlatformTime::Seconds() - RealStart) * 1000.0);
+}
+
+void UGPRunSubsystem::StartStats()
+{
+	EarlierStats.Add(Stats);
+	Stats = FGPRunStats();
 }
 
 void UGPRunSubsystem::GoIdle()
@@ -182,6 +189,7 @@ void UGPRunSubsystem::OnOnboardingFinished()
 		PlayerRef->RefillForWaveOne();
 	}
 	Score.Reset();
+	StartStats(); // the onboarding is unscored, and its parries are not the run's
 	Phase = EGPRunPhase::Playing;
 	RunStart = Now();
 }
@@ -305,7 +313,9 @@ void UGPRunSubsystem::OnPlayerDied()
 FString UGPRunSubsystem::GetSummary() const
 {
 	const UGPDirectorSubsystem* Director = GetWorld() ? GetWorld()->GetSubsystem<UGPDirectorSubsystem>() : nullptr;
+	FGPRunStats All = EarlierStats;
+	All.Add(Stats);
 	return FString::Printf(TEXT("score %lld, wave %d, parries %d, blocks %d, hits taken %d, counters %d (kills %d), shots %d (hits %d), kills %d, deaths %d, retries %d"),
-		Score.GetScore(), Director ? Director->GetCurrentWave() : 0, Stats.Parries, Stats.Blocks, Stats.HitsTaken, Stats.Counters,
-		Stats.CounterKills, Stats.Shots, Stats.ShotHits, Stats.Kills, Stats.Deaths, Stats.Retries);
+		Score.GetScore(), Director ? Director->GetCurrentWave() : 0, All.Parries, All.Blocks, All.HitsTaken, All.Counters,
+		All.CounterKills, All.Shots, All.ShotHits, All.Kills, All.Deaths, All.Retries);
 }
