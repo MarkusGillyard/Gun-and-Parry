@@ -8,6 +8,7 @@
 #include "GPGait.h"
 #include "GPMotion.h"
 #include "GPPalette.h"
+#include "GPPlaytest.h"
 #include "GPRules.h"
 #include "GPScore.h"
 #include "GPTuningDefaults.h"
@@ -798,6 +799,253 @@ namespace
 		Check(Near(Made("side"), SideSpeed), "the sidestep is made at SideSpeed");
 		Check(Near(Made("back"), BackSpeed), "the backpedal is made at BackSpeed");
 	}
+
+	void TestPlaytest()
+	{
+		using namespace GP::Playtest;
+		const auto At = [](double Time, double X, int Health, int Ammo, int Red = 1, int Green = 3, int Boss = 0)
+		{
+			FSample Out;
+			Out.Time = Time;
+			Out.X = X;
+			Out.Health = Health;
+			Out.MaxHealth = 100;
+			Out.Ammo = Ammo;
+			Out.Alive[0] = Red;
+			Out.Alive[1] = Green;
+			Out.Alive[2] = Boss;
+			return Out;
+		};
+		FTracker T;
+		FSummary None;
+		const auto Finish = [&T](double Time)
+		{
+			FSummary Out;
+			Check(T.End(Time, Out), "a recorded run ends with a summary");
+			return Out;
+		};
+		T.OnKill(At(0.5, 0.0, 100, 51), EKind::Red, EMethod::Parry);
+		T.OnHit(EKind::Red);
+		T.Sample(At(0.0, 0.0, 10, 0));
+		Check(!T.IsActive() && !T.End(1.0, None), "nothing is recorded before a run begins");
+
+		// Movement: 10 s running, then 5 s standing.
+		T.Begin(100.0, true);
+		for (int Step = 0; Step <= 150; ++Step)
+		{
+			T.Sample(At(100.0 + Step * 0.1, std::min(Step, 100) * 95.0, 100, 51));
+		}
+		FSummary S = Finish(115.0);
+		Check(Near(S.Seconds, 15.0) && std::fabs(S.Distance - 9500.0) < 0.01, "a run's time and distance");
+		Check(std::fabs(S.StillSeconds - 5.0) < 0.01, "standing still is timed");
+		Check(S.LongestSpot > 4.99 && S.LongestSpot < 5.5, "holding a spot is timed from arriving near it");
+		Check(S.Health.Spells == 0 && S.Ammo.Spells == 0, "full supplies are not low");
+		Check(!T.IsActive(), "finishing stops the recording");
+
+		// Pacing on the spot is moving, but it is still one spot.
+		T.Begin(0.0, true);
+		for (int Step = 0; Step <= 100; ++Step)
+		{
+			T.Sample(At(Step * 0.1, Step % 2 ? 95.0 : 0.0, 100, 51));
+		}
+		S = Finish(10.0);
+		Check(S.StillSeconds < 0.01 && Near(S.LongestSpot, 10.0), "pacing in place is moving but holds one spot");
+
+		// Low on health: one spell, judged once, by its first kill.
+		T.Begin(0.0, true);
+		T.Sample(At(0.0, 0.0, 41, 51));
+		T.OnKill(At(0.5, 0.0, 41, 51), EKind::Red, EMethod::FingerGun);
+		T.Sample(At(1.0, 0.0, 40, 51));
+		T.OnKill(At(1.5, 0.0, 40, 51), EKind::Red, EMethod::Parry);
+		T.OnKill(At(1.6, 0.0, 40, 51), EKind::Green, EMethod::FingerGun);
+		T.Sample(At(2.0, 0.0, 40, 51));
+		T.Sample(At(3.0, 0.0, 60, 51));
+		T.OnKill(At(3.5, 0.0, 60, 51), EKind::Green, EMethod::FingerGun);
+		S = Finish(4.0);
+		Check(S.Health.Spells == 1 && S.Health.FirstKills == 1 && S.Health.Matched == 1 && S.Health.ByParry == 1, "a low spell is judged by its first kill only");
+		Check(Near(S.Health.ExpectedByChance, 0.25), "one Red among four living: a random target matches a quarter of the time");
+		Check(Near(S.Health.Seconds, 2.0), "time spent low");
+		Check(S.TotalKills() == 4 && S.KillsBy(EMethod::Parry) == 1 && S.KillsOf(EKind::Green) == 2, "kills by kind and by method");
+
+		// Ammunition: a Red Eye does not help, a Boss does; recovering without a kill is not judged.
+		T.Begin(0.0, true);
+		T.Sample(At(0.0, 0.0, 100, 17));
+		T.OnKill(At(0.5, 0.0, 100, 17), EKind::Red, EMethod::FingerGun);
+		T.Sample(At(1.0, 0.0, 100, 18));
+		T.Sample(At(2.0, 0.0, 100, 5, 1, 0, 1));
+		T.OnKill(At(2.5, 0.0, 100, 5, 1, 0, 1), EKind::Boss, EMethod::RageShot);
+		T.Sample(At(3.0, 0.0, 100, 68));
+		T.Sample(At(4.0, 0.0, 100, 3));
+		T.Sample(At(5.0, 0.0, 100, 40));
+		S = Finish(5.0);
+		Check(S.Ammo.Spells == 3 && S.Ammo.FirstKills == 2 && S.Ammo.Matched == 1, "a Boss refills ammo, a Red Eye does not");
+		Check(Near(S.Ammo.ExpectedByChance, 0.75 + 0.5), "chance adds up over spells");
+
+		// The killing shot spends the ammunition that makes the player low: a spell begins, but this
+		// target was not chosen because of it. The next kill is.
+		T.Begin(0.0, true);
+		T.Sample(At(0.9, 0.0, 100, 18));
+		T.Sample(At(1.0, 0.0, 100, 18));
+		T.OnKill(At(1.0, 0.0, 100, 17), EKind::Red, EMethod::FingerGun);
+		T.Sample(At(1.1, 0.0, 100, 17));
+		T.Sample(At(1.2, 0.0, 100, 16));
+		T.OnKill(At(1.2, 0.0, 100, 16, 0, 1), EKind::Green, EMethod::FingerGun);
+		S = Finish(2.0);
+		Check(S.Ammo.Spells == 1 && S.Ammo.FirstKills == 1 && S.Ammo.Matched == 1, "the shot that crosses the line is not judged; the next kill is");
+		Check(Near(S.Ammo.ExpectedByChance, 1.0), "the living are counted at the kill, not a tick earlier");
+
+		// Everything in one frame has one time: sample, hit (seen by the first kill), kill, kill. Their
+		// order cannot be told, so neither kill is judged; one in a later frame is.
+		T.Begin(0.0, true);
+		T.Sample(At(1.0, 0.0, 60, 51));
+		T.OnHit(EKind::Red);
+		T.OnKill(At(1.0, 0.0, 40, 51), EKind::Green, EMethod::FingerGun);
+		T.OnKill(At(1.0, 0.0, 40, 51), EKind::Green, EMethod::Parry);
+		T.Sample(At(1.0, 0.0, 40, 51));
+		T.OnKill(At(1.1, 0.0, 40, 51), EKind::Red, EMethod::FingerGun);
+		S = Finish(2.0);
+		Check(S.TotalKills() == 3 && S.Health.Spells == 1 && S.Health.FirstKills == 1 && S.Health.Matched == 1, "events sharing one time stamp are left unjudged, and the spell stays open");
+
+		// The line crossed after one frame's sample and first seen by a kill in the next frame: also left
+		// out (conservative sampling), and the spell waits for a later kill.
+		T.Begin(0.0, true);
+		T.Sample(At(1.0, 0.0, 60, 51));
+		T.OnKill(At(1.006, 0.0, 40, 51), EKind::Green, EMethod::FingerGun);
+		T.OnKill(At(1.012, 0.0, 40, 51), EKind::Red, EMethod::FingerGun);
+		S = Finish(2.0);
+		Check(S.Health.Spells == 1 && S.Health.FirstKills == 1 && S.Health.Matched == 1, "a spell first seen by a kill is not judged by it; the next kill is");
+
+		// The same, with the reward ending the spell at once.
+		T.Begin(0.0, true);
+		T.Sample(At(1.0, 0.0, 100, 18));
+		T.OnKill(At(1.0, 0.0, 100, 17), EKind::Green, EMethod::FingerGun);
+		T.Sample(At(1.1, 0.0, 100, 34));
+		S = Finish(2.0);
+		Check(S.Ammo.Spells == 1 && S.Ammo.FirstKills == 0 && !S.Ammo.bLow, "a spell the reward ends at once is judged by nothing");
+
+		// Damage and a kill in one tick; then two kills in one tick, the first one's reward ending the spell.
+		T.Begin(0.0, true);
+		T.Sample(At(1.0, 0.0, 60, 51));
+		T.OnKill(At(1.0, 0.0, 40, 51), EKind::Red, EMethod::Parry);
+		S = Finish(2.0);
+		Check(S.Health.Spells == 1 && S.Health.FirstKills == 0, "damage in the same tick as a kill is not judged by it");
+		T.Begin(0.0, true);
+		T.Sample(At(0.5, 0.0, 40, 10));
+		T.OnKill(At(1.0, 0.0, 40, 10), EKind::Red, EMethod::Parry);
+		T.OnKill(At(1.0, 0.0, 60, 10), EKind::Green, EMethod::Parry);
+		S = Finish(2.0);
+		Check(S.Health.FirstKills == 1 && S.Health.Matched == 1 && S.Ammo.FirstKills == 1 && S.Ammo.Matched == 0, "each spell takes the first of two kills in one tick");
+
+		// Low, recovered, low again, with no kill between: two spells, and the kill answers only the second.
+		// Recovering and relapsing between samples goes unseen: one spell (a documented limit).
+		T.Begin(0.0, true);
+		T.Sample(At(1.0, 0.0, 40, 51));
+		T.Sample(At(2.0, 0.0, 60, 51));
+		T.Sample(At(3.0, 0.0, 40, 51));
+		T.OnKill(At(3.5, 0.0, 40, 51), EKind::Red, EMethod::Parry);
+		T.OnKill(At(3.6, 0.0, 40, 51), EKind::Red, EMethod::Parry);
+		S = Finish(4.0);
+		Check(S.Health.Spells == 2 && S.Health.FirstKills == 1 && S.Health.Matched == 1 && Near(S.Health.Seconds, 2.0), "a relapse is a new spell, and the unanswered one stays unanswered");
+		T.Begin(0.0, true);
+		T.Sample(At(1.0, 0.0, 40, 51));
+		T.Sample(At(2.0, 0.0, 60, 51));
+		T.OnKill(At(2.5, 0.0, 40, 51), EKind::Red, EMethod::Parry);
+		S = Finish(4.0);
+		Check(S.Health.Spells == 2 && S.Health.FirstKills == 0, "a relapse first seen by a kill is not answered by it");
+
+		// Ending between samples: low until the end, while a spell already over gains nothing.
+		T.Begin(0.0, true);
+		T.Sample(At(1.0, 0.0, 40, 10));
+		T.Sample(At(2.0, 0.0, 40, 51));
+		S = Finish(2.25);
+		Check(Near(S.Health.Seconds, 1.25) && Near(S.Ammo.Seconds, 1.0) && Near(S.LongestSpot, 1.0) && Near(S.StillSeconds, 1.0) && Near(S.Seconds, 2.25), "a run that ends between samples stays low until its end; place and movement stop at the last sample");
+
+		// Over in the frame it began: no sample is not a gap of zero, and the summary is still sound.
+		T.Begin(5.0, true);
+		Check(T.Unsampled(5.0) < 0.0, "no sample yet is told apart from no gap");
+		S = Finish(5.0);
+		Check(Near(S.Seconds, 0.0) && Near(S.Distance, 0.0) && S.Health.Spells == 0 && ToText(S).find("nan") == std::string::npos, "a run with no sample is empty, not wrong");
+		T.Begin(5.0, true);
+		T.Sample(At(5.0, 0.0, 100, 51));
+		Check(Near(T.Unsampled(5.0), 0.0) && Near(T.Unsampled(5.25), 0.25), "the gap is measured from the last sample");
+		T.Cancel();
+
+		// A new world's clock starts again from zero: nothing pending or timed is carried back.
+		T.Begin(500.0, true);
+		T.Sample(At(500.0, 0.0, 10, 0));
+		T.Begin(0.0, true);
+		T.Sample(At(0.0, 900.0, 40, 51));
+		T.OnKill(At(1.0, 900.0, 40, 51), EKind::Red, EMethod::Parry);
+		S = Finish(2.0);
+		Check(Near(S.Seconds, 2.0) && Near(S.Distance, 0.0) && S.Health.Spells == 1 && S.Health.FirstKills == 1 && S.Ammo.Spells == 0, "a clock that starts again carries nothing over");
+
+		// A death that was not the player's doing is counted as such and judges nothing.
+		T.Begin(0.0, true);
+		T.Sample(At(0.0, 0.0, 10, 0));
+		T.OnKill(At(1.0, 0.0, 10, 0), EKind::Red, EMethod::Other);
+		T.OnKill(At(1.0, 0.0, 10, 0), EKind::Green, EMethod::FingerGun);
+		S = Finish(2.0);
+		Check(S.TotalKills() == 2 && S.KillsBy(EMethod::Other) == 1 && S.KillsBy(EMethod::Parry) == 0, "a kill by nobody is not a weapon's");
+		Check(S.Health.FirstKills == 1 && S.Health.Matched == 0 && S.Ammo.Matched == 1, "nor does it use up the choice: the player's next kill is judged");
+
+		// A second look within a tick must not lose distance.
+		T.Begin(0.0, true);
+		T.Sample(At(0.0, 0.0, 100, 51));
+		T.Sample(At(0.0, 50.0, 100, 51));
+		T.Sample(At(0.1, 95.0, 100, 51));
+		Check(Near(Finish(0.1).Distance, 95.0), "sampling twice in a tick keeps the distance");
+
+		// One run, one summary; turning the notes off discards; turning them on midway waits for the next run.
+		T.Begin(0.0, true);
+		T.OnKill(At(0.5, 0.0, 100, 51), EKind::Red, EMethod::Parry);
+		Finish(1.0);
+		Check(!T.End(1.0, None), "a second ending gives nothing");
+		T.OnKill(At(0.5, 0.0, 100, 51), EKind::Red, EMethod::Parry);
+		T.OnHit(EKind::Red);
+		T.OnDeath(EKind::Red);
+		Check(!T.End(2.0, None), "events after the end do not revive the run");
+		T.Begin(0.0, true);
+		T.OnKill(At(0.5, 0.0, 100, 51), EKind::Red, EMethod::Parry);
+		T.Cancel();
+		Check(!T.End(1.0, None), "turned off midway, the run is discarded");
+		T.Begin(0.0, false);
+		T.Sample(At(0.0, 0.0, 10, 0));
+		T.OnKill(At(0.5, 0.0, 100, 51), EKind::Red, EMethod::Parry);
+		Check(!T.End(1.0, None), "a run begun with the notes off is never recorded");
+		T.Begin(5.0, true);
+		S = Finish(6.0);
+		Check(S.TotalKills() == 0 && S.TotalHits() == 0 && S.Health.Spells == 0 && Near(S.Distance, 0.0), "nothing of a discarded run reaches the next");
+
+		// Abandoned mid-spell far away: the retry starts from its own first sample.
+		T.Begin(0.0, true);
+		T.Sample(At(0.0, 0.0, 10, 0));
+		T.Sample(At(1.0, 5000.0, 10, 0));
+		Finish(1.0);
+		T.Begin(1.0, true);
+		T.Sample(At(1.0, 0.0, 100, 51));
+		T.Sample(At(2.0, 0.0, 100, 51));
+		S = Finish(2.0);
+		Check(Near(S.Distance, 0.0) && S.Health.Spells == 0 && S.Ammo.Spells == 0 && Near(S.LongestSpot, 1.0), "a retry inherits no place, distance or low spell");
+
+		// Death: the fatal hit counts, and names who did it. A new run starts clean.
+		T.Begin(0.0, true);
+		T.OnHit(EKind::Green);
+		T.OnDeath(EKind::Boss);
+		S = Finish(9.0);
+		T.OnHit(EKind::Boss); // the game reports the damage after the death it caused
+		Check(S.bDied && S.KilledBy == EKind::Boss && S.TotalHits() == 2 && S.HitsTaken[2] == 1, "the fatal hit is counted and named");
+		T.Begin(20.0, true);
+		Check(Finish(21.0).TotalHits() == 0, "a new run starts clean");
+
+		S.Version = "1.2.3";
+		S.When = "now";
+		S.Ending = "a \"quoted\"\nending";
+		const std::string Json = ToJson(S);
+		Check(Json.find("a \\\"quoted\\\" ending") != std::string::npos && Json.find('\n') == std::string::npos, "JSON text is escaped and stays on one line");
+		Check(Json.find("\"killedBy\":\"Boss\"") != std::string::npos && Json.find("nan") == std::string::npos, "JSON names the killer");
+		const std::string Text = ToText(FSummary());
+		Check(Text.find("nan") == std::string::npos && Text.find("inf") == std::string::npos, "an empty run divides by nothing");
+	}
 }
 
 int main(int ArgCount, char** Args)
@@ -817,6 +1065,7 @@ int main(int ArgCount, char** Args)
 	TestFeel();
 	TestMotion();
 	TestGait(Root);
+	TestPlaytest();
 	std::printf("core tests: %d checks, %d failed\n", Checks, Failures);
 	return Failures == 0 ? 0 : 1;
 }

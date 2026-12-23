@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "GPCore/GPAchievements.h"
+#include "GPCore/GPPlaytest.h"
 #include "GPCore/GPScore.h"
 #include "GPRunSubsystem.generated.h"
 
@@ -76,6 +77,7 @@ class GUNPARRY_API UGPRunSubsystem : public UTickableWorldSubsystem
 
 public:
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+	virtual void Deinitialize() override;
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override;
 
@@ -89,15 +91,19 @@ public:
 	void GoIdle();
 
 	// Events from play.
+	/** The kill as the playtest notes see it: health and ammunition as they were, not yet topped up. */
+	void BeforeKillReward(const AGPShadow* Shadow, const AActor* Killer);
 	void OnShadowKilled(AGPShadow* Shadow, AActor* Killer);
 	/** A parry; Attacker is the Shadow and PressTime the Defend press (for Double Tap). */
 	void OnParry(bool bRageParry, AActor* Attacker = nullptr, double PressTime = 0.0);
 	void OnBlockedHit();
-	void OnPlayerDamaged();
+	void OnPlayerDamaged(const AActor* Attacker);
 	void OnWaveStarted(int32 Wave, int32 Size);
 	void OnWaveCleared(int32 Wave);
 	void OnOnboardingFinished();
-	void OnPlayerDied();
+	void OnPlayerDied(const AActor* Killer);
+	/** The player turned PLAYTEST NOTES off: the run in progress is thrown away. */
+	void DiscardPlaytestNotes() { Playtest.Cancel(); }
 	bool TryActivateRage();
 
 	EGPRunPhase GetPhase() const { return Phase; }
@@ -132,6 +138,13 @@ private:
 	double ResultsRealTime = -1.0;
 	double LastCounterKillTime = -1e9;
 	bool bAssistedRun = false;
+
+	/** The playtest notes (GPCore/GPPlaytest.h): watches only, and only with the setting on. */
+	GP::Playtest::FTracker Playtest;
+	GP::Playtest::FSample PlaytestSample(const AGPShadow* JustKilled = nullptr) const;
+	void BeginPlaytestNotes();
+	/** Writes the run's summary if one is being recorded; harmless to call again. */
+	void EndPlaytestNotes(const char* Ending);
 
 	/** Records newly unlocked achievements: the profile and the HUD notice. */
 	void Award(uint32 NewBits);

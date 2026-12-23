@@ -492,7 +492,7 @@ void AGPCharacter::ReceiveAttack(AActor* Attacker, double ContactTime, int32 Dam
 			LastHurtTime = GetWorld()->GetTimeSeconds();
 			if (UGPRunSubsystem* Run = PlayerRun(this))
 			{
-				Run->OnPlayerDamaged();
+				Run->OnPlayerDamaged(Attacker);
 			}
 		}
 	}
@@ -825,7 +825,7 @@ void AGPCharacter::OnDied(AActor* Killer)
 	UGameplayStatics::SetGlobalTimeDilation(this, BaseDilation());
 	if (UGPRunSubsystem* Run = PlayerRun(this))
 	{
-		Run->OnPlayerDied();
+		Run->OnPlayerDied(Killer);
 	}
 }
 

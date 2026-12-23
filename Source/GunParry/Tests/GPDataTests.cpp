@@ -2,6 +2,7 @@
 // Unreal automation tests (headless: Tools/ue.sh run_tests). Names start with "GunParry.".
 
 #include "Data/GPTuning.h"
+#include "Dom/JsonObject.h"
 #include "Director/GPDirectorSubsystem.h"
 #include "Engine/DataTable.h"
 #include "GPCore/GPBindings.h"
@@ -13,9 +14,16 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Save/GPPlaytestLog.h"
 #include "Save/GPProfile.h"
 #include "Save/GPSave.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "Sound/SoundWave.h"
+
+#if PLATFORM_LINUX
+#include <sys/stat.h>
+#endif
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -276,6 +284,89 @@ bool FGPDisplayPersist::RunTest(const FString& Parameters)
 	FGPSettings Old;
 	TestTrue(TEXT("old settings parse"), UGPProfile::SettingsFromJson(TEXT("{\"fov\":100}"), Old));
 	TestTrue(TEXT("old file defaults"), Old.WindowMode == 1 && Old.ResX == 0 && !Old.bVSync && Old.Quality == 3 && Old.RenderScale == 1.f && Old.Brightness == 1.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGPPlaytestNotes, "GunParry.Save.PlaytestNotesAreOptInAndNeverFatal", TestFlags)
+
+bool FGPPlaytestNotes::RunTest(const FString& Parameters)
+{
+	// Off unless asked for, also for a settings file from before the setting; the choice is kept.
+	TestFalse(TEXT("off by default"), FGPSettings().bPlaytestNotes);
+	FGPSettings Out;
+	Out.bPlaytestNotes = true;
+	TestTrue(TEXT("an old file parses"), UGPProfile::SettingsFromJson(TEXT("{\"version\": 1}"), Out));
+	TestFalse(TEXT("an old file means off"), Out.bPlaytestNotes);
+	FGPSettings In;
+	In.bPlaytestNotes = true;
+	TestTrue(TEXT("settings parse"), UGPProfile::SettingsFromJson(UGPProfile::SettingsToJson(In), Out));
+	TestTrue(TEXT("the choice is kept"), Out.bPlaytestNotes);
+	TestTrue(TEXT("the notes live in the profile folder"), FPaths::IsUnderDirectory(FGPPlaytestLog::Dir(), UGPProfile::Dir()));
+
+	const FString Folder = FPaths::AutomationTransientDir() / TEXT("GunParryPlaytest");
+	IFileManager::Get().DeleteDirectory(*Folder, false, true);
+	GP::Playtest::FSummary Summary;
+	Summary.Ending = "died";
+	Summary.Wave = 3;
+	TestTrue(TEXT("first run written"), FGPPlaytestLog::Write(Folder, Summary));
+	Summary.Wave = 4;
+	TestTrue(TEXT("second run written"), FGPPlaytestLog::Write(Folder, Summary));
+	TArray<FString> Lines;
+	FFileHelper::LoadFileToStringArray(Lines, *(Folder / TEXT("runs.jsonl")));
+	Lines.RemoveAll([](const FString& Line) { return Line.IsEmpty(); });
+	if (TestEqual(TEXT("one line per run, the first one kept"), Lines.Num(), 2))
+	{
+		for (int32 Index = 0; Index < 2; ++Index)
+		{
+			TSharedPtr<FJsonObject> Object;
+			const bool bRead = FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Lines[Index]), Object) && Object.IsValid();
+			TestTrue(TEXT("each line is JSON"), bRead && Object->GetIntegerField(TEXT("wave")) == 3 + Index);
+			TestTrue(TEXT("with the game's version"), bRead && !Object->GetStringField(TEXT("version")).IsEmpty());
+		}
+	}
+
+	// A write cut off partway costs only its own line: the runs before and after it still read.
+	const FString Json = Folder / TEXT("runs.jsonl");
+	FFileHelper::SaveStringToFile(TEXT("{\"format\":1,\"wa"), *Json, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+	Summary.Wave = 5;
+	TestTrue(TEXT("written after a torn line"), FGPPlaytestLog::Write(Folder, Summary));
+	FFileHelper::LoadFileToStringArray(Lines, *Json);
+	FString Waves;
+	for (const FString& Line : Lines)
+	{
+		TSharedPtr<FJsonObject> Object;
+		if (!Line.IsEmpty() && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Line), Object) && Object.IsValid())
+		{
+			Waves += FString::FromInt(Object->GetIntegerField(TEXT("wave")));
+		}
+	}
+	TestEqual(TEXT("every whole entry survives a torn one"), Waves, FString(TEXT("345")));
+
+	// A folder that cannot exist (a file is in its place): reported, not fatal, and the file is untouched.
+	const FString Blocked = Folder / TEXT("notes.txt");
+	FString Before, After;
+	FFileHelper::LoadFileToString(Before, *Blocked);
+	AddExpectedMessage(TEXT("Playtest notes: could not write"), ELogVerbosity::Warning, EAutomationExpectedErrorFlags::Contains, 0);
+	TestFalse(TEXT("an unwritable folder is reported"), FGPPlaytestLog::Write(Blocked, Summary));
+	FFileHelper::LoadFileToString(After, *Blocked);
+	TestTrue(TEXT("and nothing else is harmed"), !Before.IsEmpty() && Before == After);
+
+#if PLATFORM_LINUX
+	// A file that can be added to but not read (its ending is unknown): refused, and left as it is.
+	const FString Full = FPaths::ConvertRelativePathToFull(Json);
+	FFileHelper::SaveStringToFile(TEXT("torn"), *Json, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	chmod(TCHAR_TO_UTF8(*Full), S_IWUSR);
+	TArray<uint8> Bytes;
+	const bool bReadFails = !FFileHelper::LoadFileToArray(Bytes, *Json, FILEREAD_Silent);
+	const bool bAddWorks = FFileHelper::SaveStringToFile(TEXT("+"), *Json, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+	TestTrue(TEXT("the case is real: reading fails, adding works"), bReadFails && bAddWorks);
+	TestFalse(TEXT("an unknown ending is not added to"), FGPPlaytestLog::Write(Folder, Summary));
+	chmod(TCHAR_TO_UTF8(*Full), S_IRUSR | S_IWUSR);
+	FString Kept;
+	FFileHelper::LoadFileToString(Kept, *Json);
+	TestEqual(TEXT("and it is left as it was"), Kept, FString(TEXT("torn+")));
+#endif
+	IFileManager::Get().DeleteDirectory(*Folder, false, true);
 	return true;
 }
 
