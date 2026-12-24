@@ -61,6 +61,8 @@ public:
 	/** Shadow Rage: both hands are Hand Cannons, 4 shots/s, alternating, no ammo (section 10). */
 	void SetRage(bool bInRage) { bRage = bInRage; bBuffered = false; }
 	bool IsRage() const { return bRage; }
+	/** True only while a Rage shot is landing: tells its kill from a parry counter's (both are the Hand Cannon). */
+	bool IsRageShotLanding() const { return bTraceIsCannon; }
 	/** Which hand fired last (Rage alternates). */
 	bool LastShotLeft() const { return bLastLeft; }
 

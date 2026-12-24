@@ -108,6 +108,7 @@ FString UGPProfile::SettingsToJson(const FGPSettings& In)
 	O->SetNumberField(TEXT("frameCap"), In.FrameCap);
 	O->SetBoolField(TEXT("wideParry"), In.bWideParry);
 	O->SetBoolField(TEXT("slowGame"), In.bSlowGame);
+	O->SetBoolField(TEXT("playtestNotes"), In.bPlaytestNotes);
 	O->SetNumberField(TEXT("aimAssist"), In.AimAssist);
 	O->SetBoolField(TEXT("holdToFire"), In.bHoldToFire);
 	O->SetBoolField(TEXT("vibration"), In.bVibration);
@@ -153,6 +154,7 @@ bool UGPProfile::SettingsFromJson(const FString& Json, FGPSettings& Out)
 	Out.FrameCap = FMath::RoundToInt(ProfileFloat(O, TEXT("frameCap"), static_cast<float>(D.FrameCap), 30.f, 240.f));
 	Out.bWideParry = ProfileBool(O, TEXT("wideParry"), D.bWideParry);
 	Out.bSlowGame = ProfileBool(O, TEXT("slowGame"), D.bSlowGame);
+	Out.bPlaytestNotes = ProfileBool(O, TEXT("playtestNotes"), D.bPlaytestNotes);
 	Out.AimAssist = ProfileFloat(O, TEXT("aimAssist"), D.AimAssist, 0.f, 1.f);
 	Out.bHoldToFire = ProfileBool(O, TEXT("holdToFire"), D.bHoldToFire);
 	Out.bVibration = ProfileBool(O, TEXT("vibration"), D.bVibration);

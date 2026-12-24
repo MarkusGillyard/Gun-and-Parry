@@ -22,7 +22,9 @@ listed in Docs/LICENSES.md, including:
   - Unreal Engine (Epic Games): Unreal Engine EULA. No engine source code is in this repository.
   - Noto Serif Display and Noto Sans (Google): SIL Open Font License 1.1
     (SourceArt/Fonts/LICENSE-Noto.txt).
-  - FluidR3 GM soundfont, used to render the music: MIT license.
+  - Instruments and voices in the music: VSCO 2 Community Edition and VCSL (CC0), and the
+    epic-choir samples made from VocalSet (CC BY 4.0, credited in the game and in
+    Docs/LICENSES.md).
   - MakeHuman base mesh and rig: CC0.
 
 Unreal and Unreal Engine are trademarks or registered trademarks of Epic Games, Inc. in the
