@@ -732,6 +732,28 @@ layers in step. The title theme plays, and the Credits page fits. GPU median 4.7
 That median is higher than the 3.50 ms noted for 0.13.0, but the 0.13.0 release run right beside it
 also gave 4.72 ms: the card was running at a lower clock, and the drawing did not change.
 
+## Playtest notes and per-run counts (2026-12-23, branch `playtest-summary`, not released)
+
+Tested code: `8c20b4aeef`, editor build. Everything in play below was done by a bot or by scripted menu
+steps. **No person has played this build or used the notes.**
+
+| Check | How | Result |
+|---|---|---|
+| Rules | `Tests/Core/run.sh` | 400 checks, 0 failed (336 before). New: one summary per run, switching off, retries and restarted clocks, low spells, equal time stamps, kills by nobody, runs ending between samples or before one. |
+| Engine tests | `Tools/ue.sh run_tests` | 10 of 10. New: off by default and for old settings files; entries are added; a blocked folder, a cut-off line and a file that cannot be read are survived without touching earlier entries. |
+| Off | idle bot, 2 deaths | No folder and no files. |
+| Each ending | scripted menus | Died, restarted, quit to the title and closed the game each wrote one entry. The gap after the last sample was 0 to 6.1 ms (measured in these runs, not a proven limit). |
+| Off midway | scripted menus: turned off while paused, then died | Nothing written. |
+| Against the game's own counters | play bot, 60 s from wave 9, 3 runs | Agree: 32 kills, 23 hits, 9 parry kills. |
+| Per-run counts (`9474ddd`) | same run | Lifetime kills rose by 28, the kills of the two finished runs. |
+
+**Fixed:** the pause and results screens, and the lifetime totals, counted every earlier run since launch
+again. Totals saved before this are too high and were not corrected.
+
+Not settled: whether play is the same with the notes on. Two bot runs with them off already differ from each
+other, even with a fixed time step, so comparing runs shows nothing. By reading, the notes only read the game's
+state. Moving about is covered by the core tests only, because the bot never moves.
+
 ## 0.15.0: the Boss is a skill check (2026-12-24)
 
 Markus's brief: the Boss must test mastery (parrying, positioning, movement, resources, timing), not be
@@ -792,3 +814,20 @@ archive SHA-256 `9ff10b367b679033005189c76165c32c16dff61a1d3e0f2391d64eb0cced97d
 the release itself (Shipping, 1920 x 1080, cap 120, wave 5): a 30 s bot fight that beat the Boss and
 reached wave 7, exit 0, 3,361 frames, none over 50 ms, memory 1,487 MB and steady, 0 pops. A film of the
 release shows the new shots, the raised fist and the clash. Only one computer has run it.
+Published on GitHub as a pre-release, `v0.15.1`, on 2026-12-24 at Markus's request. Before that, the archive
+was unpacked in a new folder and started with an empty home folder: exit 0, the content note comes first.
+
+## Playtest notes combined with 0.15.1 (2026-12-24, branch `playtest-notes`, not released)
+
+The two pieces were made apart and had never run together. Editor build; every fight below is a bot's.
+
+| Check | How | Result |
+|---|---|---|
+| Rules, engine tests | `Tests/Core/run.sh`, `Tools/ue.sh run_tests` | 435 checks, 0 failed; 11 of 11 pass. |
+| Notes off | a Boss fight, 14 s | No folder, no files. |
+| Notes on | three bot sessions, one with a Boss killed | Runs that died, restarted or closed the game each wrote one entry. Where compared, kills and hits add up to the game's own totals. |
+| This run's counts | the results page of two runs in one session | 2 kills and 3 parries, then 2 and 2: the first run is not added to the second. |
+| Settings page | captures at 1280 x 720 | The longer page fits; the switch turns on and off. |
+| Replay, motion | 3 waves from wave 1 after retries; every fight | 0 differ; 0 pops; no frame over 50 ms. |
+
+**Needs a person:** whether the notes say anything useful after a real run.

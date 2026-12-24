@@ -31,6 +31,7 @@ struct FGPSettings
 	int32 FrameCap = 165;          // 60, 120, 144, 165, 240 ("uncapped" still caps at 240)
 	bool bWideParry = false;       // relaxed assist: 0.35 s window
 	bool bSlowGame = false;        // relaxed assist: 80% game speed
+	bool bPlaytestNotes = false;   // opt-in: a summary of each run, kept on this computer (GPPlaytestLog.h)
 	// Controls (section 17)
 	float AimAssist = 0.5f;        // 0-1, sticks only, never the mouse
 	bool bHoldToFire = false;      // hold Fire to keep shooting at the fire rate

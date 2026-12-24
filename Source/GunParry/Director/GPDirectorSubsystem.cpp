@@ -503,6 +503,10 @@ void UGPDirectorSubsystem::OnShadowKilled(AGPShadow* Shadow, AActor* Killer)
 	{
 		++BossesKilled;
 	}
+	if (UGPRunSubsystem* Run = GetWorld()->GetSubsystem<UGPRunSubsystem>())
+	{
+		Run->BeforeKillReward(Shadow, Killer);
+	}
 	AGPCharacter* Player = Cast<AGPCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
 	if (Player)
 	{

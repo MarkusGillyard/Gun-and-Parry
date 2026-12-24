@@ -14,6 +14,7 @@
 #include "GPGameInstance.h"
 #include "GunParry.h"
 #include "Player/GPCharacter.h"
+#include "Save/GPPlaytestLog.h"
 #include "Save/GPProfile.h"
 #include "Shadows/GPShadow.h"
 #include "Combat/GPWeaponComponent.h"
@@ -65,6 +66,20 @@ namespace
 	}
 }
 
+namespace
+{
+	GP::Playtest::EKind RunPlaytestKind(const AActor* Actor)
+	{
+		const AGPShadow* Shadow = Cast<AGPShadow>(Actor);
+		if (!Shadow)
+		{
+			return GP::Playtest::EKind::Unknown;
+		}
+		return Shadow->GetKind() == EGPShadowKind::Boss ? GP::Playtest::EKind::Boss
+			: Shadow->GetKind() == EGPShadowKind::GreenEye ? GP::Playtest::EKind::Green : GP::Playtest::EKind::Red;
+	}
+}
+
 int32 UGPRunSubsystem::GetRulesetVersion() { return GP::RulesetVersion; }
 
 bool UGPRunSubsystem::ShouldCreateSubsystem(UObject* Outer) const
@@ -87,6 +102,10 @@ void UGPRunSubsystem::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 	Score.Advance(Now());
+	if (Playtest.IsActive())
+	{
+		Playtest.Sample(PlaytestSample());
+	}
 	// Stress tests (Appendix C): -GPRageAlways keeps the meter full, so Rage runs back to back.
 	static const bool bRageAlways = FParse::Param(FCommandLine::Get(), TEXT("GPRageAlways"));
 	if (bRageAlways && IsScoring())
@@ -132,6 +151,7 @@ void UGPRunSubsystem::RegisterPlayer(AGPCharacter* Player)
 void UGPRunSubsystem::BeginRun(bool bAllowOnboarding, bool bForceOnboarding)
 {
 	const double RealStart = FPlatformTime::Seconds();
+	EndPlaytestNotes("restarted"); // a retry from the results screen has already ended its run
 	UGPProfile* Profile = RunProfile(GetWorld());
 	const bool bOnboarding = bForceOnboarding || (bAllowOnboarding && Profile && !Profile->Records.bOnboardingDone);
 	Achievements.Unlocked = Profile ? Profile->Records.Achievements : Achievements.Unlocked;
@@ -140,6 +160,7 @@ void UGPRunSubsystem::BeginRun(bool bAllowOnboarding, bool bForceOnboarding)
 	{
 		Stats.Retries++;
 	}
+	StartStats();
 	Score = GP::Score::FState(RunParams(RunTuning(GetWorld())));
 	Score.Reset();
 	Results = FGPResults();
@@ -156,11 +177,79 @@ void UGPRunSubsystem::BeginRun(bool bAllowOnboarding, bool bForceOnboarding)
 	}
 	Phase = bOnboarding ? EGPRunPhase::Onboarding : EGPRunPhase::Playing;
 	RunStart = Now();
+	if (!bOnboarding)
+	{
+		BeginPlaytestNotes();
+	}
 	UE_LOG(LogGunParry, Log, TEXT("Run: %s (%.1f ms to reset)"), bOnboarding ? TEXT("onboarding") : TEXT("wave 1"), (FPlatformTime::Seconds() - RealStart) * 1000.0);
+}
+
+void UGPRunSubsystem::StartStats()
+{
+	EarlierStats.Add(Stats);
+	Stats = FGPRunStats();
+}
+
+void UGPRunSubsystem::Deinitialize()
+{
+	EndPlaytestNotes("closed the game");
+	Super::Deinitialize();
+}
+
+GP::Playtest::FSample UGPRunSubsystem::PlaytestSample(const AGPShadow* JustKilled) const
+{
+	GP::Playtest::FSample Out;
+	Out.Time = Now();
+	if (const AGPCharacter* Player = PlayerRef.Get())
+	{
+		Out.X = Player->GetActorLocation().X;
+		Out.Y = Player->GetActorLocation().Y;
+		Out.Health = Player->GetHealth()->GetCurrent();
+		Out.MaxHealth = Player->GetHealth()->GetMax();
+		Out.Ammo = Player->GetWeapon()->GetMagazine() + Player->GetWeapon()->GetReserve();
+	}
+	if (const UGPDirectorSubsystem* Director = GetWorld()->GetSubsystem<UGPDirectorSubsystem>())
+	{
+		for (const TWeakObjectPtr<AGPShadow>& Shadow : Director->GetShadows())
+		{
+			// Risen only: one still rising cannot be hit, so it was no choice.
+			if (Shadow.IsValid() && (Shadow.Get() == JustKilled || (Shadow->IsAlive() && Shadow->IsRisen())))
+			{
+				++Out.Alive[static_cast<int32>(RunPlaytestKind(Shadow.Get()))];
+			}
+		}
+	}
+	return Out;
+}
+
+void UGPRunSubsystem::BeginPlaytestNotes()
+{
+	const UGPProfile* Profile = RunProfile(GetWorld());
+	Playtest.Begin(Now(), Profile && Profile->Settings.bPlaytestNotes);
+}
+
+void UGPRunSubsystem::EndPlaytestNotes(const char* Ending)
+{
+	GP::Playtest::FSummary Summary;
+	const double Unsampled = Playtest.Unsampled(Now());
+	if (!Playtest.End(Now(), Summary))
+	{
+		return;
+	}
+	UE_LOG(LogGunParry, Log, TEXT("Playtest notes: run %s, %s"), UTF8_TO_TCHAR(Ending),
+		Unsampled < 0.0 ? TEXT("before its first sample") : *FString::Printf(TEXT("%.1f ms after its last sample"), Unsampled * 1000.0));
+	const UGPDirectorSubsystem* Director = GetWorld() ? GetWorld()->GetSubsystem<UGPDirectorSubsystem>() : nullptr;
+	Summary.Ending = Ending;
+	Summary.Ruleset = GetRulesetVersion();
+	Summary.Wave = Director ? Director->GetCurrentWave() : 0;
+	Summary.Score = Score.GetScore();
+	Summary.bAssisted = bAssistedRun;
+	FGPPlaytestLog::Write(FGPPlaytestLog::Dir(), Summary);
 }
 
 void UGPRunSubsystem::GoIdle()
 {
+	EndPlaytestNotes("quit to the title");
 	Phase = EGPRunPhase::Idle;
 	if (UGPDirectorSubsystem* Director = GetWorld()->GetSubsystem<UGPDirectorSubsystem>())
 	{
@@ -182,8 +271,25 @@ void UGPRunSubsystem::OnOnboardingFinished()
 		PlayerRef->RefillForWaveOne();
 	}
 	Score.Reset();
+	StartStats(); // the onboarding is unscored, and its parries are not the run's
 	Phase = EGPRunPhase::Playing;
 	RunStart = Now();
+	BeginPlaytestNotes();
+}
+
+void UGPRunSubsystem::BeforeKillReward(const AGPShadow* Shadow, const AActor* Killer)
+{
+	if (!Playtest.IsActive() || !Shadow)
+	{
+		return;
+	}
+	const UGPWeaponComponent* Weapon = PlayerRef.IsValid() ? PlayerRef->GetWeapon() : nullptr;
+	const bool bCannon = Shadow->GetHealth() && Shadow->GetHealth()->WasLastHitCannon();
+	// The Rage parry's extra shots are parry kills too.
+	const GP::Playtest::EMethod Method = !Killer || Killer != PlayerRef.Get() ? GP::Playtest::EMethod::Other
+		: !bCannon ? GP::Playtest::EMethod::FingerGun
+		: Weapon && Weapon->IsRageShotLanding() ? GP::Playtest::EMethod::RageShot : GP::Playtest::EMethod::Parry;
+	Playtest.OnKill(PlaytestSample(Shadow), RunPlaytestKind(Shadow), Method);
 }
 
 void UGPRunSubsystem::OnShadowKilled(AGPShadow* Shadow, AActor* Killer)
@@ -237,8 +343,9 @@ void UGPRunSubsystem::OnBlockedHit()
 	Score.OnBlockedHit(Now());
 }
 
-void UGPRunSubsystem::OnPlayerDamaged()
+void UGPRunSubsystem::OnPlayerDamaged(const AActor* Attacker)
 {
+	Playtest.OnHit(RunPlaytestKind(Attacker)); // after a death this does nothing: OnPlayerDied counted that hit
 	Stats.HitsTaken++;
 	Achievements.OnDamaged();
 	Score.OnDamaged(Now());
@@ -275,8 +382,10 @@ bool UGPRunSubsystem::TryActivateRage()
 	return false;
 }
 
-void UGPRunSubsystem::OnPlayerDied()
+void UGPRunSubsystem::OnPlayerDied(const AActor* Killer)
 {
+	Playtest.OnDeath(RunPlaytestKind(Killer));
+	EndPlaytestNotes("died");
 	Stats.Deaths++;
 	UGPDirectorSubsystem* Director = GetWorld()->GetSubsystem<UGPDirectorSubsystem>();
 	if (Director)
@@ -305,7 +414,9 @@ void UGPRunSubsystem::OnPlayerDied()
 FString UGPRunSubsystem::GetSummary() const
 {
 	const UGPDirectorSubsystem* Director = GetWorld() ? GetWorld()->GetSubsystem<UGPDirectorSubsystem>() : nullptr;
+	FGPRunStats All = EarlierStats;
+	All.Add(Stats);
 	return FString::Printf(TEXT("score %lld, wave %d, parries %d, blocks %d, hits taken %d, counters %d (kills %d), shots %d (hits %d), kills %d, deaths %d, retries %d"),
-		Score.GetScore(), Director ? Director->GetCurrentWave() : 0, Stats.Parries, Stats.Blocks, Stats.HitsTaken, Stats.Counters,
-		Stats.CounterKills, Stats.Shots, Stats.ShotHits, Stats.Kills, Stats.Deaths, Stats.Retries);
+		Score.GetScore(), Director ? Director->GetCurrentWave() : 0, All.Parries, All.Blocks, All.HitsTaken, All.Counters,
+		All.CounterKills, All.Shots, All.ShotHits, All.Kills, All.Deaths, All.Retries);
 }

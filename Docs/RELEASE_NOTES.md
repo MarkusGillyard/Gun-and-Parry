@@ -6,6 +6,13 @@ This file ships beside every release package. `VERSION.txt` next to it names the
 `SHA256SUMS` lists a checksum for every file. Full evidence is in `Docs/Validation.md` in the
 repository.
 
+## Next (not released yet)
+
+- **Kills and parries on the pause and results screens are this run's.** They counted every run since the
+  game was started, and so did the lifetime totals. Totals saved before this are too high and stay so.
+- **Playtest Notes** (Settings, off unless you turn it on): a short summary of each run, saved on your
+  computer only and never sent. `Docs/Playtest.md` says what it holds.
+
 ## 0.15.1: real shots, a real parry (2026-12-24)
 
 - **Shadows no longer shoot balls.** Every shot is still crimson, for danger, and each kind now has a

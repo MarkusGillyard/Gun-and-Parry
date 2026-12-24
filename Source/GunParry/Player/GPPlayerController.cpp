@@ -48,7 +48,7 @@ namespace
 	{
 		ItemFov, ItemVolume, ItemMusic, ItemEffects, ItemPewPew, ItemMuteUnfocused, ItemMono, ItemCaptions,
 		ItemHitStop, ItemCameraKick, ItemReducedFlashes, ItemPatternedEyes, ItemCrosshair, ItemHudScale,
-		ItemFrameCap, ItemWideParry, ItemSlowGame, ItemControls, ItemBack,
+		ItemFrameCap, ItemWideParry, ItemSlowGame, ItemPlaytestNotes, ItemControls, ItemBack,
 		ItemMouse, ItemStick, ItemInvert, ItemAimAssist, ItemToggleBlock, ItemHoldToFire, ItemVibration, ItemLayout, ItemPrompts, ItemReset,
 		ItemDisplay, ItemWindow, ItemResolution, ItemVSync, ItemQuality, ItemRenderScale, ItemBrightness,
 		ItemBindBase = 100,
@@ -672,6 +672,7 @@ TArray<FGPMenuItem> AGPPlayerController::GetMenuItems() const
 			Toggle(TEXT("CAMERA KICK"), S.bCameraKick, ItemCameraKick, TEXT("THE VIEW JOLTS WITH SHOTS, HITS AND LANDINGS."));
 			Toggle(TEXT("WIDE PARRY"), S.bWideParry, ItemWideParry, TEXT("MORE TIME TO PARRY. ASSISTED RUNS KEEP THEIR OWN BEST SCORE."), TEXT("ASSISTS"));
 			Toggle(TEXT("80% SPEED"), S.bSlowGame, ItemSlowGame, TEXT("THE WHOLE GAME A LITTLE SLOWER. ASSISTED RUNS KEEP THEIR OWN BEST SCORE."));
+			Toggle(TEXT("PLAYTEST NOTES"), S.bPlaytestNotes, ItemPlaytestNotes, TEXT("FROM THE NEXT RUN, SAVES A SUMMARY OF EACH RUN. ON THIS COMPUTER ONLY; NEVER SENT."), TEXT("PLAYTEST"));
 			Add(TEXT("BACK"), {}, ItemBack);
 		}
 		break;
@@ -1045,6 +1046,13 @@ bool AGPPlayerController::StepSetting(int32 Direction)
 		break;
 	case ItemWideParry: S.bWideParry = !S.bWideParry; break;
 	case ItemSlowGame: S.bSlowGame = !S.bSlowGame; break;
+	case ItemPlaytestNotes:
+		S.bPlaytestNotes = !S.bPlaytestNotes;
+		if (UGPRunSubsystem* Run = GetWorld()->GetSubsystem<UGPRunSubsystem>(); Run && !S.bPlaytestNotes)
+		{
+			Run->DiscardPlaytestNotes(); // off means off: the run being played is not written either
+		}
+		break;
 	default: return false;
 	}
 	return true;
