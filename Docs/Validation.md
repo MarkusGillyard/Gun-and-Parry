@@ -831,3 +831,13 @@ The two pieces were made apart and had never run together. Editor build; every f
 | Replay, motion | 3 waves from wave 1 after retries; every fight | 0 differ; 0 pops; no frame over 50 ms. |
 
 **Needs a person:** whether the notes say anything useful after a real run.
+
+## 0.15.2: the first test build with playtest notes (2026-12-24)
+
+The code of the section above, with the version and notes updated; how the game plays is unchanged from 0.15.1.
+Release: `GunParry-0.15.2-linux-x86_64` from `c22bb1e`, folder `release/c22bb1e960-20261224-041620/`, archive
+SHA-256 `12ae289f941ccef49a211aa48f3496b649195b9a1132fc91c5598785da0ac7c0` (118 MB). Smoke test of the
+release itself, unpacked in a new folder with an empty home folder (Shipping, 1920 x 1080, cap 120, wave 5,
+notes on): a 30 s bot fight that beat the Boss and reached wave 7, exit 0, 3,358 frames, none over 50 ms,
+memory 1,528 MB and steady, 0 pops. The notes agree with the game's totals (9 kills, 0 hits). Published on
+GitHub as the pre-release `v0.15.2`; the public download has the same checksum. Only one computer has run it.
