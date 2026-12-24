@@ -185,6 +185,73 @@ public:
 	/** The phase-change shudder at 50% health. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss", meta = (ClampMin = "0", ClampMax = "5"))
 	float BossTransition = GP::Defaults::BossTransition;
+	/** How much the Boss favors the plain shot (the twin shot in phase two) over the others that fit */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "0", ClampMax = "100"))
+	float BossShotWeight = GP::Defaults::BossShotWeight;
+	/** The lunge, for a player within BossLungeRange: it springs over the last BossLungeDash seconds and strikes as the wind-up ends */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "0", ClampMax = "100"))
+	float BossLungeWeight = GP::Defaults::BossLungeWeight;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "0", ClampMax = "60"))
+	float BossLungeCooldown = GP::Defaults::BossLungeCooldown;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "0", ClampMax = "2000"))
+	float BossLungeRange = GP::Defaults::BossLungeRange;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "0.1", ClampMax = "3"))
+	float BossLungeWindUp = GP::Defaults::BossLungeWindUp;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "0.05", ClampMax = "1"))
+	float BossLungeDash = GP::Defaults::BossLungeDash;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "0", ClampMax = "1000"))
+	float BossLungeReach = GP::Defaults::BossLungeReach;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "0", ClampMax = "1000"))
+	int32 BossLungeDamage = GP::Defaults::BossLungeDamage;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "0", ClampMax = "5"))
+	float BossLungeRecovery = GP::Defaults::BossLungeRecovery;
+	/** The held shot, from BossHeldMinRange out: held past the plain shot's time, to catch a parry pressed by habit */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "0", ClampMax = "100"))
+	float BossHeldWeight = GP::Defaults::BossHeldWeight;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "0", ClampMax = "60"))
+	float BossHeldCooldown = GP::Defaults::BossHeldCooldown;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "0", ClampMax = "5000"))
+	float BossHeldMinRange = GP::Defaults::BossHeldMinRange;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "0.1", ClampMax = "5"))
+	float BossHeldWindUp = GP::Defaults::BossHeldWindUp;
+	/** How much more it favors the held shot while the player presses Defend at nothing */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "1", ClampMax = "10"))
+	float BossHeldMashed = GP::Defaults::BossHeldMashed;
+	/** The low sweep (phase two): a fan of slugs along the floor, to bounce over or parry */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "0", ClampMax = "100"))
+	float BossSweepWeight = GP::Defaults::BossSweepWeight;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "0", ClampMax = "60"))
+	float BossSweepCooldown = GP::Defaults::BossSweepCooldown;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "0", ClampMax = "5000"))
+	float BossSweepMinRange = GP::Defaults::BossSweepMinRange;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "0", ClampMax = "10000"))
+	float BossSweepMaxRange = GP::Defaults::BossSweepMaxRange;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "0.1", ClampMax = "3"))
+	float BossSweepWindUp = GP::Defaults::BossSweepWindUp;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "100", ClampMax = "20000"))
+	float BossSweepSpeed = GP::Defaults::BossSweepSpeed;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "0", ClampMax = "1000"))
+	int32 BossSweepDamage = GP::Defaults::BossSweepDamage;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "1", ClampMax = "15"))
+	int32 BossSweepSlugs = GP::Defaults::BossSweepSlugs;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "1", ClampMax = "30"))
+	float BossSweepSpacing = GP::Defaults::BossSweepSpacing;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "0", ClampMax = "200"))
+	float BossSweepHeight = GP::Defaults::BossSweepHeight;
+	/** The guard: shot this often between attacks, no more than BossGuardMemory seconds apart, it raises its forearm and stops the Finger Gun */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "1", ClampMax = "100"))
+	int32 BossGuardHits = GP::Defaults::BossGuardHits;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "0.1", ClampMax = "10"))
+	float BossGuardMemory = GP::Defaults::BossGuardMemory;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "0", ClampMax = "2"))
+	float BossGuardRaise = GP::Defaults::BossGuardRaise;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "0", ClampMax = "10"))
+	float BossGuardTime = GP::Defaults::BossGuardTime;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "0", ClampMax = "30"))
+	float BossGuardRest = GP::Defaults::BossGuardRest;
+	/** From the second Boss of a run on, a lunge or a sweep that is not parried leads into a shot after this pause */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boss|Attacks", meta = (ClampMin = "0", ClampMax = "5"))
+	float BossLinkPause = GP::Defaults::BossLinkPause;
 
 	// ---- Rage ----
 	/** Base points (before multipliers) earned outside Rage that fill the meter. */

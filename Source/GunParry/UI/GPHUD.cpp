@@ -502,7 +502,7 @@ void AGPHUD::DrawGameHud()
 		Paint(GPHud::EBrush::Stroke, Cx - W * 0.5f - 60.f * S, M - 22.f * S, W + 170.f * S, 86.f * S, GPHud::Ink);
 		Type(TEXT("BOSS"), Cx, M - 10.f * S, 22.f * S, GPHud::Chalk, GPHud::EFace::Sans, 0.5f, 240.f);
 		Bar(Cx - W * 0.5f, M + 26.f * S, W, 12.f * S, BossHealth->GetMax() > 0 ? static_cast<float>(BossHealth->GetCurrent()) / BossHealth->GetMax() : 0.f,
-			GPHud::Ink, Boss->GetState() == EGPShadowState::Transition ? GPHud::Chalk : GPHud::Crimson);
+			GPHud::Ink, Boss->GetState() == EGPShadowState::Transition || Boss->IsGuarding() ? GPHud::Chalk : GPHud::Crimson);
 	}
 
 	// Onboarding prompts.

@@ -163,6 +163,7 @@ void UGPDirectorSubsystem::StartRun(bool bWithOnboarding)
 	Wave = 0;
 	Kills = 0;
 	BossesKilled = 0;
+	BossesSpawned = 0;
 	bWaveHasBoss = false;
 	LastWindUpStart = -1e9;
 	ZeroAmmoSince = -1.0;
@@ -413,7 +414,7 @@ AGPShadow* UGPDirectorSubsystem::Spawn(EGPShadowKind Kind, bool bAnywhere)
 	}
 	const float Scale = Stage == EStage::Waves
 		? GP::Rules::ShadowHealthMultiplier(Wave, Tuning->HealthScalePerWave, Tuning->HealthScaleAfterWave, Tuning->HealthScaleMax) : 1.f;
-	Shadow->Init(Kind, Scale, BossesKilled);
+	Shadow->Init(Kind, Scale, BossesKilled, Kind == EGPShadowKind::Boss ? static_cast<uint32>(Wave * 8 + BossesSpawned++ % 8) : 0u);
 	UGameplayStatics::FinishSpawningActor(Shadow, Transform);
 	Shadows.Add(Shadow);
 	ShadowWave.Add(Shadow, Wave);

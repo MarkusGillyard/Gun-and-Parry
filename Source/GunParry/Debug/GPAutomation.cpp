@@ -27,6 +27,8 @@
 #include "Player/GPPlayerController.h"
 #include "Save/GPProfile.h"
 #include "GPCore/GPAchievements.h"
+#include "Combat/GPHealthComponent.h"
+#include "Combat/GPProjectileSubsystem.h"
 #include "Shadows/GPShadow.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
@@ -68,6 +70,7 @@ void UGPAutomation::Initialize(FSubsystemCollectionBase& Collection)
 	FParse::Value(Cmd, TEXT("-GPShot="), ShotPath);
 	bShotUI = FParse::Param(Cmd, TEXT("GPShotUI"));
 	bShotOnWindUp = FParse::Param(Cmd, TEXT("GPShotOnWindUp"));
+	FParse::Value(Cmd, TEXT("-GPShotOnBoss="), ShotOnBoss);
 	FParse::Value(Cmd, TEXT("-GPShotDelay="), ShotDelay);
 	FString ViewFile, ViewText;
 	if (FParse::Value(Cmd, TEXT("-GPViews="), ViewFile) && FFileHelper::LoadFileToString(ViewText, *ViewFile))
@@ -253,6 +256,22 @@ void UGPAutomation::Tick(float DeltaTime)
 			{
 				bWindUpMoment = true;
 			}
+		}
+	}
+	if (!ShotOnBoss.IsEmpty() && !bShotRequested)
+	{
+		bWindUpMoment = false;
+		for (TActorIterator<AGPShadow> It(const_cast<UWorld*>(World)); It; ++It)
+		{
+			if (It->GetKind() != EGPShadowKind::Boss)
+			{
+				continue;
+			}
+			const TCHAR* Names[] = {TEXT("shot"), TEXT("twin"), TEXT("lunge"), TEXT("held"), TEXT("sweep")};
+			const UGPProjectileSubsystem* Projectiles = World->GetSubsystem<UGPProjectileSubsystem>();
+			bWindUpMoment |= ShotOnBoss == TEXT("guard") ? It->GetHealth()->Stops(false)
+				: ShotOnBoss == TEXT("slugs") ? Projectiles && Projectiles->GetActiveCount() >= 8
+				: ShotOnBoss == Names[static_cast<int32>(It->GetBossAttack())] && It->GetWindUpEnd() > 0.0 && It->GetWindUpEnd() - World->GetTimeSeconds() < 0.22;
 		}
 	}
 	if (!ShotPath.IsEmpty() && !bShotRequested && SinceReady >= ShotDelay && bWindUpMoment)

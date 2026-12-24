@@ -115,6 +115,7 @@ private:
 	double ZeroAmmoSince = -1.0;
 	int32 Kills = 0;
 	int32 BossesKilled = 0;
+	int32 BossesSpawned = 0; // with the wave, a Boss's seed for its attacks: the same in every run
 	int32 ParryTries = 0;
 	bool bPaused = true;
 	bool bBegun = false;

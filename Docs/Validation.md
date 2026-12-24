@@ -731,3 +731,64 @@ release itself (Shipping, 1920 x 1080, cap 120): a 40 s bot fight, exit 0, 4,560
 layers in step. The title theme plays, and the Credits page fits. GPU median 4.72 ms, p99 5.44 ms.
 That median is higher than the 3.50 ms noted for 0.13.0, but the 0.13.0 release run right beside it
 also gave 4.72 ms: the card was running at a lower clock, and the drawing did not change.
+
+## 0.15.0: the Boss is a skill check (2026-12-24)
+
+Markus's brief: the Boss must test mastery (parrying, positioning, movement, resources, timing), not be
+a Shadow with more health, damage or aggression. It must stay fair and learnable.
+
+All of this is from the editor build, 1280 x 720 offscreen, cap 120, unless noted. The bots aim perfectly
+and never tire: they show that the rules work, not how hard or how fair the fight feels.
+
+| Check | How | Result |
+|---|---|---|
+| Rules | `Tests/Core/run.sh` | 371 checks, 0 failed. New: the attack list, linked attacks, the guard. |
+| Engine tests | `Tools/ue.sh run_tests` | 10 of 10 pass. New: every Shadow clip and sound exists, and the lunge, held shot and sweep warnings last as long as their wind-ups. |
+| It rewards playing well | wave 5, three bots | One that answers each move properly: Boss dead in 12.0 s. One that misses every third parry: 12.9 s, 7 hits taken. One that sprays and presses Defend at nothing: **died to the Boss in all three runs**; at the old 800 health it won in 10 s. The first two are close together: both aim perfectly, so this separates careless play from sound play, not good from great. |
+| Each move | the Boss limited to one attack | Lunge: 4 of 4 parried, starts from 447 cm or nearer. Held shot: 8 thrown, 8 parried. Sweep: 5 thrown. |
+| Every fight asks for a bounce | logs of three fights | The second half opened with the sweep each time. Before that was added, a wave 10 Boss died without using it. |
+| Linked attacks | a bot that does not parry, links on | Each sweep led into a shot 1.2 s later (0.3 s, then its wind-up). Parried lunges never led on. |
+| The same Boss after a retry | the same bot, wave 5, three fights in a row | The same attacks in the same order each time. 5 waves from wave 1 replayed, 0 differ. |
+| Motion | the motion check in every fight | 0 pops in the last run of each. Two were reported on the way: one frozen reload starting again after a hit-stop, one retry. Both are meant, and are now marked so. |
+| Frame rate | wave 10, 1920 x 1080, 45 s, with sound | 5,161 frames, none over 50 ms. |
+| Clipping | the same fight, recorded | Peaks at -0.7 dB; no sample at full scale. |
+| Looks | captures of each wind-up, the sweep's slugs, the guard, the results page | Each wind-up has its own outline. The Boss bar turns white in the guard. The lesson line fits. |
+
+Fault found on the way: the twin shot's warning, meant to be two knocks, had only ever played one. The
+second was cut off when the sound was generated. Fixed.
+
+**Needs a person** (`Docs/Playtest.md`): whether the held shot is fair or cheap, whether the guard makes
+you wait or only slows the fight, whether players think of bouncing, whether the warnings can be told
+apart by ear, and whether 1,300 health is right. No bot can answer these. Rage still ends the fight
+quickly: the Hand Cannon goes through the guard by design.
+
+Release: `GunParry-0.15.0-linux-x86_64` from `945a146`, folder `release/945a146ef0-20261224-021359/`,
+archive SHA-256 `ba7025eeb8d4f05e6bc53d3e382c9a66671317cf0ae0961cbcf9ed43a7eaa346` (118 MB). Smoke test
+of the release itself (Shipping, 1920 x 1080, cap 120, wave 5): a 40 s bot fight that beat the Boss and
+reached wave 7, exit 0, 4,560 frames, slowest 8.35 ms, GPU median 4.57 ms, p99 5.38 ms, memory 1,398 MB
+and steady, 0 pops, recorded sound peaks at -0.7 dB. Only one computer has run it.
+
+## 0.15.1: real shots, a real parry (2026-12-24)
+
+Markus, after playing 0.15.0: "I hate how they shoot ball and think the bullets should look different" and
+"the parry hand looks broken when parrying". Both were filmed frame by frame in the running game first.
+
+| Check | How | Result |
+|---|---|---|
+| The broken hand | a parry filmed before and after; the fist rendered from four sides | Three faults: the thumb folded outward; every finger joint took the full angle, so four fingertips came out through the back of the hand (on the gun hand and on every Shadow too); the arm lay flat and foreshortened into a bent stump. All fixed. |
+| A second ball | the same film | The parry ring's first frame was a solid disc, and the hit-stop holds that frame. Redrawn as a jagged clash. |
+| The shots from the front | filmed in play: needle, drill, fins | Each is known by its outline. The first needle showed about a quarter of the ball's area and was hard to see from afar; it was broadened. |
+| Fairness | the shot's code | The hit is still the same sphere on the same path at the same speed. The nose is where the ball's front was (checked on import: x = 50). |
+| Rules, engine tests | `Tests/Core/run.sh`, `Tools/ue.sh run_tests` | 371 checks, 0 failed; 10 of 10 pass, now including the three shot meshes and their slots. |
+| Motion | five bot fights, one in Rage | 0 pops for hands and Shadows. |
+| Replay | 4 waves from wave 1 after a retry | 0 differ. |
+| Frame rate | wave 5, 1920 x 1080, 28 s | 3,121 frames, none over 50 ms. |
+
+**Needs a person:** whether the shots look right, whether their timing still reads, whether the raised fist
+ever covers something you need to see.
+
+Release: `GunParry-0.15.1-linux-x86_64` from `2f27ad0`, folder `release/2f27ad06c4-20261224-040209/`,
+archive SHA-256 `9ff10b367b679033005189c76165c32c16dff61a1d3e0f2391d64eb0cced97d0` (118 MB). Smoke test of
+the release itself (Shipping, 1920 x 1080, cap 120, wave 5): a 30 s bot fight that beat the Boss and
+reached wave 7, exit 0, 3,361 frames, none over 50 ms, memory 1,487 MB and steady, 0 pops. A film of the
+release shows the new shots, the raised fist and the clash. Only one computer has run it.

@@ -6,6 +6,50 @@ This file ships beside every release package. `VERSION.txt` next to it names the
 `SHA256SUMS` lists a checksum for every file. Full evidence is in `Docs/Validation.md` in the
 repository.
 
+## 0.15.1: real shots, a real parry (2026-12-24)
+
+- **Shadows no longer shoot balls.** Every shot is still crimson, for danger, and each kind now has a
+  shape of its own, made to be known from the front:
+  - **Green Eyes** fire a slim three-pointed needle.
+  - **The Boss** fires a heavy black and crimson drill that spins.
+  - **The Boss's low sweep** is a row of fins cutting along the floor.
+- Shots leave the fingertip with a burst. They used to appear at the chest.
+- **The parry hand is fixed.** The forearm now stands up with a closed fist at the top. It used to lie flat
+  across the view, bent at the wrist, with the thumb sticking out like a broken finger.
+- **Fists and Finger Guns are whole:** fingertips no longer poke out through the back of the hand, on you or
+  on any Shadow.
+- **A parry lands with a jagged clash.** Until now the game froze on a plain blue ball.
+- Speed, damage, reach and the parry window are unchanged. The nose of a shot is where the front of the
+  ball was.
+
+## 0.15.0: the Boss is a skill check (2026-12-24)
+
+The Boss was a Shadow with more health and one attack in each half of its fight. Now every move it has
+asks for something the game has already taught you, and there is an answer to all of them.
+
+| The Boss... | It asks for | The answer |
+|---|---|---|
+| shoots, once or (in its second half) twice | timing | Defend just before the slug lands |
+| **holds its shot** | patience | wait for the arm to snap out |
+| **lunges** when you crowd it | distance | run back as it coils, or parry the blow |
+| **sweeps low** (second half) | movement | bounce over the slugs, or parry |
+| **raises its guard** when you keep shooting it between attacks | restraint | save your shots; it opens to attack, and a parry or a Hand Cannon shot knocks the guard down |
+
+- **The second half opens with the sweep,** so every Boss fight asks for a bounce.
+- **It notices you.** Press Defend at nothing and it holds its shots more often. Spray it and it guards.
+- **Later Bosses ask harder questions.** From the second Boss of a run on, a lunge or a sweep leads
+  straight into a shot. Parry the first half and the second never comes.
+- **Health:** 1,300 for every Boss. It was 800, plus 100 for each earlier Boss; at 800 the fight was over
+  before the Boss had shown its moves. Later Bosses no longer grow.
+- **Each move looks and sounds different from its first moment,** with its own caption. The Boss's health
+  bar turns white while it guards, and shots that die on the guard clack and give no hit marker.
+- **The results page says what ended the run,** and what would have answered it.
+- **Nothing is left to chance:** what the Boss does follows from the wave, the Boss and what you do. Play
+  it the same way and it fights the same way.
+- **Fixed: the twin shot's warning had only one knock.** The second was cut off when the sound was made.
+- The Double Tap achievement counts twin shots only.
+- The parry window, the damage of every older attack, and the Red and Green Eyes are unchanged.
+
 ## 0.14.0: new music (2026-12-22)
 
 - **A new score, played by real instruments.** Recorded strings, horns, trombones, trumpets, timpani,

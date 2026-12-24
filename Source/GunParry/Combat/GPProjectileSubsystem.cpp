@@ -17,6 +17,10 @@ namespace
 	constexpr double ProjectileLife = 4.0;
 	constexpr float PlayerRadius = 40.f;
 	constexpr float PlayerHalfHeight = 92.f;
+	constexpr double JoinTime = 0.1;  // s from the fingertip to the true path
+	constexpr double GrowTime = 0.09; // s until the tail is out
+	constexpr const TCHAR* ShapeNames[] = {TEXT("SM_Shot_Bolt"), TEXT("SM_Shot_Slug"), TEXT("SM_Shot_Fin")};
+	static_assert(UE_ARRAY_COUNT(ShapeNames) == static_cast<int32>(EGPShot::Count));
 }
 
 bool UGPProjectileSubsystem::ShouldCreateSubsystem(UObject* Outer) const
@@ -37,7 +41,11 @@ void UGPProjectileSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	FActorSpawnParameters Params;
 	Params.ObjectFlags |= RF_Transient;
 	VisualActor = InWorld.SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, Params);
-	UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	for (const TCHAR* Name : ShapeNames)
+	{
+		Shapes.Add(LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/GunParry/Effects/%s.%s"), Name, Name)));
+	}
+	UMaterialInterface* Ink = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/GunParry/Look/M_ShadowBody.M_ShadowBody"));
 	UMaterialInterface* Unlit = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/GunParry/Look/M_Swatch_Unlit.M_Swatch_Unlit"));
 	USceneComponent* Root = NewObject<USceneComponent>(VisualActor, TEXT("Root"));
 	VisualActor->SetRootComponent(Root);
@@ -45,8 +53,9 @@ void UGPProjectileSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	for (int32 Index = 0; Index < PoolSize; ++Index)
 	{
 		UStaticMeshComponent* Mesh = NewObject<UStaticMeshComponent>(VisualActor);
-		Mesh->SetStaticMesh(Sphere);
-		Mesh->SetMaterial(0, Unlit);
+		Mesh->SetStaticMesh(Shapes[0]);
+		Mesh->SetMaterialByName(TEXT("Crimson"), Unlit);
+		Mesh->SetMaterialByName(TEXT("Ink"), Ink);
 		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Mesh->SetCastShadow(false);
 		Mesh->SetupAttachment(Root);
@@ -60,7 +69,7 @@ void UGPProjectileSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	LastTime = InWorld.GetTimeSeconds();
 }
 
-bool UGPProjectileSubsystem::Fire(AActor* Owner, const FVector& Start, const FVector& Velocity, int32 Damage, float Radius, float Scale)
+bool UGPProjectileSubsystem::Fire(AActor* Owner, const FVector& Start, const FVector& Velocity, int32 Damage, float Radius, float Scale, EGPShot Shape, const FVector& Hand, uint32 Volley)
 {
 	for (int32 Index = 0; Index < Pool.Num(); ++Index)
 	{
@@ -77,15 +86,38 @@ bool UGPProjectileSubsystem::Fire(AActor* Owner, const FVector& Start, const FVe
 		P.Radius = Radius;
 		P.Expire = GetWorld()->GetTimeSeconds() + ProjectileLife;
 		P.bActive = true;
+		P.Volley = Volley;
+		P.bHarmless = false;
+		P.Shape = Shape;
+		P.Scale = Scale;
+		P.Born = GetWorld()->GetTimeSeconds();
+		P.FromHand = Hand - Start;
 		if (Visuals.IsValidIndex(Index))
 		{
-			Visuals[Index]->SetWorldLocation(Start);
-			Visuals[Index]->SetWorldScale3D(FVector(Scale));
+			// The slots have the same order in all three meshes, so the materials stay.
+			Visuals[Index]->SetStaticMesh(Shapes[static_cast<int32>(Shape)]);
+			Place(Index, P.Born);
 			Visuals[Index]->SetVisibility(true);
 		}
 		return true;
 	}
 	return false;
+}
+
+void UGPProjectileSubsystem::Place(int32 Index, double Now)
+{
+	const FGPProjectile& P = Pool[Index];
+	const double Age = FMath::Max(0.0, Now - P.Born);
+	FRotator Turn = P.Velocity.Rotation();
+	if (P.Shape != EGPShot::Fin)
+	{
+		// The needle turns lazily, the drill bites. Each starts at its own angle.
+		Turn.Roll = static_cast<float>(FMath::Fmod(P.Id * 37.0 + Age * (P.Shape == EGPShot::Slug ? 620.0 : 260.0), 360.0));
+	}
+	const double Left = FMath::Square(1.0 - FMath::Min(1.0, Age / JoinTime));
+	const float Tail = static_cast<float>(FMath::Clamp(Age / GrowTime, 0.25, 1.0));
+	Visuals[Index]->SetWorldLocationAndRotation(P.Position + P.FromHand * Left, Turn);
+	Visuals[Index]->SetWorldScale3D(FVector(P.Scale * Tail, P.Scale, P.Scale));
 }
 
 void UGPProjectileSubsystem::Clear()
@@ -156,7 +188,7 @@ void UGPProjectileSubsystem::Tick(float DeltaTime)
 		}
 
 		// Then the player's capsule, swept: the earliest point on this step's path within reach.
-		if (!bDone && Player && Player->IsAlive())
+		if (!bDone && !P.bHarmless && Player && Player->IsAlive())
 		{
 			const FVector Center = Player->GetActorLocation();
 			const float Reach = PlayerRadius + P.Radius;
@@ -173,6 +205,10 @@ void UGPProjectileSubsystem::Tick(float DeltaTime)
 				if (FVector::DistSquared(Point, Nearest) <= Reach * Reach)
 				{
 					const double ContactTime = StepStart + Step * Alpha;
+					for (FGPProjectile& Other : Pool)
+					{
+						Other.bHarmless = Other.bHarmless || (P.Volley != 0 && Other.Volley == P.Volley);
+					}
 					Player->ReceiveAttack(P.Owner.Get(), ContactTime, P.Damage, Point - P.Velocity.GetSafeNormal() * 1000.f);
 					bDone = true;
 					break;
@@ -194,7 +230,7 @@ void UGPProjectileSubsystem::Tick(float DeltaTime)
 			Visuals[Index]->SetVisibility(P.bActive);
 			if (P.bActive)
 			{
-				Visuals[Index]->SetWorldLocation(P.Position);
+				Place(Index, Now);
 			}
 		}
 	}

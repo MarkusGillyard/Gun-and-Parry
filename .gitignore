@@ -26,3 +26,4 @@ Tools/blender/.blender_user/
 # Built art: the scripts rebuild it; the imported copies live under Content/
 SourceArt/Shadow/
 SourceArt/Undercroft/
+SourceArt/Shots/

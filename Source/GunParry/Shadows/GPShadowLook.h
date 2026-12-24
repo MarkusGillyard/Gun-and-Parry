@@ -41,6 +41,12 @@ enum class EGPClip : uint8
 	BackpedalShoot,
 	StrafeLeftShoot,
 	StrafeRightShoot,
+	WindUpBossLunge,
+	LungeBoss,
+	WindUpBossHeld,
+	WindUpBossSweep,
+	SweepBoss,
+	GuardBoss,
 	Count
 };
 

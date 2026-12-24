@@ -86,8 +86,11 @@ namespace GP::Defaults
 	inline constexpr int GreenAmmoReward = 17;
 
 	// Boss
-	inline constexpr int BossHealth = 800;
-	inline constexpr int BossHealthPerEarlierBoss = 100;
+	// Long enough for its questions to be asked: a parry and its opening are worth about 300. (800, and
+	// 100 more per earlier Boss, before 0.15.0: three exchanges, whatever it did. Later Bosses link their
+	// attacks instead of growing.)
+	inline constexpr int BossHealth = 1300;
+	inline constexpr int BossHealthPerEarlierBoss = 0;
 	inline constexpr float BossScale = 1.15f;
 	inline constexpr float BossP1WindUp = 0.75f;
 	inline constexpr float BossP1SlugSpeed = 1800.f;
@@ -97,6 +100,46 @@ namespace GP::Defaults
 	inline constexpr float BossP2TwinGap = 0.35f;
 	inline constexpr float BossP2Interval = 2.0f;
 	inline constexpr float BossTransition = 1.2f;
+	// The Boss's other attacks (GPAttacks.h chooses; the plain and the twin shot above have weight 3).
+	inline constexpr float BossShotWeight = 3.f;
+	// The lunge: for a player who crowds it. It coils, springs over the last BossLungeDash seconds and
+	// strikes exactly as the wind-up ends. Backing out of reach makes it miss.
+	inline constexpr float BossLungeWeight = 5.f;
+	inline constexpr float BossLungeCooldown = 6.f;
+	inline constexpr float BossLungeRange = 450.f;
+	inline constexpr float BossLungeWindUp = 0.7f;
+	inline constexpr float BossLungeDash = 0.2f;
+	inline constexpr float BossLungeReach = 280.f;
+	inline constexpr int BossLungeDamage = 30;
+	inline constexpr float BossLungeRecovery = 0.9f;
+	// The held shot: drawn in and held well past the plain shot's time, so a parry pressed by habit is
+	// over before the slug comes. It looks and sounds different from the start.
+	inline constexpr float BossHeldWeight = 2.f;
+	inline constexpr float BossHeldCooldown = 6.f;
+	inline constexpr float BossHeldMinRange = 400.f;
+	inline constexpr float BossHeldWindUp = 1.25f;
+	// How much more it favors the held shot while the player presses Defend at nothing.
+	inline constexpr float BossHeldMashed = 3.f;
+	// The low sweep (phase two): a fan of slugs along the floor. Bounce over it, or parry it.
+	inline constexpr float BossSweepWeight = 2.5f;
+	inline constexpr float BossSweepCooldown = 7.f;
+	inline constexpr float BossSweepMinRange = 500.f;
+	inline constexpr float BossSweepMaxRange = 1800.f;
+	inline constexpr float BossSweepWindUp = 0.9f;
+	inline constexpr float BossSweepSpeed = 1300.f;
+	inline constexpr int BossSweepDamage = 20;
+	inline constexpr int BossSweepSlugs = 11;
+	inline constexpr float BossSweepSpacing = 7.f; // degrees
+	inline constexpr float BossSweepHeight = 40.f; // above the player's floor
+	// The guard (GPGuard.h): shot this often between attacks, it raises its forearm.
+	inline constexpr int BossGuardHits = 2;
+	inline constexpr float BossGuardMemory = 1.f;
+	inline constexpr float BossGuardRaise = 0.15f;
+	inline constexpr float BossGuardTime = 2.f;
+	inline constexpr float BossGuardRest = 0.4f;
+	// From the second Boss of a run on, a lunge or a sweep that is not parried leads into a shot after
+	// this pause.
+	inline constexpr float BossLinkPause = 0.3f;
 
 	// Rage
 	inline constexpr int RageCharge = 1500; // base points, before multipliers

@@ -12,6 +12,7 @@ void UGPHealthComponent::Reset(int32 InMax, float InMercyTime)
 	LastHitTime = -1e9;
 	bDead = false;
 	bInvulnerableFlag = false;
+	bGuarded = false;
 	Floor = 0;
 }
 
@@ -19,7 +20,7 @@ int32 UGPHealthComponent::ApplyDamage(int32 Amount, AActor* Instigator, bool bHe
 {
 	const UWorld* World = GetWorld();
 	const double Now = World ? World->GetTimeSeconds() : 0.0;
-	if (bDead || bInvulnerableFlag || Amount <= 0 || Now - LastHitTime < MercyTime)
+	if (bDead || bInvulnerableFlag || Stops(bCannon) || Amount <= 0 || Now - LastHitTime < MercyTime)
 	{
 		return 0;
 	}

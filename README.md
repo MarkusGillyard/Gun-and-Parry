@@ -3,6 +3,15 @@
 A small, free first-person score-attack shooter in Unreal Engine 5.8.4, made for Linux as a learning
 project. You are a Shadow with azure eyes and finger guns; defending is the strongest way to attack.
 
+![A parry: the raised forearm flashes azure as the blow lands](Docs/Evidence/Game/parry_0151.png)
+
+| The Boss's low sweep: bounce over it | A Green Eye's shot |
+|---|---|
+| ![A row of crimson fins cutting along the floor](Docs/Evidence/Game/boss_sweep_0151.png) | ![A three-pointed crimson needle in flight](Docs/Evidence/Game/shot_green_0151.png) |
+
+**Version 0.15.1** (2026-12-24). What is new is in [Docs/RELEASE_NOTES.md](Docs/RELEASE_NOTES.md); what
+still needs a person to judge is in [Docs/Playtest.md](Docs/Playtest.md).
+
 Developed by Markus Gillyard. Published by Cinqic.
 
 © 2026–2027 Cinqic. All rights reserved.
@@ -33,6 +42,7 @@ licenses in [Docs/LICENSES.md](Docs/LICENSES.md), and what has and has not been 
 | `Source/GunParry/` | The game module: one folder per area (Player, Combat, Shadows, Director, Run, Data, Save, UI, Look, Debug, Tests). |
 | `Data/` | Text data: `Waves.csv` (the wave table) and `Palette.json` (the five colors). |
 | `Tools/editor/` | Editor Python that builds the binary assets from text, and the HLSL of the color and outline passes. |
+| `Tools/blender/`, `Tools/art/`, `Tools/audio/` | Scripts that make the models and clips, the effects and menu art, and the sounds and music. |
 | `Tools/ue.sh` | Engine commands on FLOWBOX (Linux). `Tools/ue.ps1` is a Windows twin, kept but not used. |
 | `Tools/make_release.sh` | Wraps a package with `VERSION.txt` and `SHA256SUMS`. |
 | `Tools/proof/` | The five-color pixel check (`check_colors.py`) and a virtual Xbox 360 pad through uinput (`virtual_pad.py`; needs a real window, as offscreen runs see no controllers). |
@@ -66,6 +76,11 @@ Tools/ue.sh editor_py Tools/editor/import_waves.py
 Tools/ue.sh editor_py Tools/editor/build_game.py   # sounds, Shadow material, the Undercroft
 Tools/blender/run_blender.sh Tools/blender/build_undercroft.py   # the stonework (13 s), then import and lay it:
 Tools/ue.sh editor_py Tools/editor/build_undercroft.py meshes materials level
+Tools/blender/run_blender.sh Tools/blender/build_shadow.py       # the Shadow and its clips, then:
+Tools/ue.sh editor_py Tools/editor/import_shadow.py
+Tools/blender/run_blender.sh Tools/blender/build_shots.py        # the Shadows' shots, then:
+Tools/ue.sh editor_py Tools/editor/import_shots.py
+python3 -I Tools/art/make_flipbooks.py && Tools/ue.sh editor_py Tools/editor/build_effects.py
 Tools/ue.sh package_linux Shipping && Tools/make_release.sh Shipping
 ```
 
@@ -84,7 +99,9 @@ model server or training job is running: one heavy job at a time on FLOWBOX. The
 cache, staging and packages go to `/media/cinqic/Cinqic Storage/GunParry/`; intermediates stay in
 the repository folder on the SSD (Markus's choice, 2026-11-29).
 
-Automation switches for evidence runs (all start with `-GP`): `Bot=play|parry|block|idle`,
+Automation switches for evidence runs (all start with `-GP`): `Bot=play|parry|block|idle|crowd|duel|average|masher`,
+`BossAttack=lunge|held|sweep`, `BossLinks`, `ShotOnBoss=<move>`, `NoRetry`, `NoDebugOverlay`,
+`Frames=<folder>` with `FramesAt=` and `FramesCount=` (a film, frame by frame),
 `AutoStart`, `QuitAfter=<s>`, `Report=<file>`, `FrameStats=<csv>`, `Shot=<png>`, `ShotUI`,
 `Screen=<name>`, `MaxFPS=<n>`, `Quality=0-3`, `Brightness=`, `RenderScale=`, `RetryEvery=<s>`,
 `Retries=<n>`, `StartWave=<n>`, `RageAlways`, `HideHands`, `Motion=<file>`, `EveryWay`,

@@ -13,7 +13,7 @@ can repaint any row in Krita over this file; the layout is the contract:
 
     row 0  ink splash      8 frames: a burst of ink, droplets flying out, then drying back
     row 1  muzzle star     8 frames: a four-point star flash that shrinks (the game plays 3)
-    row 2  parry ring      8 frames: a brush ring that expands and thins
+    row 2  parry ring      8 frames: a jagged clash inside a brush ring that expands and thins
     row 3  spark           8 frames: a glowing mote with a short tail (the reward streak's head)
 
 Standard library only (zlib PNG writer).
@@ -128,11 +128,14 @@ def muzzle_star(c, ox, oy, f):
 def parry_ring(c, ox, oy, f):
     t = f / (COLS - 1)
     cx, cy = ox + CELL / 2, oy + CELL / 2
-    radius = 30 + 85 * (1 - (1 - t) ** 2)
-    width = 26 * (1 - t) + 3
+    radius = 46 + 69 * (1 - (1 - t) ** 2)
+    width = 15 * (1 - t) + 3
     c.ring(cx, cy, radius, width, 300 + f, gaps=0 if t < 0.4 else 3)
-    if t < 0.3:
-        c.blob(cx, cy, 26 * (1 - t / 0.3), 0.1, 320)
+    # The clash: uneven splinters from the point of contact. The parry's hit-stop holds the first
+    # frame, so it must not be a disc (until 0.15.1 it was, and every parry showed a blue ball).
+    if f < 3:
+        for k, length in enumerate((118, 58, 92, 50, 112, 64, 84, 48, 104)):
+            c.spike(cx, cy, 0.35 + k * math.tau / 9 + 0.12 * (-1) ** k, length * (1 - 0.28 * f), 13 - 4 * f)
 
 
 def spark(c, ox, oy, f):

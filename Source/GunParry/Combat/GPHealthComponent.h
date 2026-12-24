@@ -30,6 +30,9 @@ public:
 	void SetFloor(int32 InFloor) { Floor = InFloor; }
 	void Heal(int32 Amount);
 	void SetInvulnerable(bool bInvulnerable) { bInvulnerableFlag = bInvulnerable; }
+	/** Guarded (the Boss's raised forearm): the Finger Gun does nothing; the Hand Cannon goes through. */
+	void SetGuarded(bool bInGuarded) { bGuarded = bInGuarded; }
+	bool Stops(bool bCannon) const { return bGuarded && !bCannon && !bDead; }
 
 	int32 GetCurrent() const { return Current; }
 	int32 GetMax() const { return Max; }
@@ -45,6 +48,7 @@ private:
 	double LastHitTime = -1e9;
 	bool bDead = false;
 	bool bInvulnerableFlag = false;
+	bool bGuarded = false;
 	bool bLastHeadshot = false;
 	bool bLastCannon = false;
 	int32 Floor = 0;

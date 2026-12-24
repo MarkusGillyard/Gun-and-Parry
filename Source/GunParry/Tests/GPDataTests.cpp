@@ -1,8 +1,11 @@
 // Copyright 2026-2027 Cinqic. All rights reserved.
 // Unreal automation tests (headless: Tools/ue.sh run_tests). Names start with "GunParry.".
 
+#include "Animation/AnimSequence.h"
+#include "Audio/GPAudio.h"
 #include "Data/GPTuning.h"
 #include "Director/GPDirectorSubsystem.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/DataTable.h"
 #include "GPCore/GPBindings.h"
 #include "GPCore/GPPalette.h"
@@ -15,6 +18,7 @@
 #include "Misc/Paths.h"
 #include "Save/GPProfile.h"
 #include "Save/GPSave.h"
+#include "Shadows/GPShadowLook.h"
 #include "Sound/SoundWave.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -172,6 +176,39 @@ bool FGPMusicLayers::RunTest(const FString& Parameters)
 			Frames = Length;
 			const double Bars = Wave->Duration * 138.0 / 60.0 / 3.0;
 			TestTrue(FString::Printf(TEXT("%s is a whole number of bars (%.4f)"), Name, Bars), FMath::Abs(Bars - FMath::RoundToDouble(Bars)) < 0.001);
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGPClipsAndSounds, "GunParry.Shadows.EveryClipAndSoundExists", TestFlags)
+bool FGPClipsAndSounds::RunTest(const FString& Parameters)
+{
+	// The game skips a missing clip or sound without a word, so a warning could go missing too.
+	for (int32 Index = 0; Index < static_cast<int32>(EGPClip::Count); ++Index)
+	{
+		const FString Name = FString::Printf(TEXT("AN_Shadow_%s"), FGPShadowLook::ClipName(static_cast<EGPClip>(Index)));
+		TestNotNull(*Name, LoadObject<UAnimSequence>(nullptr, *FString::Printf(TEXT("/Game/GunParry/Characters/%s.%s"), *Name, *Name)));
+	}
+	for (const TCHAR* Name : {TEXT("SM_Shot_Bolt"), TEXT("SM_Shot_Slug"), TEXT("SM_Shot_Fin")})
+	{
+		const UStaticMesh* Shot = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/GunParry/Effects/%s.%s"), Name, Name));
+		TestTrue(Name, Shot && Shot->GetMaterialIndex(TEXT("Crimson")) == 0 && Shot->GetMaterialIndex(TEXT("Ink")) == 1);
+	}
+	for (int32 Index = 0; Index < static_cast<int32>(EGPSound::Count); ++Index)
+	{
+		const FString Name = UGPAudio::AssetName(static_cast<EGPSound>(Index));
+		TestNotNull(*FString::Printf(TEXT("sound %d (%s)"), Index, *Name), LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("/Game/GunParry/Audio/%s.%s"), *Name, *Name)));
+	}
+	// The Boss's new warnings last exactly as long as what they warn of.
+	const UGPTuning* Tuning = GetDefault<UGPTuning>();
+	const TPair<EGPSound, float> Cues[] = {{EGPSound::LungeBoss, Tuning->BossLungeWindUp}, {EGPSound::HeldBoss, Tuning->BossHeldWindUp}, {EGPSound::SweepBoss, Tuning->BossSweepWindUp}};
+	for (const TPair<EGPSound, float>& Cue : Cues)
+	{
+		const FString Name = UGPAudio::AssetName(Cue.Key);
+		if (const USoundWave* Wave = LoadObject<USoundWave>(nullptr, *FString::Printf(TEXT("/Game/GunParry/Audio/%s.%s"), *Name, *Name)))
+		{
+			TestTrue(FString::Printf(TEXT("%s ends on the strike (%.2f s, %.2f s)"), *Name, Wave->Duration, Cue.Value), FMath::IsNearlyEqual(static_cast<float>(Wave->Duration), Cue.Value, 0.03f));
 		}
 	}
 	return true;

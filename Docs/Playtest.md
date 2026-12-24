@@ -45,6 +45,17 @@ launch.
   screen (the threat markers)?
 - [ ] **Difficulty:** where do runs usually end? The parry bot dies around waves 6 to 15. A wave
   where you die every time with no chance to react is worth noting.
+- [ ] **The Boss (0.15.0):** only a person can judge these.
+  - After a few tries, do you lose because of something you did, and know what?
+  - **Held shot:** does it fool you once and then feel readable, or just feel cheap?
+  - **Lunge:** walk right up to it. Can you see it coming? Is backing off or parrying fair?
+  - **Low sweep:** do you think of bouncing by yourself?
+  - **Guard:** does it make you stop and wait for an opening, or only slow the fight down?
+  - **Second Boss (wave 10):** are the linked attacks a fair step up?
+  - Can you tell the warnings apart by ear?
+  - Is 1,300 health too long? Does Rage still end the fight too easily?
+- [ ] **Shots and parry (0.15.1):** do the new shots look right, and can you still judge when to parry them?
+  Does the raised fist feel like a block? Does it ever cover something you need to see?
 - [ ] **Rage:** does it feel strong? Is 5x reachable?
 - [ ] **Bounce:** is the jump fun on the 500th time?
 - [ ] **Music (0.14.0):** all new, and no one has heard it yet. Does it fit the fight? Too busy under
