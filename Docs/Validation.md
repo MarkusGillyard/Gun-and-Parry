@@ -787,3 +787,8 @@ Markus, after playing 0.15.0: "I hate how they shoot ball and think the bullets 
 **Needs a person:** whether the shots look right, whether their timing still reads, whether the raised fist
 ever covers something you need to see.
 
+Release: `GunParry-0.15.1-linux-x86_64` from `2f27ad0`, folder `release/2f27ad06c4-20261224-040209/`,
+archive SHA-256 `9ff10b367b679033005189c76165c32c16dff61a1d3e0f2391d64eb0cced97d0` (118 MB). Smoke test of
+the release itself (Shipping, 1920 x 1080, cap 120, wave 5): a 30 s bot fight that beat the Boss and
+reached wave 7, exit 0, 3,361 frames, none over 50 ms, memory 1,487 MB and steady, 0 pops. A film of the
+release shows the new shots, the raised fist and the clash. Only one computer has run it.
