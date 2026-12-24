@@ -761,3 +761,9 @@ second was cut off when the sound was generated. Fixed.
 you wait or only slows the fight, whether players think of bouncing, whether the warnings can be told
 apart by ear, and whether 1,300 health is right. No bot can answer these. Rage still ends the fight
 quickly: the Hand Cannon goes through the guard by design.
+
+Release: `GunParry-0.15.0-linux-x86_64` from `945a146`, folder `release/945a146ef0-20261224-021359/`,
+archive SHA-256 `ba7025eeb8d4f05e6bc53d3e382c9a66671317cf0ae0961cbcf9ed43a7eaa346` (118 MB). Smoke test
+of the release itself (Shipping, 1920 x 1080, cap 120, wave 5): a 40 s bot fight that beat the Boss and
+reached wave 7, exit 0, 4,560 frames, slowest 8.35 ms, GPU median 4.57 ms, p99 5.38 ms, memory 1,398 MB
+and steady, 0 pops, recorded sound peaks at -0.7 dB. Only one computer has run it.
