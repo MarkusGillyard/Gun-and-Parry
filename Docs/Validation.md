@@ -841,3 +841,16 @@ release itself, unpacked in a new folder with an empty home folder (Shipping, 19
 notes on): a 30 s bot fight that beat the Boss and reached wave 7, exit 0, 3,358 frames, none over 50 ms,
 memory 1,528 MB and steady, 0 pops. The notes agree with the game's totals (9 kills, 0 hits). Published on
 GitHub as the pre-release `v0.15.2`; the public download has the same checksum. Only one computer has run it.
+
+## Getting ready for one Windows build (2026-12-24, branch `windows-build-once`)
+
+**There is no Windows build yet.** Nothing here has run on Windows.
+
+| Check | How | Result |
+|---|---|---|
+| The script, start to zip | PowerShell 7.7.1 on Linux, with stand-ins for Unreal | Makes the zip with its licenses and notes; checksums match. Stops when game files are missing, disk is short, a test fails or packaging fails. |
+| Faults fixed on the way | reading, and the rehearsal | A warning from Unreal could have stopped the build under Windows PowerShell 5.1; the zip lacked `LICENSE`, the font license and the release notes; the build date was split over two lines; the Windows controller plugin was switched off. |
+| Linux unharmed | editor build, `Tools/ue.sh run_tests` | Builds; 11 of 11 pass. |
+
+Not checked: that the game compiles, starts, looks right or takes a controller on Windows, and the check for
+Visual Studio, which needs Windows.

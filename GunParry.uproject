@@ -17,6 +17,7 @@
 		{ "Name": "Niagara", "Enabled": true },
 		{ "Name": "Metasound", "Enabled": true },
 		{ "Name": "ACLPlugin", "Enabled": true },
+		{ "Name": "XInputDevice", "Enabled": true, "PlatformAllowList": [ "Win64" ] },
 		{ "Name": "ModelingToolsEditorMode", "Enabled": true, "TargetAllowList": [ "Editor" ] },
 		{ "Name": "PythonScriptPlugin", "Enabled": true, "TargetAllowList": [ "Editor" ] }
 	],

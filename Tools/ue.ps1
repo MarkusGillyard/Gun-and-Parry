@@ -1,8 +1,10 @@
-# Engine commands for Gun & Parry on CINQTOP (Windows 11). The Windows twin of Tools/ue.sh.
+# Engine commands for Gun & Parry on a Windows 11 PC. The Windows twin of Tools/ue.sh.
 # Copyright 2026-2027 Cinqic. All rights reserved.
 #
 #   powershell -ExecutionPolicy Bypass -File Tools\ue.ps1 <command> [args]
 #
+#   make_windows                    everything for a Windows build: check, test, package, zip (Tools\make_windows.cmd)
+#   check_setup                     are the engine, Visual Studio, Git LFS files and disk space there?
 #   build_editor                    build the editor module (Visual Studio 2022 C++ toolchain)
 #   run_tests [filter]              Unreal automation tests, headless (core tests: Tests\Core\run.sh on Linux)
 #   run_game [game args...]         the game from the editor build, in a window
@@ -31,15 +33,44 @@ $Engine = if ($env:GP_ENGINE) { $env:GP_ENGINE } else { "C:\Program Files\Epic G
 $Storage = if ($env:GP_STORAGE) { $env:GP_STORAGE } else { Join-Path (Split-Path $Repo -Parent) "GunParry-Storage" }
 $DdcArgs = @("-ddc=InstalledNoZenLocalFallback", "-LocalDataCachePath=$Storage\ddc")
 
-function Fail([string]$Message) { Write-Error "ue.ps1: $Message"; exit 1 }
+function Fail([string]$Message) { Write-Host "STOPPED: $Message" -ForegroundColor Red; exit 1 }
 
 function Check-Engine {
 	$versionFile = Join-Path $Engine "Engine\Build\Build.version"
 	if (-not (Test-Path $versionFile)) { Fail "no engine at $Engine (set GP_ENGINE)" }
 	$v = Get-Content $versionFile -Raw | ConvertFrom-Json
 	$version = "$($v.MajorVersion).$($v.MinorVersion).$($v.PatchVersion)"
-	if ($version -ne "5.8.4") { Fail "expected Unreal Engine 5.8.4, found $version" }
+	# The project was made in 5.8.4; the launcher may only offer a later 5.8 fix.
+	if ($v.MajorVersion -ne 5 -or $v.MinorVersion -ne 8 -or $v.PatchVersion -lt 4) { Fail "expected Unreal Engine 5.8.4 or a later 5.8, found $version" }
+	$script:EngineVersion = $version
 	foreach ($d in "ddc", "builds", "staging", "release", "logs") { New-Item -ItemType Directory -Force -Path (Join-Path $Storage $d) | Out-Null }
+}
+
+# Windows PowerShell 5.1 turns a program's first line of stderr into a fatal error when its output is
+# redirected under "Stop", so programs run under "Continue" and only their exit code counts.
+function Invoke-Logged([string]$Exe, [string[]]$Arguments, [string]$Log, [switch]$Quiet) {
+	$ErrorActionPreference = "Continue"
+	if ($Quiet) { & $Exe @Arguments *> $Log } else { & $Exe @Arguments 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $Log | Out-Host }
+	$script:ExitCode = $LASTEXITCODE
+}
+
+function Check-Setup {
+	Check-Engine
+	if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Fail "Git is not installed (guide, step 3)" }
+	# Without Git LFS the models, sounds and maps are little text files.
+	$map = Join-Path $Repo "Content\GunParry\Maps\L_Undercroft.umap"
+	if (-not (Test-Path $map) -or (Get-Item $map).Length -lt 2000) { Fail "the game's files are missing: run 'git lfs install' and 'git lfs pull'" }
+	if (-not $env:GP_SKIP_VS_CHECK) {
+		$vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+		if (-not (Test-Path $vswhere)) { Fail "Visual Studio is not installed (guide, step 2)" }
+		$vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationVersion
+		if (-not $vs) { Fail "Visual Studio has no C++ tools: add 'Game development with C++' in its installer (guide, step 2)" }
+		Write-Output "Visual Studio $vs"
+	}
+	$free = [math]::Round((Get-Item $Storage).PSDrive.Free / 1GB)
+	$need = if ($env:GP_MIN_FREE_GB) { [int]$env:GP_MIN_FREE_GB } else { 25 }
+	if ($free -lt $need) { Fail "needs about $need GB free for the build, found $free GB" }
+	Write-Output "setup looks right: Unreal Engine $EngineVersion, $free GB free"
 }
 
 function Invoke-Checked([string]$Exe, [string[]]$Arguments) {
@@ -56,10 +87,12 @@ function Run-Tests([string]$Filter = "GunParry") {
 	Check-Engine
 	$log = Join-Path $Storage ("logs\tests-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".log")
 	$exe = Join-Path $Engine "Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
-	& $exe $Project @DdcArgs -nullrhi -unattended -nopause -nosplash -NoSound "-ExecCmds=Automation RunTests $Filter; Quit" "-TestExit=Automation Test Queue Empty" -log -stdout *> $log
+	$testArgs = @($Project) + $DdcArgs + @("-nullrhi", "-unattended", "-nopause", "-nosplash", "-NoSound",
+		"-ExecCmds=Automation RunTests $Filter; Quit", "-TestExit=Automation Test Queue Empty", "-log", "-stdout")
+	Invoke-Logged $exe $testArgs $log -Quiet
 	$text = Get-Content $log
-	$passed = ($text | Select-String -SimpleMatch "Result={Success}").Count
-	$failed = ($text | Select-String -SimpleMatch "Result={Fail}").Count
+	$passed = @($text | Select-String -SimpleMatch "Result={Success}").Count
+	$failed = @($text | Select-String -SimpleMatch "Result={Fail}").Count
 	Write-Output "automation tests: passed $passed, failed $failed  (log: $log)"
 	$text | Select-String -SimpleMatch "Result={Fail}" | ForEach-Object { Write-Output $_.Line }
 	if ($failed -ne 0 -or $passed -eq 0) { exit 1 }
@@ -93,8 +126,8 @@ function Package-Win64([string]$Cfg = "Shipping") {
 		"-stage", "-pak", "-iostore", "-compressed", "-package", "-archive", "-unattended", "-stagingdirectory=$staging",
 		"-archivedirectory=$out") + $DdcArgs
 	if ($Cfg -eq "Shipping") { $uat += "-nodebuginfo" }
-	& (Join-Path $Engine "Engine\Build\BatchFiles\RunUAT.bat") @uat *>&1 | Tee-Object -FilePath (Join-Path $out "package.log")
-	if ($LASTEXITCODE -ne 0) { Fail "packaging failed ($LASTEXITCODE); see $out\package.log" }
+	Invoke-Logged (Join-Path $Engine "Engine\Build\BatchFiles\RunUAT.bat") $uat (Join-Path $out "package.log")
+	if ($ExitCode -ne 0) { Fail "packaging failed ($ExitCode); see $out\package.log" }
 	$game = Join-Path $out "Windows"
 	if (-not (Test-Path (Join-Path $game "GunParry.exe"))) { Fail "no GunParry.exe in $game" }
 	"$((git -C $Repo rev-parse HEAD).Trim()) $Cfg" | Set-Content -Encoding ascii (Join-Path $game "REVISION.txt")
@@ -103,6 +136,7 @@ function Package-Win64([string]$Cfg = "Shipping") {
 }
 
 function Release-Win64([string]$Cfg = "Shipping") {
+	Check-Engine
 	$latest = Join-Path $Storage "builds\latest-win64-$Cfg.txt"
 	if (-not (Test-Path $latest)) { Fail "no $Cfg package (run package_win64 $Cfg first)" }
 	$src = (Get-Content $latest -Raw).Trim()
@@ -119,7 +153,10 @@ function Release-Win64([string]$Cfg = "Shipping") {
 	New-Item -ItemType Directory -Force -Path (Join-Path $out "Licenses") | Out-Null
 	Copy-Item -Recurse -Path (Join-Path $src "*") -Destination $out
 	Get-ChildItem $out -Filter "Manifest_*.txt" | Remove-Item
+	Copy-Item (Join-Path $Repo "LICENSE") (Join-Path $out "Licenses\LICENSE.txt")
 	Copy-Item (Join-Path $Repo "Docs\LICENSES.md") (Join-Path $out "Licenses\LICENSES.md")
+	Copy-Item (Join-Path $Repo "SourceArt\Fonts\LICENSE-Noto.txt") (Join-Path $out "Licenses\LICENSE-Noto-OFL.txt")
+	Copy-Item (Join-Path $Repo "Docs\RELEASE_NOTES.md") (Join-Path $out "RELEASE_NOTES.md")
 	$dirty = git -C $Repo status --porcelain -- Source Config Content Data GunParry.uproject
 	$note = if ($dirty) { " (working tree differed from the commit when released)" } else { "" }
 	@(
@@ -128,8 +165,8 @@ function Release-Win64([string]$Cfg = "Shipping") {
 		"ruleset: $ruleset",
 		"configuration: $Cfg",
 		"platform: Windows x86_64",
-		"engine: Unreal Engine 5.8.4",
-		"built: " + (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ"),
+		"engine: Unreal Engine $EngineVersion",
+		"built: $((Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ"))",
 		"$([char]0x00A9) 2026$([char]0x2013)2027 Cinqic. All rights reserved."
 	) | Set-Content -Encoding utf8 (Join-Path $out "VERSION.txt")
 	# Same format as sha256sum on Linux: "<hash>  ./<path>", sorted by path, forward slashes.
@@ -146,12 +183,25 @@ function Release-Win64([string]$Cfg = "Shipping") {
 	Get-Content "$zip.sha256"
 }
 
+function Make-Windows {
+	Check-Setup
+	Write-Output "1 of 3: building and testing (the first time takes longest)"
+	Build-Editor
+	Run-Tests
+	Write-Output "2 of 3: packaging"
+	Package-Win64 "Shipping"
+	Write-Output "3 of 3: making the zip"
+	Release-Win64 "Shipping"
+}
+
 switch ($Command) {
+	"make_windows" { Make-Windows }
+	"check_setup" { Check-Setup }
 	"build_editor" { Build-Editor }
 	"run_tests" { if ($Rest.Count -gt 0) { Run-Tests $Rest[0] } else { Run-Tests } }
 	"run_game" { Run-Game $Rest }
 	"editor" { Open-Editor }
 	"package_win64" { if ($Rest.Count -gt 0) { Package-Win64 $Rest[0] } else { Package-Win64 } }
 	"release_win64" { if ($Rest.Count -gt 0) { Release-Win64 $Rest[0] } else { Release-Win64 } }
-	default { Get-Content $PSCommandPath | Select-Object -Skip 1 -First 18 | ForEach-Object { $_ -replace '^# ?', '' }; exit 2 }
+	default { Get-Content $PSCommandPath | Select-Object -Skip 2 -First 20 | ForEach-Object { $_ -replace '^# ?', '' }; exit 2 }
 }

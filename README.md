@@ -47,7 +47,7 @@ licenses in [Docs/LICENSES.md](Docs/LICENSES.md), and what has and has not been 
 | `Data/` | Text data: `Waves.csv` (the wave table) and `Palette.json` (the five colors). |
 | `Tools/editor/` | Editor Python that builds the binary assets from text, and the HLSL of the color and outline passes. |
 | `Tools/blender/`, `Tools/art/`, `Tools/audio/` | Scripts that make the models and clips, the effects and menu art, and the sounds and music. |
-| `Tools/ue.sh` | Engine commands on FLOWBOX (Linux). `Tools/ue.ps1` is a Windows twin, kept but not used. |
+| `Tools/ue.sh` | Engine commands on FLOWBOX (Linux). `Tools/ue.ps1` is a Windows twin, for the one-time Windows build. |
 | `Tools/make_release.sh` | Wraps a package with `VERSION.txt` and `SHA256SUMS`. |
 | `Tools/proof/` | The five-color pixel check (`check_colors.py`) and a virtual Xbox 360 pad through uinput (`virtual_pad.py`; needs a real window, as offscreen runs see no controllers). |
 | `Content/GunParry/` | Binary assets (Git LFS). Rebuilt by `Tools/editor/build_m0_assets.py`, except `DA_Tuning`, which Markus tunes by hand. |
@@ -117,8 +117,8 @@ profile (`Saved/ProfileBot`). Offscreen runs need `-windowed -ForceRes` for a tr
 After changing `Data/Waves.csv`, re-import it with `import_waves.py`; the automation test
 `GunParry.Data.WaveTableMatchesWavesCsv` fails until the two match.
 
-There is no Windows or Steam release (Markus, 2026-12-01). `Docs/CINQTOP-Setup.md` and
-`Tools/ue.ps1` are kept in case that ever changes.
+Gun & Parry is a Linux game (Markus, 2026-12-01). One Windows build is wanted for a playtester (Markus,
+2026-12-24): `Docs/CINQTOP-Setup.md` says how to make it on a Windows PC. It has not been made yet.
 
 Maps are locked through Git LFS (`*.umap` is lockable): `git lfs lock Content/GunParry/Maps/<map>.umap`
 before editing one, `git lfs unlock` after.
