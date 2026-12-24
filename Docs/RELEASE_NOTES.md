@@ -6,6 +6,22 @@ This file ships beside every release package. `VERSION.txt` next to it names the
 `SHA256SUMS` lists a checksum for every file. Full evidence is in `Docs/Validation.md` in the
 repository.
 
+## 0.15.1: real shots, a real parry (2026-12-24)
+
+- **Shadows no longer shoot balls.** Every shot is still crimson, for danger, and each kind now has a
+  shape of its own, made to be known from the front:
+  - **Green Eyes** fire a slim three-pointed needle.
+  - **The Boss** fires a heavy black and crimson drill that spins.
+  - **The Boss's low sweep** is a row of fins cutting along the floor.
+- Shots leave the fingertip with a burst. They used to appear at the chest.
+- **The parry hand is fixed.** The forearm now stands up with a closed fist at the top. It used to lie flat
+  across the view, bent at the wrist, with the thumb sticking out like a broken finger.
+- **Fists and Finger Guns are whole:** fingertips no longer poke out through the back of the hand, on you or
+  on any Shadow.
+- **A parry lands with a jagged clash.** Until now the game froze on a plain blue ball.
+- Speed, damage, reach and the parry window are unchanged. The nose of a shot is where the front of the
+  ball was.
+
 ## 0.15.0: the Boss is a skill check (2026-12-24)
 
 The Boss was a Shadow with more health and one attack in each half of its fight. Now every move it has

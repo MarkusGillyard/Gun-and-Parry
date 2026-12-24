@@ -660,7 +660,14 @@ void AGPShadow::FireShot(double Time, float Speed, int32 Damage, float Scale)
 	}
 	const FVector Start = GetActorLocation() + FVector(0, 0, 60) + GetActorForwardVector() * 60.f;
 	const FVector Aim = Player->GetActorLocation() + FVector(0, 0, 30);
-	Projectiles->Fire(this, Start, (Aim - Start).GetSafeNormal() * Speed, Damage, Scale * 50.f, Scale);
+	// The look leaves the fingertip, with a burst; the shot itself starts where it always has.
+	const FVector Hand = Look.Body ? Look.Body->GetBoneLocation(TEXT("index_03_r")) : Start;
+	const FVector From = FVector::DistSquared(Hand, Start) < FMath::Square(120.f) ? Hand : Start;
+	Projectiles->Fire(this, Start, (Aim - Start).GetSafeNormal() * Speed, Damage, Scale * 50.f, Scale, Kind == EGPShadowKind::Boss ? EGPShot::Slug : EGPShot::Bolt, From);
+	if (UGPEffectsSubsystem* Effects = GetWorld()->GetSubsystem<UGPEffectsSubsystem>())
+	{
+		Effects->Play(EGPEffect::MuzzleStar, From, GP::EPaletteColor::Crimson, 150.f * Scale + 25.f, 24.f, 3);
+	}
 	UGPAudio::PlayAt(this, EGPSound::EnemyShot, Start);
 }
 
@@ -687,7 +694,7 @@ void AGPShadow::FireSweep(double Time)
 	for (int32 Index = 0; Index < Tuning->BossSweepSlugs; ++Index)
 	{
 		const float Angle = (Index - (Tuning->BossSweepSlugs - 1) * 0.5f) * Tuning->BossSweepSpacing;
-		Projectiles->Fire(this, Start, Middle.RotateAngleAxis(Angle, FVector::UpVector) * Tuning->BossSweepSpeed, Tuning->BossSweepDamage, 20.f, 0.4f, Volley);
+		Projectiles->Fire(this, Start, Middle.RotateAngleAxis(Angle, FVector::UpVector) * Tuning->BossSweepSpeed, Tuning->BossSweepDamage, 20.f, 0.4f, EGPShot::Fin, Start, Volley);
 	}
 	UGPAudio::PlayAt(this, EGPSound::EnemyShot, Start, 0.7f);
 }

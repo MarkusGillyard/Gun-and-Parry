@@ -767,3 +767,23 @@ archive SHA-256 `ba7025eeb8d4f05e6bc53d3e382c9a66671317cf0ae0961cbcf9ed43a7eaa34
 of the release itself (Shipping, 1920 x 1080, cap 120, wave 5): a 40 s bot fight that beat the Boss and
 reached wave 7, exit 0, 4,560 frames, slowest 8.35 ms, GPU median 4.57 ms, p99 5.38 ms, memory 1,398 MB
 and steady, 0 pops, recorded sound peaks at -0.7 dB. Only one computer has run it.
+
+## 0.15.1: real shots, a real parry (2026-12-24)
+
+Markus, after playing 0.15.0: "I hate how they shoot ball and think the bullets should look different" and
+"the parry hand looks broken when parrying". Both were filmed frame by frame in the running game first.
+
+| Check | How | Result |
+|---|---|---|
+| The broken hand | a parry filmed before and after; the fist rendered from four sides | Three faults: the thumb folded outward; every finger joint took the full angle, so four fingertips came out through the back of the hand (on the gun hand and on every Shadow too); the arm lay flat and foreshortened into a bent stump. All fixed. |
+| A second ball | the same film | The parry ring's first frame was a solid disc, and the hit-stop holds that frame. Redrawn as a jagged clash. |
+| The shots from the front | filmed in play: needle, drill, fins | Each is known by its outline. The first needle showed about a quarter of the ball's area and was hard to see from afar; it was broadened. |
+| Fairness | the shot's code | The hit is still the same sphere on the same path at the same speed. The nose is where the ball's front was (checked on import: x = 50). |
+| Rules, engine tests | `Tests/Core/run.sh`, `Tools/ue.sh run_tests` | 371 checks, 0 failed; 10 of 10 pass, now including the three shot meshes and their slots. |
+| Motion | five bot fights, one in Rage | 0 pops for hands and Shadows. |
+| Replay | 4 waves from wave 1 after a retry | 0 differ. |
+| Frame rate | wave 5, 1920 x 1080, 28 s | 3,121 frames, none over 50 ms. |
+
+**Needs a person:** whether the shots look right, whether their timing still reads, whether the raised fist
+ever covers something you need to see.
+

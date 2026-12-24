@@ -133,11 +133,24 @@ class Pose:
         self.q[bone] = self.q.get(bone, Quaternion()) @ q
 
     def curl(self, finger, side, degrees, joints=(1, 2, 3)):
-        """Bends a finger's joints toward the palm; the tip joints a little more than the knuckle."""
+        """Bends a finger's joints toward the palm. The further it closes, the less the last joint
+        takes: the fingertip comes to rest on the palm. (Until 2026-12-24 every joint took the full
+        angle, and in a fist the fingertips came out through the back of the hand.)"""
+        last = 1.0 - 0.9 * clamp01((degrees - 20.0) / 60.0)
+        share = {1: 0.8, 2: 1.0, 3: 1.0} if finger == "thumb" else {1: 0.95, 2: 1.05, 3: last}
         for j in joints:
             bone = "%s_%02d_%s" % (finger, j, side)
             if bone in self.rig.data.bones:
-                self._swing(bone, palm_normal(self.rig, side, finger == "thumb"), degrees * (0.8 if j == 1 else 1.0))
+                self._swing(bone, palm_normal(self.rig, side, finger == "thumb"), degrees * share[j])
+        return self
+
+    def fold_thumb(self, side, amount=1.0):
+        """The thumb of a fist: down over the palm, then across the closed fingers."""
+        bones = self.rig.data.bones
+        across = (bones["pinky_01_" + side].head_local - bones["index_01_" + side].head_local).normalized()
+        self._swing("thumb_01_" + side, palm_normal(self.rig, side), 22 * amount)
+        for joint, degrees in ((1, 24), (2, 50), (3, 55)):
+            self._swing("thumb_%02d_%s" % (joint, side), across, degrees * amount)
         return self
 
     def hand(self, side, shape, amount=1.0):
@@ -146,7 +159,10 @@ class Pose:
         if amount <= 0.0:
             return self
         for finger, degrees in SHAPES[shape].items():
-            self.curl(finger, side, degrees * amount)
+            if shape == "fist" and finger == "thumb":
+                self.fold_thumb(side, amount)
+            else:
+                self.curl(finger, side, degrees * amount)
         return self
 
 
@@ -776,8 +792,8 @@ def _fp_defend(p, f, n):
     for k, finger in enumerate(FINGERS[1:]):
         x = back(window(f, n, 0.08 * k, 0.7 + 0.08 * k), 1.3)
         p.curl(finger, "l", SHAPES["relaxed"][finger] * (1 - x) + SHAPES["fist"][finger] * x)
-    x = ease(window(f, n, 0.3, 1.0))
-    p.curl("thumb", "l", SHAPES["relaxed"]["thumb"] * (1 - x) + SHAPES["fist"]["thumb"] * x)
+    x = ease(window(f, n, 0.05, 0.85))
+    p.curl("thumb", "l", SHAPES["relaxed"]["thumb"] * (1 - x)).fold_thumb("l", x)
     p.swing("hand_l", UP, 6 * ease(f / max(1, n - 1)))
     p.hand("r", "gun")
 

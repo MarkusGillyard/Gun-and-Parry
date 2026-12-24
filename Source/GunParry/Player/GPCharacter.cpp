@@ -548,8 +548,8 @@ void AGPCharacter::OnAttackResolved(EGPAttackResult Result, AActor* Attacker)
 	// The parry ring: azure, where the forearm meets the blow.
 	if (UGPEffectsSubsystem* Effects = GetWorld()->GetSubsystem<UGPEffectsSubsystem>())
 	{
-		const FVector Ahead = FirstPersonCamera->GetComponentLocation() + FirstPersonCamera->GetForwardVector() * 90.f - FirstPersonCamera->GetUpVector() * 12.f;
-		Effects->Play(EGPEffect::ParryRing, Ahead, GP::EPaletteColor::Azure, 42.f, 18.f);
+		const FVector Ahead = FirstPersonCamera->GetComponentLocation() + FirstPersonCamera->GetForwardVector() * 90.f - FirstPersonCamera->GetUpVector() * 10.f - FirstPersonCamera->GetRightVector() * 12.f;
+		Effects->Play(EGPEffect::ParryRing, Ahead, GP::EPaletteColor::Azure, 48.f, 18.f);
 	}
 	ForearmFlashUntil = RealNow + 0.15;
 	// The parry snap: the forearm whips outward and the whole frame flinches with it.
@@ -1218,12 +1218,13 @@ void AGPCharacter::UpdateHands(double RealNow, float DeltaTime)
 	// The arm mesh hangs down its -Z with the body facing its +Y; this turns it to reach forward
 	// along the camera's +X with the back of the hand up.
 	static const FQuat Reach = FMatrix(FVector(0, -1, 0), FVector(0, 0, 1), FVector(-1, 0, 0), FVector::ZeroVector).ToQuat();
-	// Rest: both arms reach forward low in the frame. Defend: the left forearm comes across the
-	// lower middle of the view, level, without hiding what it is defending against. The raise
-	// may overshoot a touch past the pose; the lerp follows it.
+	// Rest: both arms reach forward low in the frame. Defend: the left forearm stands up with the
+	// fist at the top, left of the crosshair, without hiding what it is defending against. (Until
+	// 0.15.1 it lay flat across the view, and the fist looked broken at the wrist.) The raise may
+	// overshoot a touch past the pose; the lerp follows it.
 	const float Raise = FMath::Clamp(static_cast<float>(DefendRaise.Value), -0.1f, 1.15f);
-	const FRotator LeftRest(10.f, 9.f, 0.f), LeftUp(12.f, 58.f, 0.f);
-	const FVector LeftRestAt(-14, -22, -24), LeftUpAt(-6, -26, -26);
+	const FRotator LeftRest(10.f, 9.f, 0.f), LeftUp(55.f, 20.f, 0.f);
+	const FVector LeftRestAt(-14, -22, -24), LeftUpAt(8, -18, -46.5);
 	const FRotator LeftPose = FMath::Lerp(LeftRest, LeftUp, Raise) + FRotator(LeftPitch.Value, LeftYaw.Value, 0.f);
 	// Each arm pivots at its shoulder joint: shift the mesh so the joint sits at the origin, then
 	// place and turn it.

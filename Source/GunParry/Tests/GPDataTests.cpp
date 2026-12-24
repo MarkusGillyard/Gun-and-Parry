@@ -5,6 +5,7 @@
 #include "Audio/GPAudio.h"
 #include "Data/GPTuning.h"
 #include "Director/GPDirectorSubsystem.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/DataTable.h"
 #include "GPCore/GPBindings.h"
 #include "GPCore/GPPalette.h"
@@ -188,6 +189,11 @@ bool FGPClipsAndSounds::RunTest(const FString& Parameters)
 	{
 		const FString Name = FString::Printf(TEXT("AN_Shadow_%s"), FGPShadowLook::ClipName(static_cast<EGPClip>(Index)));
 		TestNotNull(*Name, LoadObject<UAnimSequence>(nullptr, *FString::Printf(TEXT("/Game/GunParry/Characters/%s.%s"), *Name, *Name)));
+	}
+	for (const TCHAR* Name : {TEXT("SM_Shot_Bolt"), TEXT("SM_Shot_Slug"), TEXT("SM_Shot_Fin")})
+	{
+		const UStaticMesh* Shot = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/GunParry/Effects/%s.%s"), Name, Name));
+		TestTrue(Name, Shot && Shot->GetMaterialIndex(TEXT("Crimson")) == 0 && Shot->GetMaterialIndex(TEXT("Ink")) == 1);
 	}
 	for (int32 Index = 0; Index < static_cast<int32>(EGPSound::Count); ++Index)
 	{

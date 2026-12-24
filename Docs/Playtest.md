@@ -54,6 +54,8 @@ launch.
   - **Second Boss (wave 10):** are the linked attacks a fair step up?
   - Can you tell the warnings apart by ear?
   - Is 1,300 health too long? Does Rage still end the fight too easily?
+- [ ] **Shots and parry (0.15.1):** do the new shots look right, and can you still judge when to parry them?
+  Does the raised fist feel like a block? Does it ever cover something you need to see?
 - [ ] **Rage:** does it feel strong? Is 5x reachable?
 - [ ] **Bounce:** is the jump fun on the 500th time?
 - [ ] **Music (0.14.0):** all new, and no one has heard it yet. Does it fit the fight? Too busy under
