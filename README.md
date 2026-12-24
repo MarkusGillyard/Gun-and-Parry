@@ -9,11 +9,11 @@ project. You are a Shadow with azure eyes and finger guns; defending is the stro
 |---|---|
 | ![A row of crimson fins cutting along the floor](Docs/Evidence/Game/boss_sweep_0151.png) | ![A three-pointed crimson needle in flight](Docs/Evidence/Game/shot_green_0151.png) |
 
-**[Download the early test build, 0.15.1](https://github.com/MarkusGillyard/Gun-and-Parry/releases/tag/v0.15.1)**
+**[Download the early test build, 0.15.2](https://github.com/MarkusGillyard/Gun-and-Parry/releases/tag/v0.15.2)**
 for 64-bit Linux: unpack it and run `./GunParry.sh`. The opening implies a suicide (not shown) and shows
 smoking; you can skip it.
 
-**Version 0.15.1** (2026-12-24). What is new is in [Docs/RELEASE_NOTES.md](Docs/RELEASE_NOTES.md); what
+**Version 0.15.2** (2026-12-24). What is new is in [Docs/RELEASE_NOTES.md](Docs/RELEASE_NOTES.md); what
 still needs a person to judge is in [Docs/Playtest.md](Docs/Playtest.md).
 
 Developed by Markus Gillyard. Published by Cinqic.

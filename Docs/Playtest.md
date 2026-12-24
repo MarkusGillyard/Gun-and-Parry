@@ -5,7 +5,7 @@ build in `release/<newest>/GunParry-<version>-linux-x86_64/` (run `GunParry.sh`)
 what you feel is what the build does. Write down whatever you notice, even "felt off" with no
 reason. That is useful on its own.
 
-**Optional: let the game take notes.** (Needs a build newer than 0.15.1.) Settings → Playtest Notes, off
+**Optional: let the game take notes.** (Needs 0.15.2 or newer.) Settings → Playtest Notes, off
 unless you turn it on. From the next run, each run adds a short entry to `Playtest/notes.txt` (for
 reading) and `Playtest/runs.jsonl` (for comparing) in the game's profile folder. Nothing is sent
 anywhere. It counts kills by finishing blow, hits, movement, and what died first when you ran low on
