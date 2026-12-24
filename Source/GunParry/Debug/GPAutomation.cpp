@@ -4,6 +4,8 @@
 
 #include "DynamicRHI.h"
 #include "Engine/Engine.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -67,6 +69,30 @@ void UGPAutomation::Initialize(FSubsystemCollectionBase& Collection)
 	bShotUI = FParse::Param(Cmd, TEXT("GPShotUI"));
 	bShotOnWindUp = FParse::Param(Cmd, TEXT("GPShotOnWindUp"));
 	FParse::Value(Cmd, TEXT("-GPShotDelay="), ShotDelay);
+	FString ViewFile, ViewText;
+	if (FParse::Value(Cmd, TEXT("-GPViews="), ViewFile) && FFileHelper::LoadFileToString(ViewText, *ViewFile))
+	{
+		TArray<FString> Rows;
+		ViewText.ParseIntoArrayLines(Rows);
+		for (const FString& Row : Rows)
+		{
+			TArray<FString> N;
+			Row.ParseIntoArrayWS(N);
+			if (N.Num() >= 6)
+			{
+				Views.Add({FVector(FCString::Atof(*N[0]), FCString::Atof(*N[1]), FCString::Atof(*N[2])),
+					FRotator(FCString::Atof(*N[3]), FCString::Atof(*N[4]), 0.f), FCString::Atof(*N[5])});
+			}
+		}
+		ViewBase = ShotPath;
+	}
+	FString MenuText;
+	if (FParse::Value(Cmd, TEXT("-GPMenu="), MenuText, false))
+	{
+		MenuText.ParseIntoArray(MenuSteps, TEXT(","));
+		ViewBase = ShotPath;
+		bShotUI = true;
+	}
 	FParse::Value(Cmd, TEXT("-GPFrameStats="), StatsPath);
 	FParse::Value(Cmd, TEXT("-GPReport="), ReportPath);
 	FParse::Value(Cmd, TEXT("-GPQuitAfter="), QuitAfter);
@@ -198,6 +224,23 @@ void UGPAutomation::Tick(float DeltaTime)
 		GpuMs.Add(static_cast<float>(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles())));
 	}
 
+	if (MenuSteps.Num() > 0)
+	{
+		if (SinceReady >= ShotDelay && TickMenu(*const_cast<UWorld*>(World), Now))
+		{
+			Finish(TEXT("menu steps done"));
+		}
+		return;
+	}
+	if (Views.Num() > 0)
+	{
+		if (SinceReady >= ShotDelay && TickViews(*const_cast<UWorld*>(World), Now))
+		{
+			Finish(TEXT("views done"));
+		}
+		return;
+	}
+
 	bool bWindUpMoment = !bShotOnWindUp;
 	if (bShotOnWindUp && SinceReady >= ShotDelay)
 	{
@@ -224,6 +267,92 @@ void UGPAutomation::Tick(float DeltaTime)
 	{
 		Finish(TEXT("quit after the set time"));
 	}
+}
+
+bool UGPAutomation::TickMenu(UWorld& World, double Now)
+{
+	AGPPlayerController* Player = Cast<AGPPlayerController>(World.GetFirstPlayerController());
+	if (!Player || Now < NextStepAt || (bShotRequested && !bShotDone))
+	{
+		return false;
+	}
+	bShotRequested = false;
+	if (!MenuSteps.IsValidIndex(NextStep))
+	{
+		return true;
+	}
+	if (MenuSteps[NextStep] == TEXT("until:results"))
+	{
+		const UGPRunSubsystem* Run = World.GetSubsystem<UGPRunSubsystem>();
+		if (!Run || Run->GetPhase() != EGPRunPhase::Results)
+		{
+			return false;
+		}
+	}
+	const FString Step = MenuSteps[NextStep++];
+	NextStepAt = Now + 0.3;
+	if (Step.StartsWith(TEXT("wait:")))
+	{
+		NextStepAt = Now + FCString::Atod(*Step.Mid(5));
+	}
+	else if (Step.StartsWith(TEXT("shot:")))
+	{
+		bShotRequested = true;
+		bShotDone = false;
+		ShotPath = FString::Printf(TEXT("%s_%s.png"), *FPaths::Combine(FPaths::GetPath(ViewBase), FPaths::GetBaseFilename(ViewBase)), *Step.Mid(5));
+		ShotHandle = UGameViewportClient::OnScreenshotCaptured().AddUObject(this, &UGPAutomation::OnScreenshot);
+		FScreenshotRequest::RequestScreenshot(true);
+	}
+	else
+	{
+		UE_LOG(LogGunParry, Log, TEXT("Automation: menu %s"), *Step);
+		Player->MenuCommand(Step);
+	}
+	return false;
+}
+
+bool UGPAutomation::TickViews(UWorld& World, double Now)
+{
+	APlayerController* Player = World.GetFirstPlayerController();
+	if (!Player || (ViewSetAt >= 0.0 && Now - ViewSetAt < 0.25))
+	{
+		return false; // a few frames for the view (and its shadows) to settle
+	}
+	if (ViewSetAt >= 0.0)
+	{
+		if (!bShotRequested)
+		{
+			bShotRequested = true;
+			bShotDone = false;
+			ShotPath = FString::Printf(TEXT("%s_%02d.png"), *FPaths::Combine(FPaths::GetPath(ViewBase), FPaths::GetBaseFilename(ViewBase)), NextView);
+			ShotHandle = UGameViewportClient::OnScreenshotCaptured().AddUObject(this, &UGPAutomation::OnScreenshot);
+			FScreenshotRequest::RequestScreenshot(bShotUI);
+			return false;
+		}
+		if (!bShotDone)
+		{
+			return false;
+		}
+		++NextView;
+		ViewSetAt = -1.0;
+		bShotRequested = false;
+	}
+	if (!Views.IsValidIndex(NextView))
+	{
+		return true;
+	}
+	const FView& View = Views[NextView];
+	ACameraActor* Camera = Cast<ACameraActor>(Player->GetViewTarget());
+	if (!Camera)
+	{
+		Camera = World.SpawnActor<ACameraActor>();
+	}
+	Camera->SetActorLocationAndRotation(View.Location, View.Rotation);
+	Camera->GetCameraComponent()->SetFieldOfView(View.Fov);
+	Camera->GetCameraComponent()->bConstrainAspectRatio = false;
+	Player->SetViewTarget(Camera);
+	ViewSetAt = Now;
+	return false;
 }
 
 void UGPAutomation::Sample(const UWorld& World, double SinceReady)

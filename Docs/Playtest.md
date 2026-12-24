@@ -24,6 +24,18 @@ launch.
 - [ ] **Your hands:** smooth, or floaty? Too much sway when you turn fast? Too much bob?
 - [ ] **Your view:** the step bob, strafe lean and landing dip. Any hint of motion sickness? (Camera
   Kick off removes all of it.)
+- [ ] **Deaths and footsteps (0.11.0):** does the death read as the shot's force? Can you hear
+  where Shadows are coming from? Are the steps too loud or too busy?
+- [ ] **Running (0.12.0):** watch a Green Eye back away and one circle you. Do the legs look right?
+  Do the feet feel planted?
+- [ ] **Misses (0.12.0):** shoot a wall. Are the dash, the ink blot and the tick good, or too much?
+- [ ] **The Undercroft (0.13.0):** does it feel like a place? Do you ever lose a Shadow against the
+  stone, or bump into something you could not see? Do the four Gallery columns get in the way?
+- [ ] **Menus (0.13.0):** try them with the mouse, then the pad. Is the ink wipe into a run quick
+  enough? Is anything hard to read?
+- [ ] **HUD (0.13.0):** are the ink strokes, the point pop-ups and the wave banner useful, or too much?
+- [ ] **New sounds (0.13.0):** the draught in the room, the wave bell, the menu clicks. Louder,
+  quieter, gone?
 - [ ] **The Shadows:** still robotic anywhere? Name the move (running, the lunge, getting shot,
   dying) and I will rework that clip.
 
@@ -35,7 +47,11 @@ launch.
   where you die every time with no chance to react is worth noting.
 - [ ] **Rage:** does it feel strong? Is 5x reachable?
 - [ ] **Bounce:** is the jump fun on the 500th time?
-- [ ] **Sounds and music:** too loud, too quiet, annoying?
+- [ ] **Music (0.14.0):** all new, and no one has heard it yet. Does it fit the fight? Too busy under
+  the shooting, or too loud? Does a Boss sound heavier and Rage wilder? Is the title theme right?
+  Which part do you like least? To change it yourself, open `SourceArt/Audio/Music/GunParry-Fight.mmp`
+  or `GunParry-Menu.mmp` in LMMS.
+- [ ] **Sounds:** too loud, too quiet, annoying?
 
 Most of these are numbers in `Content/GunParry/Data/DA_Tuning` (Appendix A). Tell Claude what felt
 wrong and it can suggest a change, or open the asset in the editor and try values yourself.

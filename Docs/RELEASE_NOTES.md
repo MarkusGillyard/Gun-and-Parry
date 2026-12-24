@@ -6,6 +6,74 @@ This file ships beside every release package. `VERSION.txt` next to it names the
 `SHA256SUMS` lists a checksum for every file. Full evidence is in `Docs/Validation.md` in the
 repository.
 
+## 0.14.0: new music (2026-12-22)
+
+- **A new score, played by real instruments.** Recorded strings, horns, trombones, trumpets, timpani,
+  harp, organ, bells and a choir replace the old synthetic ones.
+- **The fight has a full piece of music:** 1 minute 44 seconds in ten parts, with a quiet stretch in the
+  middle, before it comes round again. It used to repeat every 21 seconds.
+- **A Boss brings the weight:** low brass, organ, men's voices, war drums and a gong. **Rage brings the
+  fury:** the full choir, trumpets, bells and racing violins. Both still come in on the beat.
+- **A new theme for the title:** a lone violin over a harp, then the choir. It is the fight's tune, slow.
+- A run opens on the music's first stroke, where the old music faded in.
+- **Fixed: the Boss and Rage music played out of step.** Each started from its beginning whenever it came
+  in, over whatever bar the rest had reached. All the layers now share every bar.
+- **Fixed: the loudest moments distorted.** When shots, a Boss and the music peaked together the sound
+  could clip. The whole mix now stops just under full level.
+- The Credits page fits its longer list.
+
+## 0.13.0: the Undercroft in stone (2026-12-22)
+
+- **The arena is a real place.** The grey blocks are gone: the Undercroft is now cut stone, drawn in
+  ink, with vaults going up into the dark, a bell cracked through, tombs with stone sleepers, a
+  candle shrine, a rose window, a broken statue and pools of ink. You walk, jump and hide exactly
+  where you did before; only four columns in the Gallery are new to bump into.
+- **The title is a live scene.** Your Shadow waits in the Lamp Court with two others behind it, and
+  aims at you when you choose Play. Every other menu looks at its own corner of the Undercroft.
+- **New menus.** Sharp type at every size, brush strokes for what is chosen, sliders, a line of help
+  for each setting, and full mouse control (point, click, drag, right-click to go back) beside the
+  keyboard and the pad. Ink wipes across between the title and a run.
+- **New results page:** your score counts up, the run is told line by line, and a new best slams in
+  green.
+- **A HUD you can read anywhere:** health, ammunition, score and wave sit on strokes of ink, so pale
+  stone never hides them. Each wave has a banner and a bell, points pop up as you earn them, and the
+  health bar shows what a hit took.
+- **The room has a sound:** a low draught under everything. Menus click and thud softly. The effects
+  volume turns all of it down.
+- **Fixed:** Shadows stayed standing in the arena after quitting to the title. The 12-second undo
+  for a new display mode never ran out when it was opened from the pause menu.
+
+## 0.12.0 (2026-12-22)
+
+- **Shadows run properly.** They always face you, but until now their legs only knew how to run
+  forward: one backing away looked like a moonwalk and one circling you slid sideways. Now they
+  backpedal, sidestep and run, with their hips turned toward where they are going and their eyes
+  still on you. Their feet stay where they land instead of skating.
+- **Red Eyes hunch** from the spine, so their shoulders come down over their feet.
+- **Every shot does something.** A dash of chalk flies from your fingertip to where the shot lands.
+  A miss leaves a blot of ink on the wall for nine seconds, with a chip and a dry tick. The muzzle
+  flash is on the fingertip (it was drawn below the hand).
+- **Bars you can read:** the health, Rage, combo and Boss bars have a rim. Your health bar no longer
+  disappears against a white floor.
+- The title is centred.
+- For development: the motion check (`-GPMotion=`) now also measures how far feet slide.
+
+## 0.11.0 (2026-12-04)
+
+- **Deaths:** the killing shot throws a Shadow back (further from the Hand Cannon, never through a
+  wall). Its head snaps back and its hands spring open, then it buckles, collapses and melts into
+  ink.
+- **Shadow footsteps:** you hear Shadows running nearby, from where they are. The Boss's steps are
+  heavier.
+- **Smoother hands through hit-stop:** since 0.10.0 the hands leapt ahead when a parry or kill
+  paused the world and stalled for a frame as it ended. Fixed.
+- **Smoother Shadows:** the Boss's arm no longer snaps from overhead to forward when it fires, and
+  fast clip changes no longer make a pose jump.
+- The license (`Licenses/LICENSE.txt`) ships with the game: Gun & Parry is proprietary, all rights
+  reserved.
+- For development: a motion check (`-GPMotion=`, `-GPFrames=`) finds pops, single frames that jump.
+  It found every fix above.
+
 ## 0.10.0: the feel pass (2026-12-01)
 
 After Markus's first play: shooting should feel more satisfying, movement less robotic, the hands

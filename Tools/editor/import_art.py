@@ -1,4 +1,5 @@
-# Imports Markus's drawn art for the HUD: the six opening stills and the title logo.
+# Imports Markus's drawn art for the HUD (the six opening stills and the title logo) and the menus'
+# brush shapes.
 # Copyright 2026-2027 Cinqic. All rights reserved.
 #
 #   python3 -I Tools/proof/check_art.py          # optional first: are the colors on the palette?
@@ -7,6 +8,7 @@
 # Put the files here (PNG, any size; 16:9 for the stills, e.g. 1920 x 1080):
 #   SourceArt/Opening/still_1.png ... still_6.png -> /Game/GunParry/Opening/T_Opening_1 ... _6
 #   SourceArt/UI/logo.png (with transparency)     -> /Game/GunParry/UI/T_Logo
+#   SourceArt/UI/T_UI_*.png (Tools/art/make_ui.py)  -> /Game/GunParry/UI/T_UI_*
 # Any of them may be missing: the game draws its placeholder for that one. Run it again after
 # changing a drawing; it replaces the old texture. Then package as usual.
 #
@@ -21,6 +23,7 @@ ASSETS = unreal.get_editor_subsystem(unreal.EditorAssetSubsystem)
 TOOLS = unreal.AssetToolsHelpers.get_asset_tools()
 ART = [(os.path.join("SourceArt", "Opening", f"still_{n}.png"), "/Game/GunParry/Opening", f"T_Opening_{n}") for n in range(1, 7)]
 ART.append((os.path.join("SourceArt", "UI", "logo.png"), "/Game/GunParry/UI", "T_Logo"))
+ART += [(os.path.join("SourceArt", "UI", f"T_UI_{shape}.png"), "/Game/GunParry/UI", f"T_UI_{shape}") for shape in ("Edge", "Stroke", "Hatch")]
 
 
 def log(text):

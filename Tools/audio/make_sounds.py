@@ -34,6 +34,7 @@ LOUDNESS = {
     "S_Reload": -21, "S_RageOn": -12, "S_RageOff": -16, "S_EnemyShot": -17,
     "S_LowAmmo": -18, "S_LowHealth": -16, "S_RageReady": -16,
     "S_Hit": -16, "S_Kill": -14, "S_Step": -27, "S_Land": -20,
+    "S_MenuMove": -34, "S_MenuConfirm": -24, "S_MenuBack": -29, "S_WaveBell": -25,
 }
 CEILING = 10 ** (-1 / 20)
 
@@ -369,6 +370,62 @@ def sounds(rng):
     thud = mul(sweep_sine(c, 120, 42), env(c, 0.001, 0.07))
     dust = mul(biquad(noise(hrng, c), "lp", 900, 0.7, freq_end=300), env(c, 0.002, 0.08))
     write("S_Land", mix((thud, 1.0, 0), (dust, 0.7, 0.003)))
+
+    # A miss chips the stone (added 2026-12-22, its own seed): a hard dry tick, a short stony ping,
+    # and two or three crumbs falling after it.
+    crng = random.Random(1222)
+    c = n(0.2)
+    tick = mul(biquad(noise(crng, c), "hp", 2400), env(c, 0.0002, 0.006))
+    stone = partials(c, [(1430.0, 1.0, 0.012), (2310.0, 0.7, 0.009), (3170.0, 0.4, 0.006)])
+    grit = mul(biquad(noise(crng, c), "bp", 1700, 1.2, freq_end=900), env(c, 0.0005, 0.02))
+    parts = [(tick, 1.0, 0), (stone, 0.5, 0), (grit, 0.5, 0.002)]
+    for k in range(3):
+        cl = n(0.012)
+        parts.append((mul(biquad(noise(crng, cl), "bp", 2600 + 500 * k, 2.5), env(cl, 0.0002, 0.003)), 0.22 - 0.05 * k, 0.05 + 0.035 * k + crng.uniform(0, 0.012)))
+    write("S_Chip", mix(*parts))
+    menus_and_place()
+
+
+def menus_and_place():
+    """The menus, the wave bell and the Undercroft's air (added for 0.13.0, on their own seed)."""
+    rng = random.Random(1301)
+
+    # Moving through a menu: the tip of a dry brush touching paper.
+    c = n(0.045)
+    write("S_MenuMove", mix((mul(biquad(noise(rng, c), "bp", 2100, 1.1, freq_end=1300), env(c, 0.002, 0.011)), 1.0, 0)))
+    # Choosing: a knuckle on wood, then the brush laid down.
+    c = n(0.16)
+    knock = mul(sweep_sine(c, 330, 170), env(c, 0.0006, 0.022))
+    lay = mul(biquad(noise(rng, c), "bp", 1500, 0.9, freq_end=500), env(c, 0.004, 0.035))
+    write("S_MenuConfirm", mix((knock, 1.0, 0), (lay, 0.7, 0.008)))
+    # Going back: the same brush lifted away, lower and softer.
+    c = n(0.11)
+    lift = mul(biquad(noise(rng, c), "bp", 700, 1.0, freq_end=1200), env(c, 0.012, 0.03))
+    write("S_MenuBack", mix((mul(sweep_sine(c, 190, 140), env(c, 0.001, 0.02)), 0.8, 0), (lift, 0.8, 0)))
+
+    # A new wave: the cracked bell, far off. Its partials do not agree with each other (that is what a
+    # cracked bell sounds like) and the crack buzzes at the start.
+    c = n(2.6)
+    strike = partials(c, [(98.0, 1.0, 0.95), (101.3, 0.7, 0.8), (196.5, 0.55, 0.6), (238.0, 0.5, 0.5), (307.0, 0.28, 0.32),
+                          (411.0, 0.22, 0.22), (529.0, 0.14, 0.14), (742.0, 0.08, 0.08)])
+    buzz = mul(biquad(noise(rng, c), "bp", 620, 5.0), env(c, 0.001, 0.12))
+    write("S_WaveBell", echo(biquad(mix((strike, 1.0, 0), (buzz, 0.16, 0)), "lp", 1500), [(0.11, 0.32, 900), (0.23, 0.2, 700), (0.41, 0.12, 500)], 3.1))
+
+    # The air down there: wind finding its way in somewhere, and water dripping far apart. It loops:
+    # the wind's swell repeats exactly and its noise is crossfaded round the join.
+    length, join = n(16.0), n(2.0)
+    wind = [0.0] * (length + join)
+    for freq, q, gain, turns, phase in ((170, 0.8, 1.0, 1, 0.0), (420, 2.2, 0.35, 2, 1.7), (760, 5.0, 0.10, 3, 4.0)):
+        layer = biquad(noise(rng, length + join), "bp", freq, q)
+        for i, s in enumerate(layer):
+            wind[i] += s * gain * (0.62 + 0.38 * math.sin(TAU * turns * i / length + phase))
+    air = [wind[i] if i >= join else wind[i] * math.sqrt(i / join) + wind[i + length] * math.sqrt(1 - i / join) for i in range(length)]
+    for at, pitch, gain in ((2.3, 1180, 0.35), (6.9, 940, 0.24), (7.35, 1410, 0.12), (12.6, 1060, 0.3)):
+        c = n(0.12)
+        drop = mul(sweep_sine(c, pitch, pitch * 1.5), env(c, 0.001, 0.018))
+        for i, s in enumerate(echo(drop, [(0.13, 0.4, 1800), (0.29, 0.26, 1300), (0.47, 0.15, 900), (0.7, 0.08, 700)], 1.4)):
+            air[(n(at) + i) % length] += s * gain * 0.10
+    write("S_Ambience", air, peak_db=-14.0)
 
 
 def main():

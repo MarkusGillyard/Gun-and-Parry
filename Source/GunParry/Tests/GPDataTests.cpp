@@ -15,6 +15,7 @@
 #include "Misc/Paths.h"
 #include "Save/GPProfile.h"
 #include "Save/GPSave.h"
+#include "Sound/SoundWave.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -144,6 +145,34 @@ bool FGPPaletteCollection::RunTest(const FString& Parameters)
 		const FColor Back = Param->DefaultValue.ToFColorSRGB();
 		TestTrue(FString::Printf(TEXT("%s is #%02X%02X%02X (got #%02X%02X%02X)"), *Name.ToString(), C.R, C.G, C.B, Back.R, Back.G, Back.B),
 			Back.R == C.R && Back.G == C.G && Back.B == C.B);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGPMusicLayers, "GunParry.Audio.MusicLayersStayTogether", TestFlags)
+bool FGPMusicLayers::RunTest(const FString& Parameters)
+{
+	// The fight's layers share every bar, so they must be equally long and never stop while faded out:
+	// Unreal starts a stopped loop from the top. (Until 0.14.0 the Boss and Rage layers did just that.)
+	int32 Frames = 0;
+	for (const TCHAR* Name : {TEXT("S_Music_Base"), TEXT("S_Music_Boss"), TEXT("S_Music_Rage"), TEXT("S_Music_Menu")})
+	{
+		const USoundWave* Wave = LoadObject<USoundWave>(nullptr, *FString::Printf(TEXT("/Game/GunParry/Audio/%s.%s"), Name, Name));
+		if (!TestNotNull(Name, Wave))
+		{
+			continue;
+		}
+		TestTrue(FString::Printf(TEXT("%s loops"), Name), Wave->bLooping);
+		TestTrue(FString::Printf(TEXT("%s plays when silent"), Name), Wave->VirtualizationMode == EVirtualizationMode::PlayWhenSilent);
+		TestTrue(FString::Printf(TEXT("%s outranks other sounds"), Name), Wave->Priority >= 100.f);
+		if (FCString::Strcmp(Name, TEXT("S_Music_Menu")) != 0)
+		{
+			const int32 Length = FMath::RoundToInt(Wave->Duration * Wave->GetSampleRateForCurrentPlatform());
+			TestEqual(FString::Printf(TEXT("%s is as long as the others"), Name), Length, Frames ? Frames : Length);
+			Frames = Length;
+			const double Bars = Wave->Duration * 138.0 / 60.0 / 3.0;
+			TestTrue(FString::Printf(TEXT("%s is a whole number of bars (%.4f)"), Name, Bars), FMath::Abs(Bars - FMath::RoundToDouble(Bars)) < 0.001);
+		}
 	}
 	return true;
 }

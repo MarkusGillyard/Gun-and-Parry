@@ -1,0 +1,1391 @@
+<?xml version="1.0"?>
+<!DOCTYPE lmms-project>
+<lmms-project version="1.0" type="song" creator="LMMS" creatorversion="1.2.2">
+<head timesig_numerator="3" timesig_denominator="4" bpm="60" mastervol="100" masterpitch="0"/>
+<song><trackcontainer type="song" width="1200" height="700" x="5" y="5" visible="1" minimized="0" maximized="0">
+<track type="0" name="Menu: Harp" muted="0" solo="0"><instrumenttrack vol="62.95" pan="-24" pitch="0" pitchrange="1" basenote="57" fxch="4" usemasterpitch="1"><midiport inputcontroller="0" fixedoutputvelocity="-1" outputcontroller="0" basevelocity="127" outputprogram="1" writable="0" fixedinputvelocity="-1" inputchannel="0" fixedoutputnote="-1" outputchannel="1" readable="0"/><instrument name="sf2player"><sf2player src="/media/cinqic/Cinqic Storage/GunParry/audio-libs/GunParry-Strings.sf2" bank="0" patch="13" gain="2" reverbOn="0" chorusOn="0"/></instrument></instrumenttrack>
+<pattern type="1" name="Lone blade" pos="144" muted="0" steps="16" len="144">
+<note pos="1" len="96" key="26" vol="67" pan="0"/>
+<note pos="26" len="72" key="50" vol="50" pan="0"/>
+<note pos="50" len="48" key="53" vol="52" pan="0"/>
+<note pos="74" len="24" key="62" vol="64" pan="0"/>
+<note pos="97" len="48" key="53" vol="53" pan="0"/>
+<note pos="121" len="24" key="46" vol="50" pan="0"/>
+<note pos="145" len="144" key="26" vol="71" pan="0"/>
+<note pos="169" len="120" key="50" vol="51" pan="0"/>
+<note pos="192" len="96" key="53" vol="55" pan="0"/>
+<note pos="217" len="72" key="62" vol="64" pan="0"/>
+<note pos="241" len="48" key="62" vol="52" pan="0"/>
+<note pos="266" len="24" key="62" vol="50" pan="0"/>
+<note pos="289" len="96" key="34" vol="68" pan="0"/>
+<note pos="313" len="72" key="46" vol="52" pan="0"/>
+<note pos="336" len="48" key="53" vol="52" pan="0"/>
+<note pos="361" len="24" key="62" vol="65" pan="0"/>
+<note pos="386" len="48" key="52" vol="53" pan="0"/>
+<note pos="410" len="24" key="48" vol="50" pan="0"/>
+<note pos="434" len="144" key="33" vol="71" pan="0"/>
+<note pos="456" len="120" key="45" vol="52" pan="0"/>
+<note pos="481" len="96" key="53" vol="54" pan="0"/>
+<note pos="506" len="72" key="60" vol="64" pan="0"/>
+<note pos="530" len="48" key="57" vol="54" pan="0"/>
+<note pos="553" len="24" key="60" vol="51" pan="0"/>
+<note pos="577" len="96" key="31" vol="69" pan="0"/>
+<note pos="600" len="72" key="46" vol="50" pan="0"/>
+<note pos="624" len="48" key="50" vol="53" pan="0"/>
+<note pos="650" len="24" key="55" vol="65" pan="0"/>
+<note pos="674" len="48" key="51" vol="54" pan="0"/>
+<note pos="698" len="24" key="46" vol="50" pan="0"/>
+<note pos="720" len="144" key="27" vol="69" pan="0"/>
+<note pos="746" len="120" key="46" vol="54" pan="0"/>
+<note pos="769" len="96" key="50" vol="54" pan="0"/>
+<note pos="794" len="72" key="55" vol="67" pan="0"/>
+<note pos="818" len="48" key="58" vol="57" pan="0"/>
+<note pos="842" len="24" key="55" vol="50" pan="0"/>
+<note pos="865" len="144" key="33" vol="73" pan="0"/>
+<note pos="890" len="120" key="45" vol="51" pan="0"/>
+<note pos="913" len="96" key="50" vol="56" pan="0"/>
+<note pos="936" len="72" key="57" vol="63" pan="0"/>
+<note pos="960" len="48" key="50" vol="55" pan="0"/>
+<note pos="985" len="24" key="45" vol="52" pan="0"/>
+<note pos="1010" len="144" key="33" vol="72" pan="0"/>
+<note pos="1034" len="120" key="45" vol="54" pan="0"/>
+<note pos="1057" len="96" key="49" vol="57" pan="0"/>
+<note pos="1082" len="72" key="55" vol="63" pan="0"/>
+<note pos="1105" len="48" key="57" vol="56" pan="0"/>
+<note pos="1128" len="24" key="55" vol="51" pan="0"/>
+</pattern>
+<pattern type="1" name="Answer" pos="1296" muted="0" steps="16" len="144">
+<note pos="2" len="96" key="26" vol="75" pan="0"/>
+<note pos="26" len="72" key="45" vol="56" pan="0"/>
+<note pos="49" len="48" key="50" vol="59" pan="0"/>
+<note pos="72" len="24" key="53" vol="71" pan="0"/>
+<note pos="97" len="48" key="50" vol="62" pan="0"/>
+<note pos="121" len="24" key="46" vol="58" pan="0"/>
+<note pos="145" len="144" key="36" vol="79" pan="0"/>
+<note pos="168" len="120" key="45" vol="58" pan="0"/>
+<note pos="193" len="96" key="48" vol="59" pan="0"/>
+<note pos="218" len="72" key="53" vol="72" pan="0"/>
+<note pos="242" len="48" key="57" vol="63" pan="0"/>
+<note pos="264" len="24" key="53" vol="60" pan="0"/>
+<note pos="290" len="144" key="34" vol="80" pan="0"/>
+<note pos="313" len="120" key="46" vol="58" pan="0"/>
+<note pos="337" len="96" key="50" vol="61" pan="0"/>
+<note pos="362" len="72" key="53" vol="72" pan="0"/>
+<note pos="386" len="48" key="50" vol="65" pan="0"/>
+<note pos="408" len="24" key="46" vol="57" pan="0"/>
+<note pos="432" len="144" key="27" vol="83" pan="0"/>
+<note pos="458" len="120" key="46" vol="57" pan="0"/>
+<note pos="481" len="96" key="51" vol="63" pan="0"/>
+<note pos="504" len="72" key="55" vol="74" pan="0"/>
+<note pos="530" len="48" key="58" vol="61" pan="0"/>
+<note pos="553" len="24" key="55" vol="59" pan="0"/>
+<note pos="576" len="96" key="31" vol="78" pan="0"/>
+<note pos="601" len="72" key="46" vol="61" pan="0"/>
+<note pos="624" len="48" key="50" vol="65" pan="0"/>
+<note pos="650" len="24" key="55" vol="75" pan="0"/>
+<note pos="673" len="48" key="51" vol="65" pan="0"/>
+<note pos="696" len="24" key="46" vol="61" pan="0"/>
+<note pos="721" len="144" key="33" vol="80" pan="0"/>
+<note pos="745" len="120" key="45" vol="58" pan="0"/>
+<note pos="770" len="96" key="50" vol="64" pan="0"/>
+<note pos="794" len="72" key="53" vol="75" pan="0"/>
+<note pos="817" len="48" key="57" vol="65" pan="0"/>
+<note pos="842" len="24" key="53" vol="61" pan="0"/>
+<note pos="866" len="144" key="33" vol="85" pan="0"/>
+<note pos="889" len="120" key="45" vol="61" pan="0"/>
+<note pos="913" len="96" key="49" vol="62" pan="0"/>
+<note pos="937" len="72" key="55" vol="76" pan="0"/>
+<note pos="961" len="48" key="49" vol="66" pan="0"/>
+<note pos="985" len="24" key="45" vol="63" pan="0"/>
+<note pos="1009" len="96" key="26" vol="81" pan="0"/>
+<note pos="1033" len="72" key="45" vol="63" pan="0"/>
+<note pos="1057" len="48" key="50" vol="65" pan="0"/>
+<note pos="1082" len="24" key="53" vol="76" pan="0"/>
+<note pos="1106" len="48" key="58" vol="68" pan="0"/>
+<note pos="1128" len="24" key="53" vol="61" pan="0"/>
+</pattern>
+<pattern type="1" name="Light through dust" pos="2448" muted="0" steps="16" len="144">
+<note pos="1" len="144" key="29" vol="84" pan="0"/>
+<note pos="25" len="120" key="45" vol="63" pan="0"/>
+<note pos="48" len="96" key="48" vol="68" pan="0"/>
+<note pos="74" len="72" key="53" vol="76" pan="0"/>
+<note pos="97" len="48" key="48" vol="67" pan="0"/>
+<note pos="122" len="24" key="45" vol="62" pan="0"/>
+<note pos="146" len="144" key="28" vol="89" pan="0"/>
+<note pos="170" len="120" key="48" vol="61" pan="0"/>
+<note pos="194" len="96" key="52" vol="69" pan="0"/>
+<note pos="217" len="72" key="55" vol="80" pan="0"/>
+<note pos="242" len="48" key="60" vol="66" pan="0"/>
+<note pos="266" len="24" key="55" vol="63" pan="0"/>
+<note pos="289" len="144" key="26" vol="90" pan="0"/>
+<note pos="313" len="120" key="45" vol="65" pan="0"/>
+<note pos="336" len="96" key="50" vol="66" pan="0"/>
+<note pos="362" len="72" key="53" vol="78" pan="0"/>
+<note pos="384" len="48" key="50" vol="66" pan="0"/>
+<note pos="410" len="24" key="45" vol="65" pan="0"/>
+<note pos="433" len="144" key="36" vol="91" pan="0"/>
+<note pos="456" len="120" key="45" vol="63" pan="0"/>
+<note pos="482" len="96" key="48" vol="71" pan="0"/>
+<note pos="505" len="72" key="52" vol="82" pan="0"/>
+<note pos="528" len="48" key="57" vol="72" pan="0"/>
+<note pos="554" len="24" key="52" vol="64" pan="0"/>
+<note pos="577" len="144" key="34" vol="88" pan="0"/>
+<note pos="602" len="120" key="46" vol="66" pan="0"/>
+<note pos="624" len="96" key="50" vol="72" pan="0"/>
+<note pos="649" len="72" key="58" vol="82" pan="0"/>
+<note pos="674" len="48" key="50" vol="70" pan="0"/>
+<note pos="697" len="24" key="46" vol="67" pan="0"/>
+<note pos="720" len="144" key="33" vol="87" pan="0"/>
+<note pos="746" len="120" key="45" vol="65" pan="0"/>
+<note pos="770" len="96" key="53" vol="70" pan="0"/>
+<note pos="793" len="72" key="60" vol="85" pan="0"/>
+<note pos="817" len="48" key="57" vol="71" pan="0"/>
+<note pos="841" len="24" key="60" vol="68" pan="0"/>
+<note pos="865" len="144" key="31" vol="91" pan="0"/>
+<note pos="888" len="120" key="46" vol="68" pan="0"/>
+<note pos="912" len="96" key="50" vol="72" pan="0"/>
+<note pos="938" len="72" key="55" vol="81" pan="0"/>
+<note pos="961" len="48" key="50" vol="72" pan="0"/>
+<note pos="985" len="24" key="46" vol="68" pan="0"/>
+<note pos="1009" len="144" key="33" vol="95" pan="0"/>
+<note pos="1032" len="120" key="45" vol="68" pan="0"/>
+<note pos="1058" len="96" key="49" vol="70" pan="0"/>
+<note pos="1082" len="72" key="57" vol="83" pan="0"/>
+<note pos="1105" len="48" key="57" vol="73" pan="0"/>
+<note pos="1129" len="24" key="57" vol="69" pan="0"/>
+</pattern>
+<pattern type="1" name="Down the stairs" pos="3600" muted="0" steps="16" len="144">
+<note pos="1" len="144" key="26" vol="87" pan="0"/>
+<note pos="26" len="120" key="45" vol="61" pan="0"/>
+<note pos="49" len="96" key="50" vol="63" pan="0"/>
+<note pos="74" len="72" key="53" vol="75" pan="0"/>
+<note pos="98" len="48" key="50" vol="68" pan="0"/>
+<note pos="122" len="24" key="45" vol="61" pan="0"/>
+<note pos="146" len="144" key="37" vol="81" pan="0"/>
+<note pos="170" len="120" key="45" vol="62" pan="0"/>
+<note pos="192" len="96" key="49" vol="65" pan="0"/>
+<note pos="217" len="72" key="52" vol="77" pan="0"/>
+<note pos="241" len="48" key="57" vol="62" pan="0"/>
+<note pos="266" len="24" key="52" vol="61" pan="0"/>
+<note pos="290" len="144" key="36" vol="81" pan="0"/>
+<note pos="314" len="120" key="48" vol="60" pan="0"/>
+<note pos="338" len="96" key="51" vol="61" pan="0"/>
+<note pos="360" len="72" key="60" vol="75" pan="0"/>
+<note pos="385" len="48" key="51" vol="64" pan="0"/>
+<note pos="409" len="24" key="48" vol="58" pan="0"/>
+<note pos="433" len="144" key="35" vol="80" pan="0"/>
+<note pos="458" len="120" key="47" vol="55" pan="0"/>
+<note pos="481" len="96" key="50" vol="61" pan="0"/>
+<note pos="506" len="72" key="55" vol="72" pan="0"/>
+<note pos="529" len="48" key="59" vol="61" pan="0"/>
+<note pos="554" len="24" key="55" vol="57" pan="0"/>
+<note pos="578" len="144" key="34" vol="76" pan="0"/>
+<note pos="601" len="120" key="46" vol="57" pan="0"/>
+<note pos="626" len="96" key="50" vol="59" pan="0"/>
+<note pos="649" len="72" key="53" vol="67" pan="0"/>
+<note pos="672" len="48" key="50" vol="56" pan="0"/>
+<note pos="698" len="24" key="46" vol="54" pan="0"/>
+<note pos="722" len="144" key="31" vol="72" pan="0"/>
+<note pos="745" len="120" key="46" vol="54" pan="0"/>
+<note pos="770" len="96" key="52" vol="57" pan="0"/>
+<note pos="794" len="72" key="55" vol="69" pan="0"/>
+<note pos="818" len="48" key="58" vol="57" pan="0"/>
+<note pos="841" len="24" key="55" vol="54" pan="0"/>
+<note pos="866" len="144" key="33" vol="73" pan="0"/>
+<note pos="890" len="120" key="45" vol="50" pan="0"/>
+<note pos="914" len="96" key="50" vol="55" pan="0"/>
+<note pos="937" len="72" key="57" vol="65" pan="0"/>
+<note pos="960" len="48" key="50" vol="54" pan="0"/>
+<note pos="984" len="24" key="45" vol="50" pan="0"/>
+<note pos="1008" len="144" key="33" vol="73" pan="0"/>
+<note pos="1033" len="120" key="45" vol="50" pan="0"/>
+<note pos="1057" len="96" key="49" vol="52" pan="0"/>
+<note pos="1081" len="72" key="55" vol="61" pan="0"/>
+<note pos="1106" len="48" key="57" vol="54" pan="0"/>
+<note pos="1129" len="24" key="55" vol="51" pan="0"/>
+</pattern>
+</track>
+<track type="0" name="Menu: Solo violin" muted="0" solo="0"><instrumenttrack pan="-10" pitch="0" pitchrange="1" basenote="57" fxch="1" usemasterpitch="1"><vol id="9001" value="145.87" scale_type="linear"/><midiport inputcontroller="0" fixedoutputvelocity="-1" outputcontroller="0" basevelocity="127" outputprogram="1" writable="0" fixedinputvelocity="-1" inputchannel="0" fixedoutputnote="-1" outputchannel="1" readable="0"/><instrument name="sf2player"><sf2player src="/media/cinqic/Cinqic Storage/GunParry/audio-libs/GunParry-Strings.sf2" bank="0" patch="12" gain="2" reverbOn="0" chorusOn="0"/></instrument></instrumenttrack>
+<pattern type="1" name="Lone blade" pos="140" muted="0" steps="16" len="144">
+<note pos="1" len="72" key="62" vol="69" pan="0"/>
+<note pos="73" len="24" key="57" vol="72" pan="0"/>
+<note pos="97" len="48" key="58" vol="72" pan="0"/>
+<note pos="144" len="144" key="57" vol="72" pan="0"/>
+<note pos="288" len="72" key="65" vol="72" pan="0"/>
+<note pos="360" len="24" key="62" vol="71" pan="0"/>
+<note pos="385" len="48" key="64" vol="72" pan="0"/>
+<note pos="432" len="144" key="60" vol="71" pan="0"/>
+<note pos="577" len="72" key="67" vol="76" pan="0"/>
+<note pos="649" len="24" key="65" vol="74" pan="0"/>
+<note pos="672" len="48" key="63" vol="77" pan="0"/>
+<note pos="721" len="96" key="62" vol="76" pan="0"/>
+<note pos="816" len="48" key="58" vol="74" pan="0"/>
+<note pos="865" len="144" key="62" vol="78" pan="0"/>
+<note pos="1009" len="144" key="61" vol="77" pan="0"/>
+</pattern>
+<pattern type="1" name="Down the stairs" pos="3596" muted="0" steps="16" len="144">
+<note pos="1" len="144" key="65" vol="89" pan="0"/>
+<note pos="145" len="96" key="64" vol="87" pan="0"/>
+<note pos="241" len="48" key="57" vol="83" pan="0"/>
+<note pos="288" len="144" key="63" vol="86" pan="0"/>
+<note pos="433" len="96" key="62" vol="81" pan="0"/>
+<note pos="529" len="48" key="55" vol="77" pan="0"/>
+<note pos="577" len="96" key="62" vol="78" pan="0"/>
+<note pos="673" len="48" key="65" vol="80" pan="0"/>
+<note pos="722" len="96" key="64" vol="80" pan="0"/>
+<note pos="817" len="48" key="62" vol="75" pan="0"/>
+<note pos="866" len="144" key="62" vol="72" pan="0"/>
+<note pos="1008" len="144" key="61" vol="72" pan="0"/>
+</pattern>
+</track>
+<track type="0" name="Menu: Cellos" muted="0" solo="0"><instrumenttrack pan="20" pitch="0" pitchrange="1" basenote="57" fxch="1" usemasterpitch="1"><vol id="9002" value="71.44" scale_type="linear"/><midiport inputcontroller="0" fixedoutputvelocity="-1" outputcontroller="0" basevelocity="127" outputprogram="1" writable="0" fixedinputvelocity="-1" inputchannel="0" fixedoutputnote="-1" outputchannel="1" readable="0"/><instrument name="sf2player"><sf2player src="/media/cinqic/Cinqic Storage/GunParry/audio-libs/GunParry-Strings.sf2" bank="0" patch="6" gain="2" reverbOn="0" chorusOn="0"/></instrument></instrumenttrack>
+<pattern type="1" name="Lone blade" pos="140" muted="0" steps="16" len="144">
+<note pos="289" len="144" key="38" vol="64" pan="0"/>
+<note pos="432" len="96" key="36" vol="60" pan="0"/>
+<note pos="529" len="48" key="41" vol="64" pan="0"/>
+<note pos="577" len="144" key="46" vol="65" pan="0"/>
+<note pos="720" len="144" key="43" vol="64" pan="0"/>
+<note pos="865" len="144" key="45" vol="66" pan="0"/>
+<note pos="1009" len="144" key="40" vol="65" pan="0"/>
+</pattern>
+<pattern type="1" name="Answer" pos="1292" muted="0" steps="16" len="144">
+<note pos="0" len="96" key="41" vol="68" pan="0"/>
+<note pos="97" len="48" key="46" vol="72" pan="0"/>
+<note pos="144" len="144" key="48" vol="72" pan="0"/>
+<note pos="290" len="96" key="50" vol="69" pan="0"/>
+<note pos="385" len="48" key="46" vol="69" pan="0"/>
+<note pos="434" len="144" key="43" vol="72" pan="0"/>
+<note pos="577" len="96" key="46" vol="73" pan="0"/>
+<note pos="673" len="48" key="51" vol="72" pan="0"/>
+<note pos="720" len="96" key="53" vol="71" pan="0"/>
+<note pos="816" len="48" key="50" vol="76" pan="0"/>
+<note pos="864" len="96" key="52" vol="73" pan="0"/>
+<note pos="961" len="48" key="49" vol="76" pan="0"/>
+<note pos="1008" len="144" key="50" vol="76" pan="0"/>
+</pattern>
+<pattern type="1" name="Light through dust" pos="2444" muted="0" steps="16" len="144">
+<note pos="2" len="144" key="45" vol="77" pan="0"/>
+<note pos="145" len="96" key="43" vol="80" pan="0"/>
+<note pos="241" len="48" key="40" vol="80" pan="0"/>
+<note pos="289" len="96" key="41" vol="80" pan="0"/>
+<note pos="385" len="48" key="45" vol="80" pan="0"/>
+<note pos="433" len="144" key="48" vol="81" pan="0"/>
+<note pos="576" len="96" key="41" vol="82" pan="0"/>
+<note pos="672" len="48" key="46" vol="79" pan="0"/>
+<note pos="721" len="144" key="45" vol="83" pan="0"/>
+<note pos="864" len="96" key="43" vol="80" pan="0"/>
+<note pos="961" len="48" key="46" vol="85" pan="0"/>
+<note pos="1008" len="144" key="40" vol="83" pan="0"/>
+</pattern>
+<pattern type="1" name="Down the stairs" pos="3596" muted="0" steps="16" len="144">
+<note pos="1" len="144" key="45" vol="74" pan="0"/>
+<note pos="144" len="144" key="45" vol="73" pan="0"/>
+<note pos="288" len="144" key="43" vol="71" pan="0"/>
+<note pos="433" len="144" key="43" vol="71" pan="0"/>
+<note pos="576" len="144" key="41" vol="66" pan="0"/>
+<note pos="721" len="144" key="43" vol="65" pan="0"/>
+<note pos="864" len="96" key="45" vol="64" pan="0"/>
+<note pos="961" len="48" key="38" vol="65" pan="0"/>
+<note pos="1009" len="144" key="40" vol="63" pan="0"/>
+</pattern>
+</track>
+<track type="0" name="Menu: Basses" muted="0" solo="0"><instrumenttrack pan="30" pitch="0" pitchrange="1" basenote="57" fxch="1" usemasterpitch="1"><vol id="9003" value="51.29" scale_type="linear"/><midiport inputcontroller="0" fixedoutputvelocity="-1" outputcontroller="0" basevelocity="127" outputprogram="1" writable="0" fixedinputvelocity="-1" inputchannel="0" fixedoutputnote="-1" outputchannel="1" readable="0"/><instrument name="sf2player"><sf2player src="/media/cinqic/Cinqic Storage/GunParry/audio-libs/GunParry-Strings.sf2" bank="0" patch="9" gain="1" reverbOn="0" chorusOn="0"/></instrument></instrumenttrack>
+<pattern type="1" name="Lone blade" pos="142" muted="0" steps="16" len="144">
+<note pos="1" len="144" key="26" vol="49" pan="0"/>
+<note pos="145" len="144" key="26" vol="50" pan="0"/>
+<note pos="289" len="144" key="22" vol="61" pan="0"/>
+<note pos="432" len="144" key="21" vol="60" pan="0"/>
+<note pos="576" len="144" key="19" vol="61" pan="0"/>
+<note pos="720" len="144" key="27" vol="61" pan="0"/>
+<note pos="864" len="144" key="21" vol="60" pan="0"/>
+<note pos="1009" len="144" key="21" vol="63" pan="0"/>
+</pattern>
+<pattern type="1" name="Answer" pos="1294" muted="0" steps="16" len="144">
+<note pos="0" len="144" key="26" vol="64" pan="0"/>
+<note pos="144" len="144" key="24" vol="69" pan="0"/>
+<note pos="289" len="144" key="22" vol="70" pan="0"/>
+<note pos="433" len="144" key="27" vol="69" pan="0"/>
+<note pos="576" len="144" key="19" vol="71" pan="0"/>
+<note pos="720" len="144" key="21" vol="72" pan="0"/>
+<note pos="865" len="144" key="21" vol="73" pan="0"/>
+<note pos="1009" len="144" key="26" vol="71" pan="0"/>
+</pattern>
+<pattern type="1" name="Light through dust" pos="2446" muted="0" steps="16" len="144">
+<note pos="1" len="144" key="29" vol="73" pan="0"/>
+<note pos="144" len="144" key="28" vol="77" pan="0"/>
+<note pos="290" len="144" key="26" vol="78" pan="0"/>
+<note pos="433" len="144" key="24" vol="75" pan="0"/>
+<note pos="577" len="144" key="22" vol="78" pan="0"/>
+<note pos="721" len="144" key="21" vol="79" pan="0"/>
+<note pos="864" len="144" key="19" vol="78" pan="0"/>
+<note pos="1009" len="144" key="21" vol="78" pan="0"/>
+</pattern>
+<pattern type="1" name="Down the stairs" pos="3598" muted="0" steps="16" len="144">
+<note pos="2" len="144" key="26" vol="72" pan="0"/>
+<note pos="145" len="144" key="25" vol="73" pan="0"/>
+<note pos="289" len="144" key="24" vol="71" pan="0"/>
+<note pos="432" len="144" key="23" vol="69" pan="0"/>
+<note pos="577" len="144" key="22" vol="65" pan="0"/>
+<note pos="721" len="144" key="19" vol="64" pan="0"/>
+<note pos="865" len="144" key="21" vol="63" pan="0"/>
+<note pos="1009" len="144" key="21" vol="62" pan="0"/>
+</pattern>
+</track>
+<track type="0" name="Menu: Violas, held" muted="0" solo="0"><instrumenttrack pan="12" pitch="0" pitchrange="1" basenote="57" fxch="1" usemasterpitch="1"><vol id="9004" value="74.13" scale_type="linear"/><midiport inputcontroller="0" fixedoutputvelocity="-1" outputcontroller="0" basevelocity="127" outputprogram="1" writable="0" fixedinputvelocity="-1" inputchannel="0" fixedoutputnote="-1" outputchannel="1" readable="0"/><instrument name="sf2player"><sf2player src="/media/cinqic/Cinqic Storage/GunParry/audio-libs/GunParry-Strings.sf2" bank="0" patch="3" gain="1" reverbOn="0" chorusOn="0"/></instrument></instrumenttrack>
+<pattern type="1" name="Lone blade" pos="141" muted="0" steps="16" len="144">
+<note pos="576" len="96" key="46" vol="58" pan="0"/>
+<note pos="577" len="96" key="43" vol="57" pan="0"/>
+<note pos="672" len="48" key="46" vol="58" pan="0"/>
+<note pos="673" len="48" key="43" vol="60" pan="0"/>
+<note pos="721" len="144" key="43" vol="61" pan="0"/>
+<note pos="721" len="144" key="46" vol="61" pan="0"/>
+<note pos="864" len="144" key="38" vol="59" pan="0"/>
+<note pos="865" len="144" key="45" vol="59" pan="0"/>
+<note pos="1008" len="144" key="49" vol="62" pan="0"/>
+<note pos="1009" len="144" key="43" vol="60" pan="0"/>
+</pattern>
+<pattern type="1" name="Answer" pos="1293" muted="0" steps="16" len="144">
+<note pos="1" len="96" key="41" vol="65" pan="0"/>
+<note pos="1" len="96" key="50" vol="65" pan="0"/>
+<note pos="97" len="48" key="41" vol="64" pan="0"/>
+<note pos="97" len="48" key="50" vol="67" pan="0"/>
+<note pos="144" len="144" key="41" vol="67" pan="0"/>
+<note pos="145" len="144" key="45" vol="64" pan="0"/>
+<note pos="288" len="144" key="38" vol="65" pan="0"/>
+<note pos="288" len="144" key="46" vol="64" pan="0"/>
+<note pos="433" len="144" key="39" vol="68" pan="0"/>
+<note pos="433" len="144" key="43" vol="67" pan="0"/>
+<note pos="577" len="96" key="38" vol="65" pan="0"/>
+<note pos="577" len="96" key="46" vol="65" pan="0"/>
+<note pos="673" len="48" key="43" vol="71" pan="0"/>
+<note pos="674" len="48" key="39" vol="67" pan="0"/>
+<note pos="720" len="144" key="41" vol="71" pan="0"/>
+<note pos="721" len="144" key="38" vol="72" pan="0"/>
+<note pos="864" len="144" key="43" vol="69" pan="0"/>
+<note pos="865" len="144" key="40" vol="70" pan="0"/>
+<note pos="1008" len="96" key="41" vol="71" pan="0"/>
+<note pos="1009" len="96" key="45" vol="73" pan="0"/>
+<note pos="1105" len="48" key="38" vol="74" pan="0"/>
+<note pos="1105" len="48" key="46" vol="74" pan="0"/>
+</pattern>
+<pattern type="1" name="Light through dust" pos="2445" muted="0" steps="16" len="144">
+<note pos="0" len="144" key="45" vol="69" pan="0"/>
+<note pos="1" len="144" key="41" vol="74" pan="0"/>
+<note pos="145" len="144" key="40" vol="72" pan="0"/>
+<note pos="145" len="144" key="43" vol="75" pan="0"/>
+<note pos="288" len="144" key="41" vol="72" pan="0"/>
+<note pos="290" len="144" key="45" vol="72" pan="0"/>
+<note pos="432" len="144" key="48" vol="77" pan="0"/>
+<note pos="433" len="144" key="40" vol="77" pan="0"/>
+<note pos="576" len="144" key="41" vol="76" pan="0"/>
+<note pos="577" len="144" key="50" vol="74" pan="0"/>
+<note pos="721" len="144" key="41" vol="76" pan="0"/>
+<note pos="722" len="144" key="45" vol="76" pan="0"/>
+<note pos="865" len="144" key="43" vol="76" pan="0"/>
+<note pos="865" len="144" key="46" vol="76" pan="0"/>
+<note pos="1008" len="144" key="45" vol="76" pan="0"/>
+<note pos="1009" len="144" key="49" vol="80" pan="0"/>
+</pattern>
+<pattern type="1" name="Down the stairs" pos="3597" muted="0" steps="16" len="144">
+<note pos="0" len="144" key="53" vol="74" pan="0"/>
+<note pos="1" len="144" key="45" vol="74" pan="0"/>
+<note pos="145" len="144" key="45" vol="71" pan="0"/>
+<note pos="145" len="144" key="49" vol="72" pan="0"/>
+<note pos="289" len="144" key="43" vol="70" pan="0"/>
+<note pos="289" len="144" key="51" vol="65" pan="0"/>
+<note pos="433" len="144" key="43" vol="65" pan="0"/>
+<note pos="433" len="144" key="47" vol="68" pan="0"/>
+<note pos="577" len="144" key="41" vol="63" pan="0"/>
+<note pos="577" len="144" key="50" vol="65" pan="0"/>
+<note pos="721" len="144" key="40" vol="65" pan="0"/>
+<note pos="721" len="144" key="46" vol="61" pan="0"/>
+<note pos="865" len="144" key="38" vol="62" pan="0"/>
+<note pos="865" len="144" key="45" vol="61" pan="0"/>
+<note pos="1009" len="144" key="43" vol="60" pan="0"/>
+<note pos="1009" len="144" key="49" vol="57" pan="0"/>
+</pattern>
+</track>
+<track type="0" name="Menu: Violins" muted="0" solo="0"><instrumenttrack pan="-26" pitch="0" pitchrange="1" basenote="57" fxch="1" usemasterpitch="1"><vol id="9005" value="149.27" scale_type="linear"/><midiport inputcontroller="0" fixedoutputvelocity="-1" outputcontroller="0" basevelocity="127" outputprogram="1" writable="0" fixedinputvelocity="-1" inputchannel="0" fixedoutputnote="-1" outputchannel="1" readable="0"/><instrument name="sf2player"><sf2player src="/media/cinqic/Cinqic Storage/GunParry/audio-libs/GunParry-Strings.sf2" bank="0" patch="0" gain="2" reverbOn="0" chorusOn="0"/></instrument></instrumenttrack>
+<pattern type="1" name="Answer" pos="1292" muted="0" steps="16" len="144">
+<note pos="0" len="72" key="62" vol="69" pan="0"/>
+<note pos="73" len="24" key="57" vol="67" pan="0"/>
+<note pos="96" len="48" key="58" vol="70" pan="0"/>
+<note pos="144" len="48" key="57" vol="71" pan="0"/>
+<note pos="192" len="96" key="65" vol="71" pan="0"/>
+<note pos="289" len="72" key="65" vol="71" pan="0"/>
+<note pos="361" len="24" key="64" vol="69" pan="0"/>
+<note pos="385" len="48" key="62" vol="74" pan="0"/>
+<note pos="433" len="144" key="67" vol="72" pan="0"/>
+<note pos="577" len="48" key="67" vol="75" pan="0"/>
+<note pos="625" len="48" key="65" vol="72" pan="0"/>
+<note pos="673" len="48" key="63" vol="74" pan="0"/>
+<note pos="722" len="96" key="62" vol="75" pan="0"/>
+<note pos="816" len="48" key="57" vol="71" pan="0"/>
+<note pos="865" len="96" key="61" vol="72" pan="0"/>
+<note pos="960" len="48" key="64" vol="72" pan="0"/>
+<note pos="1008" len="144" key="62" vol="76" pan="0"/>
+</pattern>
+</track>
+<track type="0" name="Menu: Violins, distant" muted="0" solo="0"><instrumenttrack pan="-20" pitch="0" pitchrange="1" basenote="57" fxch="1" usemasterpitch="1"><vol id="9006" value="60.26" scale_type="linear"/><midiport inputcontroller="0" fixedoutputvelocity="-1" outputcontroller="0" basevelocity="127" outputprogram="1" writable="0" fixedinputvelocity="-1" inputchannel="0" fixedoutputnote="-1" outputchannel="1" readable="0"/><instrument name="sf2player"><sf2player src="/media/cinqic/Cinqic Storage/GunParry/audio-libs/GunParry-Strings.sf2" bank="0" patch="2" gain="1" reverbOn="0" chorusOn="0"/></instrument></instrumenttrack>
+<pattern type="1" name="Light through dust" pos="2446" muted="0" steps="16" len="144">
+<note pos="1" len="144" key="53" vol="76" pan="0"/>
+<note pos="1" len="144" key="57" vol="76" pan="0"/>
+<note pos="145" len="144" key="52" vol="77" pan="0"/>
+<note pos="145" len="144" key="55" vol="79" pan="0"/>
+<note pos="289" len="144" key="53" vol="79" pan="0"/>
+<note pos="289" len="144" key="57" vol="79" pan="0"/>
+<note pos="432" len="144" key="60" vol="83" pan="0"/>
+<note pos="433" len="144" key="52" vol="84" pan="0"/>
+<note pos="577" len="144" key="53" vol="81" pan="0"/>
+<note pos="577" len="144" key="62" vol="81" pan="0"/>
+<note pos="721" len="144" key="53" vol="85" pan="0"/>
+<note pos="721" len="144" key="57" vol="83" pan="0"/>
+<note pos="865" len="144" key="55" vol="84" pan="0"/>
+<note pos="865" len="144" key="58" vol="83" pan="0"/>
+<note pos="1009" len="144" key="61" vol="82" pan="0"/>
+<note pos="1010" len="144" key="57" vol="87" pan="0"/>
+</pattern>
+<pattern type="1" name="Down the stairs" pos="3598" muted="0" steps="16" len="144">
+<note pos="577" len="144" key="53" vol="69" pan="0"/>
+<note pos="577" len="144" key="62" vol="71" pan="0"/>
+<note pos="720" len="144" key="52" vol="67" pan="0"/>
+<note pos="721" len="144" key="58" vol="68" pan="0"/>
+<note pos="865" len="144" key="52" vol="65" pan="0"/>
+<note pos="865" len="144" key="62" vol="65" pan="0"/>
+<note pos="1009" len="144" key="55" vol="63" pan="0"/>
+<note pos="1009" len="144" key="61" vol="63" pan="0"/>
+</pattern>
+</track>
+<track type="0" name="Menu: Basses of the choir" muted="0" solo="0"><instrumenttrack pan="24" pitch="0" pitchrange="1" basenote="57" fxch="3" usemasterpitch="1"><vol id="9007" value="67.61" scale_type="linear"/><midiport inputcontroller="0" fixedoutputvelocity="-1" outputcontroller="0" basevelocity="127" outputprogram="1" writable="0" fixedinputvelocity="-1" inputchannel="0" fixedoutputnote="-1" outputchannel="1" readable="0"/><instrument name="sf2player"><sf2player src="/media/cinqic/Cinqic Storage/GunParry/audio-libs/GunParry-Choir.sf2" bank="0" patch="37" gain="1" reverbOn="0" chorusOn="0"/></instrument></instrumenttrack>
+<pattern type="1" name="Answer" pos="1293" muted="0" steps="16" len="144">
+<note pos="1" len="96" key="38" vol="65" pan="0"/>
+<note pos="97" len="48" key="38" vol="69" pan="0"/>
+<note pos="144" len="144" key="36" vol="67" pan="0"/>
+<note pos="288" len="144" key="38" vol="67" pan="0"/>
+<note pos="433" len="144" key="39" vol="71" pan="0"/>
+<note pos="576" len="96" key="38" vol="69" pan="0"/>
+<note pos="673" len="48" key="39" vol="73" pan="0"/>
+<note pos="721" len="144" key="45" vol="72" pan="0"/>
+<note pos="865" len="144" key="43" vol="69" pan="0"/>
+<note pos="1009" len="96" key="45" vol="71" pan="0"/>
+<note pos="1106" len="48" key="41" vol="75" pan="0"/>
+</pattern>
+<pattern type="1" name="Light through dust" pos="2445" muted="0" steps="16" len="144">
+<note pos="1" len="144" key="41" vol="74" pan="0"/>
+<note pos="145" len="144" key="43" vol="73" pan="0"/>
+<note pos="289" len="144" key="41" vol="78" pan="0"/>
+<note pos="432" len="144" key="40" vol="77" pan="0"/>
+<note pos="577" len="144" key="41" vol="79" pan="0"/>
+<note pos="721" len="144" key="41" vol="80" pan="0"/>
+<note pos="865" len="144" key="38" vol="80" pan="0"/>
+<note pos="1009" len="144" key="37" vol="80" pan="0"/>
+</pattern>
+<pattern type="1" name="Down the stairs" pos="3597" muted="0" steps="16" len="144">
+<note pos="1" len="144" key="38" vol="72" pan="0"/>
+<note pos="144" len="144" key="37" vol="69" pan="0"/>
+<note pos="288" len="144" key="36" vol="72" pan="0"/>
+<note pos="432" len="144" key="38" vol="66" pan="0"/>
+<note pos="576" len="144" key="38" vol="67" pan="0"/>
+<note pos="721" len="144" key="38" vol="65" pan="0"/>
+<note pos="865" len="144" key="38" vol="61" pan="0"/>
+<note pos="1009" len="144" key="37" vol="61" pan="0"/>
+</pattern>
+</track>
+<track type="0" name="Menu: Tenors" muted="0" solo="0"><instrumenttrack pan="12" pitch="0" pitchrange="1" basenote="57" fxch="3" usemasterpitch="1"><vol id="9008" value="56.23" scale_type="linear"/><midiport inputcontroller="0" fixedoutputvelocity="-1" outputcontroller="0" basevelocity="127" outputprogram="1" writable="0" fixedinputvelocity="-1" inputchannel="0" fixedoutputnote="-1" outputchannel="1" readable="0"/><instrument name="sf2player"><sf2player src="/media/cinqic/Cinqic Storage/GunParry/audio-libs/GunParry-Choir.sf2" bank="0" patch="36" gain="1" reverbOn="0" chorusOn="0"/></instrument></instrumenttrack>
+<pattern type="1" name="Answer" pos="1293" muted="0" steps="16" len="144">
+<note pos="2" len="96" key="45" vol="68" pan="0"/>
+<note pos="96" len="48" key="41" vol="67" pan="0"/>
+<note pos="145" len="144" key="41" vol="65" pan="0"/>
+<note pos="289" len="144" key="41" vol="68" pan="0"/>
+<note pos="432" len="144" key="43" vol="68" pan="0"/>
+<note pos="576" len="96" key="43" vol="72" pan="0"/>
+<note pos="673" len="48" key="46" vol="72" pan="0"/>
+<note pos="721" len="144" key="50" vol="72" pan="0"/>
+<note pos="864" len="144" key="49" vol="71" pan="0"/>
+<note pos="1010" len="96" key="50" vol="72" pan="0"/>
+<note pos="1105" len="48" key="50" vol="72" pan="0"/>
+</pattern>
+<pattern type="1" name="Light through dust" pos="2445" muted="0" steps="16" len="144">
+<note pos="1" len="144" key="48" vol="72" pan="0"/>
+<note pos="145" len="144" key="48" vol="75" pan="0"/>
+<note pos="289" len="144" key="45" vol="76" pan="0"/>
+<note pos="432" len="144" key="45" vol="76" pan="0"/>
+<note pos="577" len="144" key="46" vol="79" pan="0"/>
+<note pos="720" len="144" key="45" vol="78" pan="0"/>
+<note pos="865" len="144" key="46" vol="82" pan="0"/>
+<note pos="1009" len="144" key="45" vol="83" pan="0"/>
+</pattern>
+<pattern type="1" name="Down the stairs" pos="3597" muted="0" steps="16" len="144">
+<note pos="0" len="144" key="45" vol="76" pan="0"/>
+<note pos="145" len="144" key="45" vol="75" pan="0"/>
+<note pos="289" len="144" key="43" vol="72" pan="0"/>
+<note pos="433" len="144" key="43" vol="67" pan="0"/>
+<note pos="577" len="144" key="41" vol="66" pan="0"/>
+<note pos="720" len="144" key="43" vol="66" pan="0"/>
+<note pos="865" len="144" key="45" vol="61" pan="0"/>
+<note pos="1008" len="144" key="43" vol="61" pan="0"/>
+</pattern>
+</track>
+<track type="0" name="Menu: Altos" muted="0" solo="0"><instrumenttrack pan="-10" pitch="0" pitchrange="1" basenote="57" fxch="3" usemasterpitch="1"><vol id="9009" value="58.88" scale_type="linear"/><midiport inputcontroller="0" fixedoutputvelocity="-1" outputcontroller="0" basevelocity="127" outputprogram="1" writable="0" fixedinputvelocity="-1" inputchannel="0" fixedoutputnote="-1" outputchannel="1" readable="0"/><instrument name="sf2player"><sf2player src="/media/cinqic/Cinqic Storage/GunParry/audio-libs/GunParry-Choir.sf2" bank="0" patch="35" gain="1" reverbOn="0" chorusOn="0"/></instrument></instrumenttrack>
+<pattern type="1" name="Answer" pos="1293" muted="0" steps="16" len="144">
+<note pos="1" len="96" key="53" vol="69" pan="0"/>
+<note pos="97" len="48" key="53" vol="68" pan="0"/>
+<note pos="145" len="144" key="53" vol="68" pan="0"/>
+<note pos="288" len="144" key="53" vol="71" pan="0"/>
+<note pos="433" len="144" key="51" vol="67" pan="0"/>
+<note pos="577" len="96" key="55" vol="70" pan="0"/>
+<note pos="673" len="48" key="55" vol="73" pan="0"/>
+<note pos="721" len="144" key="53" vol="72" pan="0"/>
+<note pos="865" len="144" key="52" vol="74" pan="0"/>
+<note pos="1009" len="96" key="53" vol="72" pan="0"/>
+<note pos="1105" len="48" key="53" vol="72" pan="0"/>
+</pattern>
+<pattern type="1" name="Light through dust" pos="2445" muted="0" steps="16" len="144">
+<note pos="1" len="144" key="53" vol="74" pan="0"/>
+<note pos="145" len="144" key="52" vol="78" pan="0"/>
+<note pos="289" len="144" key="50" vol="78" pan="0"/>
+<note pos="432" len="144" key="48" vol="75" pan="0"/>
+<note pos="576" len="144" key="50" vol="79" pan="0"/>
+<note pos="721" len="144" key="48" vol="78" pan="0"/>
+<note pos="864" len="144" key="50" vol="78" pan="0"/>
+<note pos="1008" len="144" key="52" vol="80" pan="0"/>
+</pattern>
+<pattern type="1" name="Down the stairs" pos="3597" muted="0" steps="16" len="144">
+<note pos="1" len="144" key="53" vol="72" pan="0"/>
+<note pos="145" len="144" key="52" vol="74" pan="0"/>
+<note pos="289" len="144" key="51" vol="72" pan="0"/>
+<note pos="432" len="144" key="50" vol="67" pan="0"/>
+<note pos="577" len="144" key="53" vol="66" pan="0"/>
+<note pos="720" len="144" key="52" vol="67" pan="0"/>
+<note pos="864" len="144" key="52" vol="63" pan="0"/>
+<note pos="1009" len="144" key="52" vol="62" pan="0"/>
+</pattern>
+</track>
+<track type="0" name="Menu: Sopranos" muted="0" solo="0"><instrumenttrack pan="-22" pitch="0" pitchrange="1" basenote="57" fxch="3" usemasterpitch="1"><vol id="9010" value="73.28" scale_type="linear"/><midiport inputcontroller="0" fixedoutputvelocity="-1" outputcontroller="0" basevelocity="127" outputprogram="1" writable="0" fixedinputvelocity="-1" inputchannel="0" fixedoutputnote="-1" outputchannel="1" readable="0"/><instrument name="sf2player"><sf2player src="/media/cinqic/Cinqic Storage/GunParry/audio-libs/GunParry-Choir.sf2" bank="0" patch="34" gain="1" reverbOn="0" chorusOn="0"/></instrument></instrumenttrack>
+<pattern type="1" name="Answer" pos="1293" muted="0" steps="16" len="144">
+<note pos="1" len="96" key="57" vol="64" pan="0"/>
+<note pos="97" len="48" key="58" vol="68" pan="0"/>
+<note pos="145" len="144" key="57" vol="66" pan="0"/>
+<note pos="289" len="144" key="58" vol="67" pan="0"/>
+<note pos="432" len="144" key="58" vol="68" pan="0"/>
+<note pos="576" len="96" key="58" vol="69" pan="0"/>
+<note pos="673" len="48" key="58" vol="69" pan="0"/>
+<note pos="721" len="144" key="57" vol="73" pan="0"/>
+<note pos="864" len="144" key="57" vol="73" pan="0"/>
+<note pos="1010" len="96" key="57" vol="72" pan="0"/>
+<note pos="1105" len="48" key="58" vol="75" pan="0"/>
+</pattern>
+<pattern type="1" name="Light through dust" pos="2445" muted="0" steps="16" len="144">
+<note pos="1" len="96" key="60" vol="88" pan="0"/>
+<note pos="96" len="48" key="57" vol="85" pan="0"/>
+<note pos="144" len="96" key="55" vol="90" pan="0"/>
+<note pos="241" len="48" key="60" vol="89" pan="0"/>
+<note pos="288" len="144" key="62" vol="86" pan="0"/>
+<note pos="433" len="96" key="64" vol="89" pan="0"/>
+<note pos="529" len="48" key="60" vol="88" pan="0"/>
+<note pos="577" len="96" key="62" vol="91" pan="0"/>
+<note pos="673" len="48" key="65" vol="92" pan="0"/>
+<note pos="720" len="144" key="60" vol="94" pan="0"/>
+<note pos="865" len="96" key="58" vol="94" pan="0"/>
+<note pos="961" len="48" key="62" vol="95" pan="0"/>
+<note pos="1009" len="144" key="61" vol="94" pan="0"/>
+</pattern>
+<pattern type="1" name="Down the stairs" pos="3597" muted="0" steps="16" len="144">
+<note pos="0" len="144" key="57" vol="76" pan="0"/>
+<note pos="145" len="144" key="57" vol="72" pan="0"/>
+<note pos="289" len="144" key="60" vol="68" pan="0"/>
+<note pos="433" len="144" key="59" vol="69" pan="0"/>
+<note pos="577" len="144" key="58" vol="69" pan="0"/>
+<note pos="721" len="144" key="58" vol="63" pan="0"/>
+<note pos="865" len="144" key="57" vol="61" pan="0"/>
+<note pos="1008" len="144" key="57" vol="61" pan="0"/>
+</pattern>
+</track>
+<track type="0" name="Menu: Horns" muted="0" solo="0"><instrumenttrack pan="-22" pitch="0" pitchrange="1" basenote="57" fxch="2" usemasterpitch="1"><vol id="9011" value="72.44" scale_type="linear"/><midiport inputcontroller="0" fixedoutputvelocity="-1" outputcontroller="0" basevelocity="127" outputprogram="1" writable="0" fixedinputvelocity="-1" inputchannel="0" fixedoutputnote="-1" outputchannel="1" readable="0"/><instrument name="sf2player"><sf2player src="/media/cinqic/Cinqic Storage/GunParry/audio-libs/GunParry-Brass.sf2" bank="0" patch="14" gain="1" reverbOn="0" chorusOn="0"/></instrument></instrumenttrack>
+<pattern type="1" name="Answer" pos="1294" muted="0" steps="16" len="144">
+<note pos="1008" len="72" key="50" vol="67" pan="0"/>
+<note pos="1080" len="24" key="45" vol="65" pan="0"/>
+<note pos="1105" len="48" key="46" vol="65" pan="0"/>
+</pattern>
+<pattern type="1" name="Light through dust" pos="2446" muted="0" steps="16" len="144">
+<note pos="0" len="144" key="53" vol="71" pan="0"/>
+<note pos="144" len="144" key="52" vol="71" pan="0"/>
+<note pos="289" len="144" key="50" vol="71" pan="0"/>
+<note pos="433" len="144" key="48" vol="71" pan="0"/>
+<note pos="576" len="72" key="50" vol="74" pan="0"/>
+<note pos="648" len="24" key="46" vol="76" pan="0"/>
+<note pos="673" len="48" key="48" vol="76" pan="0"/>
+<note pos="720" len="144" key="45" vol="74" pan="0"/>
+<note pos="865" len="96" key="50" vol="77" pan="0"/>
+<note pos="961" len="48" key="46" vol="78" pan="0"/>
+<note pos="1009" len="144" key="45" vol="75" pan="0"/>
+</pattern>
+</track>
+<track type="0" name="Menu: Organ, soft" muted="0" solo="0"><instrumenttrack pan="0" pitch="0" pitchrange="1" basenote="57" fxch="4" usemasterpitch="1"><vol id="9012" value="73.28" scale_type="linear"/><midiport inputcontroller="0" fixedoutputvelocity="-1" outputcontroller="0" basevelocity="127" outputprogram="1" writable="0" fixedinputvelocity="-1" inputchannel="0" fixedoutputnote="-1" outputchannel="1" readable="0"/><instrument name="sf2player"><sf2player src="/media/cinqic/Cinqic Storage/GunParry/audio-libs/GunParry-Brass.sf2" bank="0" patch="23" gain="1" reverbOn="0" chorusOn="0"/></instrument></instrumenttrack>
+<pattern type="1" name="Answer" pos="1294" muted="0" steps="16" len="144">
+<note pos="0" len="96" key="57" vol="69" pan="0"/>
+<note pos="0" len="144" key="26" vol="69" pan="0"/>
+<note pos="1" len="96" key="41" vol="71" pan="0"/>
+<note pos="1" len="96" key="50" vol="70" pan="0"/>
+<note pos="97" len="48" key="50" vol="71" pan="0"/>
+<note pos="97" len="48" key="53" vol="69" pan="0"/>
+<note pos="98" len="48" key="41" vol="72" pan="0"/>
+<note pos="144" len="144" key="24" vol="72" pan="0"/>
+<note pos="144" len="144" key="45" vol="69" pan="0"/>
+<note pos="145" len="144" key="41" vol="70" pan="0"/>
+<note pos="145" len="144" key="53" vol="71" pan="0"/>
+<note pos="288" len="144" key="53" vol="74" pan="0"/>
+<note pos="289" len="144" key="34" vol="70" pan="0"/>
+<note pos="289" len="144" key="38" vol="70" pan="0"/>
+<note pos="289" len="144" key="46" vol="72" pan="0"/>
+<note pos="432" len="144" key="39" vol="75" pan="0"/>
+<note pos="433" len="144" key="27" vol="73" pan="0"/>
+<note pos="433" len="144" key="46" vol="72" pan="0"/>
+<note pos="433" len="144" key="55" vol="71" pan="0"/>
+<note pos="576" len="96" key="46" vol="74" pan="0"/>
+<note pos="576" len="144" key="31" vol="74" pan="0"/>
+<note pos="577" len="96" key="43" vol="71" pan="0"/>
+<note pos="577" len="96" key="55" vol="72" pan="0"/>
+<note pos="673" len="48" key="39" vol="76" pan="0"/>
+<note pos="673" len="48" key="46" vol="73" pan="0"/>
+<note pos="673" len="48" key="55" vol="76" pan="0"/>
+<note pos="720" len="144" key="33" vol="74" pan="0"/>
+<note pos="720" len="144" key="50" vol="75" pan="0"/>
+<note pos="721" len="144" key="38" vol="73" pan="0"/>
+<note pos="721" len="144" key="53" vol="73" pan="0"/>
+<note pos="865" len="144" key="33" vol="79" pan="0"/>
+<note pos="865" len="144" key="40" vol="79" pan="0"/>
+<note pos="865" len="144" key="49" vol="76" pan="0"/>
+<note pos="865" len="144" key="55" vol="78" pan="0"/>
+<note pos="1008" len="96" key="50" vol="78" pan="0"/>
+<note pos="1008" len="96" key="57" vol="76" pan="0"/>
+<note pos="1008" len="144" key="26" vol="77" pan="0"/>
+<note pos="1009" len="96" key="41" vol="80" pan="0"/>
+<note pos="1104" len="48" key="53" vol="76" pan="0"/>
+<note pos="1105" len="48" key="41" vol="76" pan="0"/>
+<note pos="1105" len="48" key="50" vol="79" pan="0"/>
+</pattern>
+<pattern type="1" name="Light through dust" pos="2446" muted="0" steps="16" len="144">
+<note pos="1" len="144" key="29" vol="77" pan="0"/>
+<note pos="1" len="144" key="41" vol="79" pan="0"/>
+<note pos="1" len="144" key="45" vol="80" pan="0"/>
+<note pos="1" len="144" key="53" vol="76" pan="0"/>
+<note pos="144" len="144" key="28" vol="81" pan="0"/>
+<note pos="145" len="144" key="40" vol="80" pan="0"/>
+<note pos="145" len="144" key="48" vol="78" pan="0"/>
+<note pos="145" len="144" key="55" vol="77" pan="0"/>
+<note pos="288" len="144" key="50" vol="77" pan="0"/>
+<note pos="289" len="144" key="26" vol="80" pan="0"/>
+<note pos="289" len="144" key="38" vol="80" pan="0"/>
+<note pos="289" len="144" key="53" vol="78" pan="0"/>
+<note pos="432" len="144" key="52" vol="80" pan="0"/>
+<note pos="433" len="144" key="24" vol="84" pan="0"/>
+<note pos="433" len="144" key="40" vol="79" pan="0"/>
+<note pos="434" len="144" key="48" vol="80" pan="0"/>
+<note pos="576" len="144" key="34" vol="84" pan="0"/>
+<note pos="576" len="144" key="46" vol="81" pan="0"/>
+<note pos="577" len="144" key="38" vol="85" pan="0"/>
+<note pos="578" len="144" key="53" vol="84" pan="0"/>
+<note pos="720" len="144" key="41" vol="83" pan="0"/>
+<note pos="720" len="144" key="45" vol="86" pan="0"/>
+<note pos="720" len="144" key="53" vol="80" pan="0"/>
+<note pos="721" len="144" key="33" vol="85" pan="0"/>
+<note pos="864" len="144" key="43" vol="82" pan="0"/>
+<note pos="865" len="144" key="31" vol="86" pan="0"/>
+<note pos="865" len="144" key="46" vol="83" pan="0"/>
+<note pos="865" len="144" key="50" vol="81" pan="0"/>
+<note pos="1009" len="144" key="33" vol="83" pan="0"/>
+<note pos="1009" len="144" key="40" vol="82" pan="0"/>
+<note pos="1009" len="144" key="45" vol="83" pan="0"/>
+<note pos="1010" len="144" key="49" vol="87" pan="0"/>
+</pattern>
+<pattern type="1" name="Down the stairs" pos="3598" muted="0" steps="16" len="144">
+<note pos="0" len="144" key="45" vol="80" pan="0"/>
+<note pos="1" len="144" key="26" vol="80" pan="0"/>
+<note pos="1" len="144" key="41" vol="76" pan="0"/>
+<note pos="1" len="144" key="50" vol="77" pan="0"/>
+<note pos="144" len="144" key="40" vol="76" pan="0"/>
+<note pos="145" len="144" key="25" vol="73" pan="0"/>
+<note pos="145" len="144" key="45" vol="75" pan="0"/>
+<note pos="145" len="144" key="49" vol="77" pan="0"/>
+<note pos="288" len="144" key="39" vol="73" pan="0"/>
+<note pos="289" len="144" key="24" vol="72" pan="0"/>
+<note pos="289" len="144" key="43" vol="74" pan="0"/>
+<note pos="289" len="144" key="48" vol="73" pan="0"/>
+<note pos="432" len="144" key="35" vol="71" pan="0"/>
+<note pos="432" len="144" key="43" vol="70" pan="0"/>
+<note pos="433" len="144" key="38" vol="72" pan="0"/>
+<note pos="434" len="144" key="47" vol="72" pan="0"/>
+<note pos="576" len="144" key="38" vol="72" pan="0"/>
+<note pos="577" len="144" key="34" vol="72" pan="0"/>
+<note pos="578" len="144" key="41" vol="69" pan="0"/>
+<note pos="578" len="144" key="46" vol="69" pan="0"/>
+<note pos="720" len="144" key="40" vol="69" pan="0"/>
+<note pos="721" len="144" key="43" vol="70" pan="0"/>
+<note pos="721" len="144" key="46" vol="65" pan="0"/>
+<note pos="722" len="144" key="31" vol="68" pan="0"/>
+<note pos="864" len="144" key="33" vol="65" pan="0"/>
+<note pos="864" len="144" key="45" vol="65" pan="0"/>
+<note pos="864" len="144" key="50" vol="64" pan="0"/>
+<note pos="865" len="144" key="40" vol="65" pan="0"/>
+<note pos="1008" len="144" key="40" vol="66" pan="0"/>
+<note pos="1008" len="144" key="49" vol="65" pan="0"/>
+<note pos="1009" len="144" key="33" vol="66" pan="0"/>
+<note pos="1009" len="144" key="45" vol="62" pan="0"/>
+</pattern>
+</track>
+<track type="0" name="Menu: Tubular bells" muted="0" solo="0"><instrumenttrack vol="46.24" pan="16" pitch="0" pitchrange="1" basenote="57" fxch="4" usemasterpitch="1"><midiport inputcontroller="0" fixedoutputvelocity="-1" outputcontroller="0" basevelocity="127" outputprogram="1" writable="0" fixedinputvelocity="-1" inputchannel="0" fixedoutputnote="-1" outputchannel="1" readable="0"/><instrument name="sf2player"><sf2player src="/media/cinqic/Cinqic Storage/GunParry/audio-libs/GunParry-Percussion.sf2" bank="0" patch="26" gain="1" reverbOn="0" chorusOn="0"/></instrument></instrumenttrack>
+<pattern type="1" name="Lone blade" pos="144" muted="0" steps="16" len="144">
+<note pos="2" len="288" key="50" vol="61" pan="0"/>
+</pattern>
+<pattern type="1" name="Answer" pos="1296" muted="0" steps="16" len="144">
+<note pos="0" len="288" key="62" vol="69" pan="0"/>
+</pattern>
+<pattern type="1" name="Light through dust" pos="2448" muted="0" steps="16" len="144">
+<note pos="1" len="288" key="53" vol="72" pan="0"/>
+</pattern>
+<pattern type="1" name="Down the stairs" pos="3600" muted="0" steps="16" len="144">
+<note pos="0" len="288" key="50" vol="74" pan="0"/>
+<note pos="865" len="288" key="57" vol="62" pan="0"/>
+</pattern>
+</track>
+<track type="0" name="Menu: Drums, far away" muted="0" solo="0"><instrumenttrack vol="78.52" pan="0" pitch="0" pitchrange="1" basenote="57" fxch="4" usemasterpitch="1"><midiport inputcontroller="0" fixedoutputvelocity="-1" outputcontroller="0" basevelocity="127" outputprogram="1" writable="0" fixedinputvelocity="-1" inputchannel="0" fixedoutputnote="-1" outputchannel="1" readable="0"/><instrument name="sf2player"><sf2player src="/media/cinqic/Cinqic Storage/GunParry/audio-libs/GunParry-Percussion.sf2" bank="0" patch="27" gain="1" reverbOn="0" chorusOn="0"/></instrument></instrumenttrack>
+<pattern type="1" name="Lone blade" pos="144" muted="0" steps="16" len="144">
+<note pos="1" len="144" key="24" vol="61" pan="0"/>
+<note pos="552" len="96" key="24" vol="46" pan="0"/>
+<note pos="577" len="144" key="24" vol="60" pan="0"/>
+<note pos="1129" len="96" key="24" vol="46" pan="0"/>
+</pattern>
+<pattern type="1" name="Answer" pos="1296" muted="0" steps="16" len="144">
+<note pos="0" len="144" key="24" vol="67" pan="0"/>
+<note pos="553" len="96" key="24" vol="51" pan="0"/>
+<note pos="577" len="144" key="24" vol="72" pan="0"/>
+<note pos="1128" len="96" key="24" vol="54" pan="0"/>
+</pattern>
+<pattern type="1" name="Light through dust" pos="2448" muted="0" steps="16" len="144">
+<note pos="1" len="144" key="24" vol="77" pan="0"/>
+<note pos="1" len="144" key="40" vol="54" pan="0"/>
+<note pos="552" len="96" key="24" vol="59" pan="0"/>
+<note pos="577" len="144" key="24" vol="80" pan="0"/>
+<note pos="1128" len="96" key="24" vol="60" pan="0"/>
+</pattern>
+<pattern type="1" name="Down the stairs" pos="3600" muted="0" steps="16" len="144">
+<note pos="1" len="144" key="24" vol="72" pan="0"/>
+<note pos="552" len="96" key="24" vol="52" pan="0"/>
+<note pos="577" len="144" key="24" vol="65" pan="0"/>
+<note pos="1130" len="96" key="24" vol="45" pan="0"/>
+</pattern>
+</track>
+<track type="5" name="Swell, Menu: Solo violin" muted="0" solo="0"><automationtrack/><automationpattern name="Swell Solo violin" pos="0" len="4741" mute="0" prog="1" tens="1">
+<time pos="0" value="131.28"/>
+<time pos="140" value="135.66"/>
+<time pos="208" value="135.66"/>
+<time pos="212" value="135.66"/>
+<time pos="235" value="135.66"/>
+<time pos="236" value="135.66"/>
+<time pos="282" value="135.66"/>
+<time pos="284" value="122.53"/>
+<time pos="349" value="145.87"/>
+<time pos="421" value="116.70"/>
+<time pos="428" value="135.66"/>
+<time pos="496" value="135.66"/>
+<time pos="500" value="135.66"/>
+<time pos="523" value="135.66"/>
+<time pos="524" value="135.66"/>
+<time pos="570" value="135.66"/>
+<time pos="572" value="122.53"/>
+<time pos="637" value="145.87"/>
+<time pos="709" value="116.70"/>
+<time pos="716" value="135.66"/>
+<time pos="784" value="135.66"/>
+<time pos="788" value="135.66"/>
+<time pos="811" value="135.66"/>
+<time pos="812" value="135.66"/>
+<time pos="858" value="135.66"/>
+<time pos="860" value="122.53"/>
+<time pos="903" value="145.87"/>
+<time pos="951" value="116.70"/>
+<time pos="956" value="135.66"/>
+<time pos="1002" value="135.66"/>
+<time pos="1004" value="122.53"/>
+<time pos="1069" value="145.87"/>
+<time pos="1141" value="116.70"/>
+<time pos="1148" value="122.53"/>
+<time pos="1213" value="145.87"/>
+<time pos="1285" value="116.70"/>
+<time pos="3596" value="122.53"/>
+<time pos="3661" value="145.87"/>
+<time pos="3733" value="116.70"/>
+<time pos="3740" value="122.53"/>
+<time pos="3783" value="145.87"/>
+<time pos="3831" value="116.70"/>
+<time pos="3836" value="135.66"/>
+<time pos="3882" value="135.66"/>
+<time pos="3884" value="122.53"/>
+<time pos="3949" value="145.87"/>
+<time pos="4021" value="116.70"/>
+<time pos="4028" value="122.53"/>
+<time pos="4071" value="145.87"/>
+<time pos="4119" value="116.70"/>
+<time pos="4124" value="135.66"/>
+<time pos="4170" value="135.66"/>
+<time pos="4172" value="122.53"/>
+<time pos="4215" value="145.87"/>
+<time pos="4263" value="116.70"/>
+<time pos="4268" value="135.66"/>
+<time pos="4314" value="135.66"/>
+<time pos="4316" value="122.53"/>
+<time pos="4359" value="145.87"/>
+<time pos="4407" value="116.70"/>
+<time pos="4412" value="135.66"/>
+<time pos="4458" value="135.66"/>
+<time pos="4460" value="122.53"/>
+<time pos="4525" value="145.87"/>
+<time pos="4597" value="116.70"/>
+<time pos="4604" value="122.53"/>
+<time pos="4669" value="145.87"/>
+<time pos="4741" value="116.70"/>
+<object id="9001"/></automationpattern></track>
+<track type="5" name="Swell, Menu: Cellos" muted="0" solo="0"><automationtrack/><automationpattern name="Swell Cellos" pos="0" len="4741" mute="0" prog="1" tens="1">
+<time pos="0" value="64.30"/>
+<time pos="428" value="60.01"/>
+<time pos="493" value="71.44"/>
+<time pos="565" value="57.16"/>
+<time pos="572" value="60.01"/>
+<time pos="615" value="71.44"/>
+<time pos="663" value="57.16"/>
+<time pos="668" value="66.44"/>
+<time pos="714" value="66.44"/>
+<time pos="716" value="60.01"/>
+<time pos="781" value="71.44"/>
+<time pos="853" value="57.16"/>
+<time pos="860" value="60.01"/>
+<time pos="925" value="71.44"/>
+<time pos="997" value="57.16"/>
+<time pos="1004" value="60.01"/>
+<time pos="1069" value="71.44"/>
+<time pos="1141" value="57.16"/>
+<time pos="1148" value="60.01"/>
+<time pos="1213" value="71.44"/>
+<time pos="1285" value="57.16"/>
+<time pos="1292" value="60.01"/>
+<time pos="1335" value="71.44"/>
+<time pos="1383" value="57.16"/>
+<time pos="1388" value="66.44"/>
+<time pos="1434" value="66.44"/>
+<time pos="1436" value="60.01"/>
+<time pos="1501" value="71.44"/>
+<time pos="1573" value="57.16"/>
+<time pos="1580" value="60.01"/>
+<time pos="1623" value="71.44"/>
+<time pos="1671" value="57.16"/>
+<time pos="1676" value="66.44"/>
+<time pos="1722" value="66.44"/>
+<time pos="1724" value="60.01"/>
+<time pos="1789" value="71.44"/>
+<time pos="1861" value="57.16"/>
+<time pos="1868" value="60.01"/>
+<time pos="1911" value="71.44"/>
+<time pos="1959" value="57.16"/>
+<time pos="1964" value="66.44"/>
+<time pos="2010" value="66.44"/>
+<time pos="2012" value="60.01"/>
+<time pos="2055" value="71.44"/>
+<time pos="2103" value="57.16"/>
+<time pos="2108" value="66.44"/>
+<time pos="2154" value="66.44"/>
+<time pos="2156" value="60.01"/>
+<time pos="2199" value="71.44"/>
+<time pos="2247" value="57.16"/>
+<time pos="2252" value="66.44"/>
+<time pos="2298" value="66.44"/>
+<time pos="2300" value="60.01"/>
+<time pos="2365" value="71.44"/>
+<time pos="2437" value="57.16"/>
+<time pos="2444" value="60.01"/>
+<time pos="2509" value="71.44"/>
+<time pos="2581" value="57.16"/>
+<time pos="2588" value="60.01"/>
+<time pos="2631" value="71.44"/>
+<time pos="2679" value="57.16"/>
+<time pos="2684" value="66.44"/>
+<time pos="2730" value="66.44"/>
+<time pos="2732" value="60.01"/>
+<time pos="2775" value="71.44"/>
+<time pos="2823" value="57.16"/>
+<time pos="2828" value="66.44"/>
+<time pos="2874" value="66.44"/>
+<time pos="2876" value="60.01"/>
+<time pos="2941" value="71.44"/>
+<time pos="3013" value="57.16"/>
+<time pos="3020" value="60.01"/>
+<time pos="3063" value="71.44"/>
+<time pos="3111" value="57.16"/>
+<time pos="3116" value="66.44"/>
+<time pos="3162" value="66.44"/>
+<time pos="3164" value="60.01"/>
+<time pos="3229" value="71.44"/>
+<time pos="3301" value="57.16"/>
+<time pos="3308" value="60.01"/>
+<time pos="3351" value="71.44"/>
+<time pos="3399" value="57.16"/>
+<time pos="3404" value="66.44"/>
+<time pos="3450" value="66.44"/>
+<time pos="3452" value="60.01"/>
+<time pos="3517" value="71.44"/>
+<time pos="3589" value="57.16"/>
+<time pos="3596" value="60.01"/>
+<time pos="3661" value="71.44"/>
+<time pos="3733" value="57.16"/>
+<time pos="3740" value="60.01"/>
+<time pos="3805" value="71.44"/>
+<time pos="3877" value="57.16"/>
+<time pos="3884" value="60.01"/>
+<time pos="3949" value="71.44"/>
+<time pos="4021" value="57.16"/>
+<time pos="4028" value="60.01"/>
+<time pos="4093" value="71.44"/>
+<time pos="4165" value="57.16"/>
+<time pos="4172" value="60.01"/>
+<time pos="4237" value="71.44"/>
+<time pos="4309" value="57.16"/>
+<time pos="4316" value="60.01"/>
+<time pos="4381" value="71.44"/>
+<time pos="4453" value="57.16"/>
+<time pos="4460" value="60.01"/>
+<time pos="4503" value="71.44"/>
+<time pos="4551" value="57.16"/>
+<time pos="4556" value="66.44"/>
+<time pos="4602" value="66.44"/>
+<time pos="4604" value="60.01"/>
+<time pos="4669" value="71.44"/>
+<time pos="4741" value="57.16"/>
+<object id="9002"/></automationpattern></track>
+<track type="5" name="Swell, Menu: Basses" muted="0" solo="0"><automationtrack/><automationpattern name="Swell Basses" pos="0" len="4750" mute="0" prog="1" tens="1">
+<time pos="0" value="46.16"/>
+<time pos="142" value="42.06"/>
+<time pos="286" value="51.29"/>
+<time pos="430" value="42.06"/>
+<time pos="574" value="51.29"/>
+<time pos="718" value="42.06"/>
+<time pos="862" value="51.29"/>
+<time pos="1006" value="42.06"/>
+<time pos="1150" value="51.29"/>
+<time pos="1294" value="42.06"/>
+<time pos="1438" value="51.29"/>
+<time pos="1582" value="42.06"/>
+<time pos="1726" value="51.29"/>
+<time pos="1870" value="42.06"/>
+<time pos="2014" value="51.29"/>
+<time pos="2158" value="42.06"/>
+<time pos="2302" value="51.29"/>
+<time pos="2446" value="42.06"/>
+<time pos="2590" value="51.29"/>
+<time pos="2734" value="42.06"/>
+<time pos="2878" value="51.29"/>
+<time pos="3022" value="42.06"/>
+<time pos="3166" value="51.29"/>
+<time pos="3310" value="42.06"/>
+<time pos="3454" value="51.29"/>
+<time pos="3598" value="42.06"/>
+<time pos="3742" value="51.29"/>
+<time pos="3886" value="42.06"/>
+<time pos="4030" value="51.29"/>
+<time pos="4174" value="42.06"/>
+<time pos="4318" value="51.29"/>
+<time pos="4462" value="42.06"/>
+<time pos="4606" value="51.29"/>
+<time pos="4750" value="42.06"/>
+<object id="9003"/></automationpattern></track>
+<track type="5" name="Swell, Menu: Violas, held" muted="0" solo="0"><automationtrack/><automationpattern name="Swell Violas, held" pos="0" len="4749" mute="0" prog="1" tens="1">
+<time pos="0" value="66.72"/>
+<time pos="141" value="60.79"/>
+<time pos="285" value="74.13"/>
+<time pos="429" value="60.79"/>
+<time pos="573" value="74.13"/>
+<time pos="717" value="60.79"/>
+<time pos="861" value="74.13"/>
+<time pos="1005" value="60.79"/>
+<time pos="1149" value="74.13"/>
+<time pos="1293" value="60.79"/>
+<time pos="1437" value="74.13"/>
+<time pos="1581" value="60.79"/>
+<time pos="1725" value="74.13"/>
+<time pos="1869" value="60.79"/>
+<time pos="2013" value="74.13"/>
+<time pos="2157" value="60.79"/>
+<time pos="2301" value="74.13"/>
+<time pos="2445" value="60.79"/>
+<time pos="2589" value="74.13"/>
+<time pos="2733" value="60.79"/>
+<time pos="2877" value="74.13"/>
+<time pos="3021" value="60.79"/>
+<time pos="3165" value="74.13"/>
+<time pos="3309" value="60.79"/>
+<time pos="3453" value="74.13"/>
+<time pos="3597" value="60.79"/>
+<time pos="3741" value="74.13"/>
+<time pos="3885" value="60.79"/>
+<time pos="4029" value="74.13"/>
+<time pos="4173" value="60.79"/>
+<time pos="4317" value="74.13"/>
+<time pos="4461" value="60.79"/>
+<time pos="4605" value="74.13"/>
+<time pos="4749" value="60.79"/>
+<object id="9004"/></automationpattern></track>
+<track type="5" name="Swell, Menu: Violins" muted="0" solo="0"><automationtrack/><automationpattern name="Swell Violins" pos="0" len="2437" mute="0" prog="1" tens="1">
+<time pos="0" value="134.34"/>
+<time pos="1292" value="138.82"/>
+<time pos="1360" value="138.82"/>
+<time pos="1364" value="138.82"/>
+<time pos="1387" value="138.82"/>
+<time pos="1388" value="138.82"/>
+<time pos="1434" value="138.82"/>
+<time pos="1436" value="138.82"/>
+<time pos="1482" value="138.82"/>
+<time pos="1484" value="125.39"/>
+<time pos="1527" value="149.27"/>
+<time pos="1575" value="119.42"/>
+<time pos="1580" value="138.82"/>
+<time pos="1648" value="138.82"/>
+<time pos="1652" value="138.82"/>
+<time pos="1675" value="138.82"/>
+<time pos="1676" value="138.82"/>
+<time pos="1722" value="138.82"/>
+<time pos="1724" value="125.39"/>
+<time pos="1789" value="149.27"/>
+<time pos="1861" value="119.42"/>
+<time pos="1868" value="138.82"/>
+<time pos="1914" value="138.82"/>
+<time pos="1916" value="138.82"/>
+<time pos="1962" value="138.82"/>
+<time pos="1964" value="138.82"/>
+<time pos="2010" value="138.82"/>
+<time pos="2012" value="125.39"/>
+<time pos="2055" value="149.27"/>
+<time pos="2103" value="119.42"/>
+<time pos="2108" value="138.82"/>
+<time pos="2154" value="138.82"/>
+<time pos="2156" value="125.39"/>
+<time pos="2199" value="149.27"/>
+<time pos="2247" value="119.42"/>
+<time pos="2252" value="138.82"/>
+<time pos="2298" value="138.82"/>
+<time pos="2300" value="125.39"/>
+<time pos="2365" value="149.27"/>
+<time pos="2437" value="119.42"/>
+<object id="9005"/></automationpattern></track>
+<track type="5" name="Swell, Menu: Violins, distant" muted="0" solo="0"><automationtrack/><automationpattern name="Swell Violins, distant" pos="0" len="4750" mute="0" prog="1" tens="1">
+<time pos="0" value="54.23"/>
+<time pos="142" value="49.41"/>
+<time pos="286" value="60.26"/>
+<time pos="430" value="49.41"/>
+<time pos="574" value="60.26"/>
+<time pos="718" value="49.41"/>
+<time pos="862" value="60.26"/>
+<time pos="1006" value="49.41"/>
+<time pos="1150" value="60.26"/>
+<time pos="1294" value="49.41"/>
+<time pos="1438" value="60.26"/>
+<time pos="1582" value="49.41"/>
+<time pos="1726" value="60.26"/>
+<time pos="1870" value="49.41"/>
+<time pos="2014" value="60.26"/>
+<time pos="2158" value="49.41"/>
+<time pos="2302" value="60.26"/>
+<time pos="2446" value="49.41"/>
+<time pos="2590" value="60.26"/>
+<time pos="2734" value="49.41"/>
+<time pos="2878" value="60.26"/>
+<time pos="3022" value="49.41"/>
+<time pos="3166" value="60.26"/>
+<time pos="3310" value="49.41"/>
+<time pos="3454" value="60.26"/>
+<time pos="3598" value="49.41"/>
+<time pos="3742" value="60.26"/>
+<time pos="3886" value="49.41"/>
+<time pos="4030" value="60.26"/>
+<time pos="4174" value="49.41"/>
+<time pos="4318" value="60.26"/>
+<time pos="4462" value="49.41"/>
+<time pos="4606" value="60.26"/>
+<time pos="4750" value="49.41"/>
+<object id="9006"/></automationpattern></track>
+<track type="5" name="Swell, Menu: Basses of the choir" muted="0" solo="0"><automationtrack/><automationpattern name="Swell Basses of the choir" pos="0" len="4749" mute="0" prog="1" tens="1">
+<time pos="0" value="60.85"/>
+<time pos="141" value="55.44"/>
+<time pos="285" value="67.61"/>
+<time pos="429" value="55.44"/>
+<time pos="573" value="67.61"/>
+<time pos="717" value="55.44"/>
+<time pos="861" value="67.61"/>
+<time pos="1005" value="55.44"/>
+<time pos="1149" value="67.61"/>
+<time pos="1293" value="55.44"/>
+<time pos="1437" value="67.61"/>
+<time pos="1581" value="55.44"/>
+<time pos="1725" value="67.61"/>
+<time pos="1869" value="55.44"/>
+<time pos="2013" value="67.61"/>
+<time pos="2157" value="55.44"/>
+<time pos="2301" value="67.61"/>
+<time pos="2445" value="55.44"/>
+<time pos="2589" value="67.61"/>
+<time pos="2733" value="55.44"/>
+<time pos="2877" value="67.61"/>
+<time pos="3021" value="55.44"/>
+<time pos="3165" value="67.61"/>
+<time pos="3309" value="55.44"/>
+<time pos="3453" value="67.61"/>
+<time pos="3597" value="55.44"/>
+<time pos="3741" value="67.61"/>
+<time pos="3885" value="55.44"/>
+<time pos="4029" value="67.61"/>
+<time pos="4173" value="55.44"/>
+<time pos="4317" value="67.61"/>
+<time pos="4461" value="55.44"/>
+<time pos="4605" value="67.61"/>
+<time pos="4749" value="55.44"/>
+<object id="9007"/></automationpattern></track>
+<track type="5" name="Swell, Menu: Tenors" muted="0" solo="0"><automationtrack/><automationpattern name="Swell Tenors" pos="0" len="4749" mute="0" prog="1" tens="1">
+<time pos="0" value="50.61"/>
+<time pos="141" value="46.11"/>
+<time pos="285" value="56.23"/>
+<time pos="429" value="46.11"/>
+<time pos="573" value="56.23"/>
+<time pos="717" value="46.11"/>
+<time pos="861" value="56.23"/>
+<time pos="1005" value="46.11"/>
+<time pos="1149" value="56.23"/>
+<time pos="1293" value="46.11"/>
+<time pos="1437" value="56.23"/>
+<time pos="1581" value="46.11"/>
+<time pos="1725" value="56.23"/>
+<time pos="1869" value="46.11"/>
+<time pos="2013" value="56.23"/>
+<time pos="2157" value="46.11"/>
+<time pos="2301" value="56.23"/>
+<time pos="2445" value="46.11"/>
+<time pos="2589" value="56.23"/>
+<time pos="2733" value="46.11"/>
+<time pos="2877" value="56.23"/>
+<time pos="3021" value="46.11"/>
+<time pos="3165" value="56.23"/>
+<time pos="3309" value="46.11"/>
+<time pos="3453" value="56.23"/>
+<time pos="3597" value="46.11"/>
+<time pos="3741" value="56.23"/>
+<time pos="3885" value="46.11"/>
+<time pos="4029" value="56.23"/>
+<time pos="4173" value="46.11"/>
+<time pos="4317" value="56.23"/>
+<time pos="4461" value="46.11"/>
+<time pos="4605" value="56.23"/>
+<time pos="4749" value="46.11"/>
+<object id="9008"/></automationpattern></track>
+<track type="5" name="Swell, Menu: Altos" muted="0" solo="0"><automationtrack/><automationpattern name="Swell Altos" pos="0" len="4749" mute="0" prog="1" tens="1">
+<time pos="0" value="52.99"/>
+<time pos="141" value="48.28"/>
+<time pos="285" value="58.88"/>
+<time pos="429" value="48.28"/>
+<time pos="573" value="58.88"/>
+<time pos="717" value="48.28"/>
+<time pos="861" value="58.88"/>
+<time pos="1005" value="48.28"/>
+<time pos="1149" value="58.88"/>
+<time pos="1293" value="48.28"/>
+<time pos="1437" value="58.88"/>
+<time pos="1581" value="48.28"/>
+<time pos="1725" value="58.88"/>
+<time pos="1869" value="48.28"/>
+<time pos="2013" value="58.88"/>
+<time pos="2157" value="48.28"/>
+<time pos="2301" value="58.88"/>
+<time pos="2445" value="48.28"/>
+<time pos="2589" value="58.88"/>
+<time pos="2733" value="48.28"/>
+<time pos="2877" value="58.88"/>
+<time pos="3021" value="48.28"/>
+<time pos="3165" value="58.88"/>
+<time pos="3309" value="48.28"/>
+<time pos="3453" value="58.88"/>
+<time pos="3597" value="48.28"/>
+<time pos="3741" value="58.88"/>
+<time pos="3885" value="48.28"/>
+<time pos="4029" value="58.88"/>
+<time pos="4173" value="48.28"/>
+<time pos="4317" value="58.88"/>
+<time pos="4461" value="48.28"/>
+<time pos="4605" value="58.88"/>
+<time pos="4749" value="48.28"/>
+<object id="9009"/></automationpattern></track>
+<track type="5" name="Swell, Menu: Sopranos" muted="0" solo="0"><automationtrack/><automationpattern name="Swell Sopranos" pos="0" len="4742" mute="0" prog="1" tens="1">
+<time pos="0" value="65.95"/>
+<time pos="1293" value="61.56"/>
+<time pos="1336" value="73.28"/>
+<time pos="1384" value="58.62"/>
+<time pos="1389" value="68.15"/>
+<time pos="1435" value="68.15"/>
+<time pos="1437" value="61.56"/>
+<time pos="1502" value="73.28"/>
+<time pos="1574" value="58.62"/>
+<time pos="1581" value="61.56"/>
+<time pos="1646" value="73.28"/>
+<time pos="1718" value="58.62"/>
+<time pos="1725" value="61.56"/>
+<time pos="1790" value="73.28"/>
+<time pos="1862" value="58.62"/>
+<time pos="1869" value="61.56"/>
+<time pos="1912" value="73.28"/>
+<time pos="1960" value="58.62"/>
+<time pos="1965" value="68.15"/>
+<time pos="2011" value="68.15"/>
+<time pos="2013" value="61.56"/>
+<time pos="2078" value="73.28"/>
+<time pos="2150" value="58.62"/>
+<time pos="2157" value="61.56"/>
+<time pos="2222" value="73.28"/>
+<time pos="2294" value="58.62"/>
+<time pos="2301" value="61.56"/>
+<time pos="2344" value="73.28"/>
+<time pos="2392" value="58.62"/>
+<time pos="2397" value="68.15"/>
+<time pos="2443" value="68.15"/>
+<time pos="2445" value="61.56"/>
+<time pos="2488" value="73.28"/>
+<time pos="2536" value="58.62"/>
+<time pos="2541" value="68.15"/>
+<time pos="2587" value="68.15"/>
+<time pos="2589" value="61.56"/>
+<time pos="2632" value="73.28"/>
+<time pos="2680" value="58.62"/>
+<time pos="2685" value="68.15"/>
+<time pos="2731" value="68.15"/>
+<time pos="2733" value="61.56"/>
+<time pos="2798" value="73.28"/>
+<time pos="2870" value="58.62"/>
+<time pos="2877" value="61.56"/>
+<time pos="2920" value="73.28"/>
+<time pos="2968" value="58.62"/>
+<time pos="2973" value="68.15"/>
+<time pos="3019" value="68.15"/>
+<time pos="3021" value="61.56"/>
+<time pos="3064" value="73.28"/>
+<time pos="3112" value="58.62"/>
+<time pos="3117" value="68.15"/>
+<time pos="3163" value="68.15"/>
+<time pos="3165" value="61.56"/>
+<time pos="3230" value="73.28"/>
+<time pos="3302" value="58.62"/>
+<time pos="3309" value="61.56"/>
+<time pos="3352" value="73.28"/>
+<time pos="3400" value="58.62"/>
+<time pos="3405" value="68.15"/>
+<time pos="3451" value="68.15"/>
+<time pos="3453" value="61.56"/>
+<time pos="3518" value="73.28"/>
+<time pos="3590" value="58.62"/>
+<time pos="3597" value="61.56"/>
+<time pos="3662" value="73.28"/>
+<time pos="3734" value="58.62"/>
+<time pos="3741" value="61.56"/>
+<time pos="3806" value="73.28"/>
+<time pos="3878" value="58.62"/>
+<time pos="3885" value="61.56"/>
+<time pos="3950" value="73.28"/>
+<time pos="4022" value="58.62"/>
+<time pos="4029" value="61.56"/>
+<time pos="4094" value="73.28"/>
+<time pos="4166" value="58.62"/>
+<time pos="4173" value="61.56"/>
+<time pos="4238" value="73.28"/>
+<time pos="4310" value="58.62"/>
+<time pos="4317" value="61.56"/>
+<time pos="4382" value="73.28"/>
+<time pos="4454" value="58.62"/>
+<time pos="4461" value="61.56"/>
+<time pos="4526" value="73.28"/>
+<time pos="4598" value="58.62"/>
+<time pos="4605" value="61.56"/>
+<time pos="4670" value="73.28"/>
+<time pos="4742" value="58.62"/>
+<object id="9010"/></automationpattern></track>
+<track type="5" name="Swell, Menu: Horns" muted="0" solo="0"><automationtrack/><automationpattern name="Swell Horns" pos="0" len="3591" mute="0" prog="1" tens="1">
+<time pos="0" value="65.20"/>
+<time pos="2302" value="67.37"/>
+<time pos="2370" value="67.37"/>
+<time pos="2374" value="67.37"/>
+<time pos="2397" value="67.37"/>
+<time pos="2398" value="67.37"/>
+<time pos="2444" value="67.37"/>
+<time pos="2446" value="60.85"/>
+<time pos="2511" value="72.44"/>
+<time pos="2583" value="57.95"/>
+<time pos="2590" value="60.85"/>
+<time pos="2655" value="72.44"/>
+<time pos="2727" value="57.95"/>
+<time pos="2734" value="60.85"/>
+<time pos="2799" value="72.44"/>
+<time pos="2871" value="57.95"/>
+<time pos="2878" value="60.85"/>
+<time pos="2943" value="72.44"/>
+<time pos="3015" value="57.95"/>
+<time pos="3022" value="67.37"/>
+<time pos="3090" value="67.37"/>
+<time pos="3094" value="67.37"/>
+<time pos="3117" value="67.37"/>
+<time pos="3118" value="67.37"/>
+<time pos="3164" value="67.37"/>
+<time pos="3166" value="60.85"/>
+<time pos="3231" value="72.44"/>
+<time pos="3303" value="57.95"/>
+<time pos="3310" value="60.85"/>
+<time pos="3353" value="72.44"/>
+<time pos="3401" value="57.95"/>
+<time pos="3406" value="67.37"/>
+<time pos="3452" value="67.37"/>
+<time pos="3454" value="60.85"/>
+<time pos="3519" value="72.44"/>
+<time pos="3591" value="57.95"/>
+<object id="9011"/></automationpattern></track>
+<track type="5" name="Swell, Menu: Organ, soft" muted="0" solo="0"><automationtrack/><automationpattern name="Swell Organ, soft" pos="0" len="4750" mute="0" prog="1" tens="1">
+<time pos="0" value="65.95"/>
+<time pos="142" value="60.09"/>
+<time pos="430" value="73.28"/>
+<time pos="718" value="60.09"/>
+<time pos="1006" value="73.28"/>
+<time pos="1294" value="60.09"/>
+<time pos="1582" value="73.28"/>
+<time pos="1870" value="60.09"/>
+<time pos="2158" value="73.28"/>
+<time pos="2446" value="60.09"/>
+<time pos="2734" value="73.28"/>
+<time pos="3022" value="60.09"/>
+<time pos="3310" value="73.28"/>
+<time pos="3598" value="60.09"/>
+<time pos="3886" value="73.28"/>
+<time pos="4174" value="60.09"/>
+<time pos="4462" value="73.28"/>
+<time pos="4750" value="60.09"/>
+<object id="9012"/></automationpattern></track>
+<track type="0" name="End (silent: leaves room for the last echo)" muted="0" solo="0"><instrumenttrack vol="0" pan="0" fxch="0"><instrument name="tripleoscillator"/></instrumenttrack><pattern type="1" name="End" pos="5040" muted="0" steps="16" len="144"><note pos="0" len="12" key="57" vol="1" pan="0"/></pattern></track>
+</trackcontainer><fxmixer width="700" height="330" x="5" y="710" visible="1" minimized="0" maximized="0"><fxchannel num="0" name="Master" volume="1" muted="0" soloed="0"><fxchain numofeffects="0" enabled="0"/></fxchannel>
+<fxchannel num="1" name="Strings" volume="1" muted="0" soloed="0"><fxchain numofeffects="1" enabled="1">
+<effect name="eq" on="1" wet="1" gate="0" autoquit="8000" syncmode="0"><Eq Inputgain="0" Outputgain="0" AnalyseIn="0" AnalyseOut="0" HPactive="1" HPfreq="34" HPres="0.707" HP12="1" HP="0" Highshelfactive="1" Highshelffreq="7000" HighShelfgain="-2" HighShelfres="0.8"/><key/></effect>
+</fxchain><send channel="0" amount="1"/><send channel="5" amount="0.48"/></fxchannel>
+<fxchannel num="2" name="Horns" volume="1" muted="0" soloed="0"><fxchain numofeffects="1" enabled="1">
+<effect name="eq" on="1" wet="1" gate="0" autoquit="8000" syncmode="0"><Eq Inputgain="0" Outputgain="0" AnalyseIn="0" AnalyseOut="0" HPactive="1" HPfreq="60" HPres="0.707" HP12="1" HP="0"/><key/></effect>
+</fxchain><send channel="0" amount="1"/><send channel="5" amount="0.55"/></fxchannel>
+<fxchannel num="3" name="Choir" volume="1" muted="0" soloed="0"><fxchain numofeffects="1" enabled="1">
+<effect name="eq" on="1" wet="1" gate="0" autoquit="8000" syncmode="0"><Eq Inputgain="0" Outputgain="0" AnalyseIn="0" AnalyseOut="0" HPactive="1" HPfreq="110" HPres="0.707" HP12="1" HP="0" Highshelfactive="1" Highshelffreq="6000" HighShelfgain="-4" HighShelfres="0.8"/><key/></effect>
+</fxchain><send channel="0" amount="0.9"/><send channel="5" amount="0.8"/></fxchannel>
+<fxchannel num="4" name="Harp, bells, organ and drums" volume="1" muted="0" soloed="0"><fxchain numofeffects="1" enabled="1">
+<effect name="eq" on="1" wet="1" gate="0" autoquit="8000" syncmode="0"><Eq Inputgain="0" Outputgain="0" AnalyseIn="0" AnalyseOut="0" HPactive="1" HPfreq="30" HPres="0.707" HP12="1" HP="0"/><key/></effect>
+</fxchain><send channel="0" amount="1"/><send channel="5" amount="0.5"/></fxchannel>
+<fxchannel num="5" name="Stone hall" volume="1" muted="0" soloed="0"><fxchain numofeffects="2" enabled="1">
+<effect name="eq" on="1" wet="1" gate="0" autoquit="8000" syncmode="0"><Eq Inputgain="0" Outputgain="0" AnalyseIn="0" AnalyseOut="0" HPactive="1" HPfreq="150" HPres="0.707" HP12="1" HP="0"/><key/></effect>
+<effect name="reverbsc" on="1" wet="1" gate="0" autoquit="8000" syncmode="0"><ReverbSCControls input_gain="0" size="0.91" color="6200" output_gain="0"/><key/></effect>
+</fxchain><send channel="0" amount="1"/></fxchannel>
+</fxmixer>
+<projectnotes width="560" height="400" x="640" y="330" visible="1" minimized="0" maximized="0"><![CDATA[<b>GUN &amp; PARRY</b><br>&copy; 2026-2027 Cinqic. All rights reserved.<br><br>Written by Tools/audio/score.py. Change it here by ear, or there and run Tools/audio/make_music.py: that writes this project again, so save your own version under a new name.<br><br>Players: VSCO 2 Community Edition and VCSL by Versilian Studios (CC0); choir: epic-choir by thepok, derived from VocalSet (CC BY 4.0).<br><br>Bar 1 is empty: players start a hair before the beat, so they are heard on it. The loop marks show what repeats.<br>]]></projectnotes>
+<timeline lp0pos="144" lp1pos="4752" lpstate="1"/></song></lmms-project>

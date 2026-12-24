@@ -45,6 +45,8 @@ class GUNPARRY_API AGPCharacter : public ACharacter
 	GENERATED_BODY()
 
 public:
+	/** While a menu shows the Undercroft from elsewhere, the player's body casts no shadow there and its hands are put away. */
+	void SetOffstage(bool bOffstage);
 	AGPCharacter();
 
 	virtual void BeginPlay() override;
@@ -73,6 +75,13 @@ public:
 	double GetLastHitRealTime() const { return LastHitRealTime; }
 	bool WasLastHitKill() const { return bLastHitKill; }
 	bool WasLastHitHead() const { return bLastHitHead; }
+	/** For the motion check (Debug/GPMotionProbe): the hands, the view, what each hand plays. */
+	class USkeletalMeshComponent* GetHandMesh(bool bLeft) const { return bLeft ? LeftForearm : RightHand; }
+	UCameraComponent* GetViewCamera() const { return FirstPersonCamera; }
+	int32 GetHandClip(bool bLeft) const { return bLeft ? LeftClip : RightClip; }
+	static const TCHAR* HandClipName(int32 Clip);
+	/** The frame an intended kick (a shot, a hit, a landing) last moved the hands. */
+	uint64 GetLastImpulseFrame() const { return LastImpulseFrame; }
 
 	static constexpr float EyeHeight = 64.f;
 
@@ -120,8 +129,10 @@ private:
 	void UpdateBody(double Now);
 	/** Section 15's warnings: low ammo, low health, Rage ready, each once as it happens. */
 	void UpdateWarnings();
-	/** The muzzle star and, on a hit, the ink splash (section 14's effects). */
-	void ShotEffects(const struct FGPShotResult& Result, bool bCannon);
+	/** The muzzle star, the dash of the shot, and ink where it lands (section 14's effects). */
+	void ShotEffects(const struct FGPShotResult& Shot, bool bCannon, bool bLeft);
+	/** The end of the pointing finger, in the world. */
+	FVector Fingertip(bool bLeft) const;
 	void UpdateAimCover();
 	void UpdateBot(double Now);
 	/** Stick aim assist (section 17): slowdown near a Shadow, a pull while moving, airborne magnetism. */
@@ -170,10 +181,6 @@ private:
 	TObjectPtr<class USkeletalMeshComponent> LeftForearm;
 	UPROPERTY(VisibleAnywhere, Category = "Hands")
 	TObjectPtr<class USkeletalMeshComponent> RightHand;
-	UPROPERTY(VisibleAnywhere, Category = "Hands")
-	TObjectPtr<UStaticMeshComponent> MuzzleStar;
-	UPROPERTY(VisibleAnywhere, Category = "Hands")
-	TObjectPtr<UStaticMeshComponent> CannonRing;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UGPInput> Input;
@@ -220,8 +227,6 @@ private:
 	double LastParryRealTime = -1e9;
 	double LastHurtRealTime = -1e9;
 	int32 ParryChain = 0;
-	double MuzzleUntil = 0.0;
-	double CannonUntil = 0.0;
 	double ForearmFlashUntil = 0.0;
 	float FovPunch = 0.f;
 	bool bAimBlocked = false;
@@ -242,6 +247,7 @@ private:
 	float FallSpeed = 0.f;      // fastest downward speed in this fall, cm/s
 	bool bWasFalling = false;
 	double FeelClock = 0.0;     // real seconds, for the breath
+	uint64 LastImpulseFrame = 0;
 
 	// Rage
 	bool bRageOn = false;

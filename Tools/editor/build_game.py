@@ -2,7 +2,7 @@
 # Undercroft greybox (First Direction section 12).
 # Copyright 2026-2027 Cinqic. All rights reserved.
 #
-#   python3 -I Tools/audio/make_sounds.py && python3 -I Tools/audio/make_music.py
+#   python3 -I Tools/audio/make_sounds.py && Tools/audio/numpy_python.sh Tools/audio/make_music.py
 #   Tools/ue.sh editor_py Tools/editor/build_game.py
 #
 # The Undercroft, about 40 x 40 m, pale where you fight and black where you don't:
@@ -72,7 +72,8 @@ def build_shadow_body():
 
 
 class Kit:
-    def __init__(self, actors):
+    def __init__(self, actors, seen=True):
+        self.seen = seen  # False: collision only, under the stonework
         self.actors = actors
         self.cube = unreal.load_asset("/Engine/BasicShapes/Cube.Cube")
         self.cylinder = unreal.load_asset("/Engine/BasicShapes/Cylinder.Cylinder")
@@ -82,6 +83,8 @@ class Kit:
         self.count = 0
 
     def put(self, mesh, center, size, label, color=CHALK, yaw=0.0, material=None, brightness=None, collide=True):
+        if not self.seen and not collide:
+            return None  # nothing to see and nothing to touch
         actor = self.actors.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(*center), unreal.Rotator(0, 0, yaw))
         actor.set_actor_label(label)
         actor.set_actor_scale3d(unreal.Vector(size[0] / 100.0, size[1] / 100.0, size[2] / 100.0))
@@ -93,6 +96,9 @@ class Kit:
             component.set_default_custom_primitive_data_float(1, brightness)
         if not collide:
             actor.set_actor_enable_collision(False)
+        if not self.seen:
+            component.set_editor_property("visible", False)
+            component.set_editor_property("cast_shadow", False)
         self.count += 1
         return actor
 
@@ -105,7 +111,9 @@ class Kit:
         self.put(self.cube, (x, y, height / 2), (size * 0.82, size * 0.82, height), label + "_Bevel", yaw=45.0)
 
 
-def build_undercroft():
+def build_undercroft(dress=None):
+    """The layout. With dress (Tools/editor/build_undercroft.py) the blocks are invisible collision and
+    dress(actors) places the stonework over them; without it, the plain greybox."""
     levels = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     if ASSETS.does_asset_exist(MAP):
@@ -117,7 +125,7 @@ def build_undercroft():
         raise RuntimeError("could not create " + MAP)
     world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
     world.get_world_settings().set_editor_property("force_no_precomputed_lighting", True)
-    k = Kit(actors)
+    k = Kit(actors, seen=dress is None)
 
     H = 2000.0      # half size: 40 x 40 m
     WALL = 500.0    # 5 m walls; the void is the ceiling
@@ -190,6 +198,10 @@ def build_undercroft():
     # Drain Gallery (east corridor, 4.6 m wide): roofed and dim, a good place to reload, a bad one for Rage.
     k.box(COURT + T, -1300, 1300, 1300, WALL, WALL + 40, "Gallery_Roof", color=INK)
 
+    # The arcade that holds the Gallery's outer side up: four columns, 5.2 m apart.
+    for index, y in enumerate((-780, -260, 260, 780)):
+        k.box(1300 - 27, y - 27, 1300 + 27, y + 27, 0, WALL, f"Gallery_Column{index}")
+
     # Cover: pillars that block sight, and low walls and sarcophagi (1.3 m) to bounce over.
     k.pillar(-1050, 0, 160, WALL, "Pillar_West")
     k.pillar(0, 1050, 160, WALL, "Pillar_North")
@@ -246,6 +258,8 @@ def build_undercroft():
     bounds.set_actor_scale3d(unreal.Vector(H * 2.2 / 200.0, H * 2.2 / 200.0, 1000 / 200.0))
     log(f"nav bounds: {bounds.get_actor_bounds(False)}")
 
+    if dress:
+        dress(actors)
     if not levels.save_current_level():
         raise RuntimeError("could not save " + MAP)
     log(f"{MAP} saved: {k.count} pieces, {len(pools)} ink pools")

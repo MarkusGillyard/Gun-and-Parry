@@ -10,5 +10,6 @@ namespace GPCollision
 	inline constexpr ECollisionChannel Shadow = ECC_GameTraceChannel2;
 	inline constexpr ECollisionChannel EnemyProjectile = ECC_GameTraceChannel3; // ignores Shadows
 	inline constexpr ECollisionChannel PlayerShot = ECC_GameTraceChannel4;      // trace channel
+	inline constexpr ECollisionChannel Stone = ECC_GameTraceChannel5;           // trace channel: the stonework, looks only
 	inline constexpr ECollisionChannel World = ECC_WorldStatic;
 }

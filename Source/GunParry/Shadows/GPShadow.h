@@ -67,6 +67,10 @@ public:
 
 	EGPShadowKind GetKind() const { return Kind; }
 	EGPShadowState GetState() const { return State; }
+	/** The body, for the motion check (Debug/GPMotionProbe). */
+	const FGPShadowLook& GetLook() const { return Look; }
+	/** The frame a hit last jolted the body (an intended jump, for the motion check). */
+	uint64 GetLastImpulseFrame() const { return LastImpulseFrame; }
 	bool IsAlive() const { return State != EGPShadowState::Dead; }
 	bool IsRisen() const { return State != EGPShadowState::Rising; }
 	int32 GetEarlierBosses() const { return EarlierBosses; }
@@ -95,6 +99,10 @@ private:
 	bool HasLineOfSight(const APawn* Player) const;
 	void UpdateLook(double Now, float DeltaTime);
 	void ApplyColors();
+	/** Footsteps: a step sound as each foot lands in the run and strafe clips. */
+	void UpdateFootsteps();
+	/** The death reaction: the killing shot knocks the body back, then it melts. */
+	void UpdateDeath(float DeltaTime);
 	APawn* GetPlayer() const;
 
 	float WindUpFor() const;
@@ -103,8 +111,16 @@ private:
 	/** The shared body: skinned mesh and its clips, head collider, the Boss crack. */
 	UPROPERTY()
 	FGPShadowLook Look;
+	uint64 LastImpulseFrame = 0;
 	EGPClip ActionClip = EGPClip::Idle;
 	double DeathTime = 0.0;
+	FVector DeathStart = FVector::ZeroVector;
+	FVector DeathDirection = FVector::ZeroVector;
+	float DeathSlide = 0.f;      // cm the killing shot carries the body back
+	bool bDeathPooled = false;   // the second ink splash, as the body starts to melt
+	int32 LastHitAmount = 0;
+	double LastStepPhase = -1.0; // where the run or strafe clip was last frame (0..1)
+	int32 Steps = 0;
 	double ActionUntil = -1.0;
 	float RiseLower = 0.f;
 

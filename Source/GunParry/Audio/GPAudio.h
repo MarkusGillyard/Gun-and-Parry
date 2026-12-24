@@ -46,6 +46,12 @@ enum class EGPSound : uint8
 	Kill,        // a shot kills: a deeper crunch with a glassy tick on top
 	Step,        // a footstep on stone, quiet
 	Land,        // touching down from a bounce or a fall
+	Chip,        // a missed shot chips the stone: a dry tick
+	MenuMove,    // menus: the choice moves or a setting steps ...
+	MenuConfirm, // ... a choice is made ...
+	MenuBack,    // ... or left
+	WaveBell,    // a new wave: the cracked bell, far off
+	Ambience,    // the Undercroft's air, looping quietly under everything
 	Count
 };
 
@@ -62,9 +68,14 @@ class GUNPARRY_API UGPAudio : public UObject
 public:
 	static void Preload(UObject* WorldContext);
 	static void Play2D(const UObject* WorldContext, EGPSound Sound, float Pitch = 1.f, float Volume = 1.f);
-	static void PlayAt(const UObject* WorldContext, EGPSound Sound, const FVector& Location, float Pitch = 1.f);
+	static void PlayAt(const UObject* WorldContext, EGPSound Sound, const FVector& Location, float Pitch = 1.f, float Volume = 1.f);
+
+	/** Starts the Undercroft's air (once a world); the effects volume applies to it. */
+	static void StartAmbience(const UObject* WorldContext);
 
 	static const TCHAR* AssetName(EGPSound Sound);
+	/** How many Shadow footsteps have played (for the motion check's report). */
+	static int32 GetStepsPlayed();
 
 	/** From the settings: the effects volume (0-1), the finger gun sound style, and mono (no panning). */
 	static void SetOptions(float EffectsVolume, bool bPewPew, bool bMono);

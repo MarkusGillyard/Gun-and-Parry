@@ -2,7 +2,8 @@
 # Copyright 2026-2027 Cinqic. All rights reserved.
 #
 #   Tools/blender/run_blender.sh Tools/blender/build_shadow.py
-#   Tools/ue.sh editor_py Tools/editor/import_shadow.py
+#   Tools/ue.sh editor_py Tools/editor/import_shadow.py              everything
+#   Tools/ue.sh editor_py Tools/editor/import_shadow.py Run Death    only these clips
 #
 # SK_Shadow (skinned; slots Body, EyeLeft, EyeRight) with its skeleton, one AnimSequence per
 # AN_Shadow_<clip>.fbx, and SM_Shadow_Arm (static, pivot at the shoulder, for first person) go to
@@ -10,6 +11,7 @@
 # (M_ShadowBody for the body, an M_Eye instance per eye), which also avoids an earlier
 # project's lesson that slots set in the import session do not persist.
 import os
+import sys
 
 import unreal
 
@@ -112,11 +114,13 @@ def import_arms(skeleton):
     log(f"SK_Shadow_Arms: on {skeleton.get_name()}")
 
 
-def import_clips(skeleton):
-    """Every AN_Shadow_<clip>.fbx as an AnimSequence on SK_Shadow's skeleton."""
+def import_clips(skeleton, only=()):
+    """Every AN_Shadow_<clip>.fbx (or only the clips named) as an AnimSequence on SK_Shadow's skeleton."""
     tasks = []
     for file in sorted(os.listdir(SRC)):
         if not (file.startswith("AN_Shadow_") and file.endswith(".fbx")):
+            continue
+        if only and file[len("AN_Shadow_"):-len(".fbx")] not in only:
             continue
         options = unreal.FbxImportUI()
         options.set_editor_property("import_mesh", False)
@@ -143,6 +147,8 @@ def import_clips(skeleton):
         if not isinstance(seq, unreal.AnimSequence):
             raise RuntimeError("did not import " + task.get_editor_property("filename"))
         log(f"{seq.get_name()}: {seq.get_editor_property('sequence_length'):.3f} s, skeleton {seq.get_editor_property('skeleton').get_name()}")
+    if only and len(tasks) != len(only):
+        raise RuntimeError(f"asked for {sorted(only)}, found {len(tasks)} of them in {SRC}")
     log(f"{len(tasks)} clips imported")
 
 
@@ -211,7 +217,7 @@ def flag_body_material():
         log("M_ShadowBody now allows skeletal meshes")
 
 
-if __name__ == "__main__":
+def import_all():
     build_eye_material()
     flag_body_material()
     import_arm()
@@ -222,3 +228,10 @@ if __name__ == "__main__":
     if ASSETS.does_asset_exist(f"{DEST}/SM_Shadow_Body"):
         ASSETS.delete_asset(f"{DEST}/SM_Shadow_Body")
         log("removed SM_Shadow_Body")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:]:
+        import_clips(unreal.load_asset(f"{DEST}/SK_Shadow").get_editor_property("skeleton"), set(sys.argv[1:]))
+    else:
+        import_all()

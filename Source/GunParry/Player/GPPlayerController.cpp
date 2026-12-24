@@ -22,10 +22,13 @@
 #include "Look/GPLookSubsystem.h"
 #include "GameFramework/GameUserSettings.h"
 #include "Engine/Engine.h"
+#include "Audio/GPAudio.h"
+#include "Engine/GameViewportClient.h"
 #include "Player/GPCharacter.h"
 #include "Shadows/GPShadow.h"
 #include "Run/GPRunSubsystem.h"
 #include "Save/GPProfile.h"
+#include "UI/GPStage.h"
 
 namespace
 {
@@ -54,6 +57,8 @@ namespace
 	constexpr double CaptureTimeout = 6.0; // a forgotten "press a key" gives up by itself
 	constexpr double DisplayRevertSeconds = 12.0; // an unconfirmed window change undoes itself
 	constexpr double WindowCheckDelay = 1.5;
+	constexpr double WipeCover = 0.24; // the ink crossing the screen ...
+	constexpr double WipeLeave = 0.34; // ... and drawing off it
 
 	FIntPoint ControllerDesktop()
 	{
@@ -100,6 +105,10 @@ void AGPPlayerController::BeginPlay()
 	bAutomated = FParse::Param(FCommandLine::Get(), TEXT("GPAutoStart")) || FCString::Strifind(FCommandLine::Get(), TEXT("-GPBot=")) != nullptr;
 	const UGPProfile* Profile = ControllerProfile(this);
 	ApplyBindings();
+	if (UGameViewportClient* View = GetWorld()->GetGameViewport(); View && !bAutomated)
+	{
+		View->SetHardwareCursor(EMouseCursor::Default, FName(TEXT("Slate/GPCursor")), FVector2D(0.07, 0.07));
+	}
 	// The window from the profile, once per launch, then a check that it took (section 19's lesson:
 	// on Cinnamon a fullscreen request was sometimes missed, so it is asked for again).
 	static bool bWindowApplied = false;
@@ -171,14 +180,48 @@ void AGPPlayerController::UpdateContexts()
 	{
 		Subsystem->AddMappingContext(In->Context, 0);
 	}
-	SetInputMode(FInputModeGameOnly());
-	bShowMouseCursor = false;
+	// The mouse is for menus only; it hides again when a controller or the keys take over (UpdatePointer).
+	if (bMenu && Screen != EGPScreen::Opening)
+	{
+		FInputModeGameAndUI Mode;
+		Mode.SetHideCursorDuringCapture(false);
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		SetInputMode(Mode);
+		bShowMouseCursor = !bAutomated;
+	}
+	else
+	{
+		SetInputMode(FInputModeGameOnly());
+		bShowMouseCursor = false;
+	}
 }
 
 void AGPPlayerController::ShowScreen(EGPScreen NewScreen)
 {
+	const EGPScreen From = Screen;
 	Screen = NewScreen;
 	Selection = 0;
+	// Coming back from a page, its own entry is still the one chosen.
+	if (NewScreen == EGPScreen::Title)
+	{
+		Selection = From == EGPScreen::Leaderboard ? 1 : From == EGPScreen::Settings ? 2 : From == EGPScreen::Extras ? 3 : 0;
+	}
+	else if (NewScreen == EGPScreen::Settings)
+	{
+		Selection = From == EGPScreen::Display ? 1 : 0;
+	}
+	else if (NewScreen == EGPScreen::Extras)
+	{
+		Selection = From == EGPScreen::Stats ? 2 : From == EGPScreen::Credits ? 3 : 0;
+	}
+	else if (NewScreen == EGPScreen::Paused)
+	{
+		Selection = From == EGPScreen::Settings ? 2 : 0;
+	}
+	ScreenReal = SelectionReal = FPlatformTime::Seconds();
+	RowBoxes.Reset();
+	SliderBoxes.Reset();
+	DragRow = -1;
 	SkipHeldSince = -1.0;
 	CaptureAction = -1;
 	ControlsNote.Reset();
@@ -196,6 +239,230 @@ void AGPPlayerController::ShowScreen(EGPScreen NewScreen)
 		}
 	}
 	UpdateContexts();
+	UpdateStage();
+}
+
+void AGPPlayerController::UpdateStage()
+{
+	// Menus outside a run are drawn over the Undercroft; Pause and its settings over the frozen game.
+	const bool bWanted = InMenu() && !InPauseMenus() && Screen != EGPScreen::ContentNote && Screen != EGPScreen::Opening;
+	if (bWanted && !Stage)
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Stage = GetWorld()->SpawnActor<AGPStage>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
+	}
+	AGPCharacter* Player = Cast<AGPCharacter>(GetPawn());
+	if (Player)
+	{
+		Player->SetOffstage(bWanted);
+	}
+	if (bWanted && Stage)
+	{
+		Stage->Show(Screen);
+		SetViewTarget(Stage);
+	}
+	else if (Stage)
+	{
+		Stage->Hide();
+		if (Player)
+		{
+			SetViewTarget(Player);
+		}
+	}
+}
+
+// ---- The ink wipe ----
+
+void AGPPlayerController::WipeTo(TFunction<void()> Then, double Delay)
+{
+	if (bAutomated)
+	{
+		Then();
+		return;
+	}
+	WipeReal = FPlatformTime::Seconds() + Delay;
+	bWipeDone = false;
+	WipeThen = MoveTemp(Then);
+}
+
+float AGPPlayerController::GetWipe() const
+{
+	if (WipeReal < 0.0)
+	{
+		return 0.f;
+	}
+	const double Since = FPlatformTime::Seconds() - WipeReal;
+	return !bWipeDone ? static_cast<float>(FMath::Clamp(Since / WipeCover, 0.0, 1.0)) : 1.f + static_cast<float>(FMath::Clamp(Since / WipeLeave, 0.0, 1.0));
+}
+
+void AGPPlayerController::UpdateWipe(double RealNow)
+{
+	if (WipeReal < 0.0)
+	{
+		return;
+	}
+	if (bShotDue && RealNow >= WipeReal - 0.03)
+	{
+		bShotDue = false;
+		UGPAudio::Play2D(this, EGPSound::FingerShot, 0.92f, 0.8f);
+	}
+	if (!bWipeDone)
+	{
+		// One frame past full cover, so the frame that does the work is hidden.
+		if (RealNow - WipeReal >= WipeCover + 0.02)
+		{
+			bWipeDone = true;
+			if (WipeThen)
+			{
+				const TFunction<void()> Then = MoveTemp(WipeThen);
+				WipeThen = nullptr;
+				Then();
+			}
+			WipeReal = FPlatformTime::Seconds() + 0.03;
+		}
+	}
+	else if (RealNow - WipeReal >= WipeLeave)
+	{
+		WipeReal = -1.0;
+	}
+}
+
+// ---- The mouse ----
+
+void AGPPlayerController::SetMenuBoxes(const TArray<FBox2D>& Rows, const TArray<FBox2D>& Sliders)
+{
+	RowBoxes = Rows;
+	SliderBoxes = Sliders;
+}
+
+void AGPPlayerController::UpdatePointer()
+{
+	if (!InMenu() || Screen == EGPScreen::Opening || WipeReal >= 0.0)
+	{
+		return;
+	}
+	float X = -1.f, Y = -1.f;
+	if (PointerOverride.X >= 0.0)
+	{
+		int32 W = 0, H = 0;
+		GetViewportSize(W, H);
+		X = static_cast<float>(PointerOverride.X * W);
+		Y = static_cast<float>(PointerOverride.Y * H);
+	}
+	else if (!GetMousePosition(X, Y))
+	{
+		return;
+	}
+	const FVector2D Now(X, Y);
+	const bool bMoved = !Now.Equals(Pointer, 0.5);
+	const bool bFirst = Pointer.X < 0.0;
+	Pointer = Now;
+	if (!bMoved || bFirst)
+	{
+		return; // a mouse lying still never steals the choice from the keys or a controller
+	}
+	if (!bAutomated)
+	{
+		bShowMouseCursor = true;
+	}
+	if (DragRow >= 0 && SliderBoxes.IsValidIndex(DragRow) && SliderBoxes[DragRow].bIsValid)
+	{
+		const FBox2D& Box = SliderBoxes[DragRow];
+		DragSlider(DragRow, static_cast<float>((Now.X - Box.Min.X) / FMath::Max(1.0, Box.GetSize().X)));
+		return;
+	}
+	for (int32 Index = 0; Index < RowBoxes.Num(); ++Index)
+	{
+		if (RowBoxes[Index].bIsValid && RowBoxes[Index].IsInside(Now))
+		{
+			Choose(Index);
+			return;
+		}
+	}
+}
+
+void AGPPlayerController::PressPointer(bool bSecond)
+{
+	if (!RowBoxes.IsValidIndex(Selection) || !RowBoxes[Selection].bIsValid || !RowBoxes[Selection].IsInside(Pointer))
+	{
+		return; // a click on nothing does nothing
+	}
+	if (SliderBoxes.IsValidIndex(Selection) && SliderBoxes[Selection].bIsValid)
+	{
+		const FBox2D& Box = SliderBoxes[Selection];
+		if (Pointer.X >= Box.Min.X - 16.0 && Pointer.X <= Box.Max.X + 16.0)
+		{
+			DragRow = Selection;
+			DragSlider(Selection, static_cast<float>((Pointer.X - Box.Min.X) / FMath::Max(1.0, Box.GetSize().X)));
+		}
+		return;
+	}
+	if (bSecond)
+	{
+		Adjust(-1);
+	}
+	else
+	{
+		OnMenuConfirm();
+	}
+}
+
+void AGPPlayerController::DragSlider(int32 Row, float Fraction)
+{
+	Selection = Row;
+	Fraction = FMath::Clamp(Fraction, 0.f, 1.f);
+	// Step towards the place, and stop as soon as a step would not bring it nearer.
+	bool bChanged = false;
+	for (int32 Guard = 0; Guard < 80; ++Guard)
+	{
+		const float Before = GetMenuItems()[Row].Slider;
+		const int32 Direction = Fraction > Before ? 1 : -1;
+		if (Before < 0.f || FMath::IsNearlyEqual(Before, Fraction, 1e-4f) || !StepSetting(Direction))
+		{
+			break;
+		}
+		const float After = GetMenuItems()[Row].Slider;
+		if (FMath::Abs(After - Fraction) >= FMath::Abs(Before - Fraction))
+		{
+			if (!FMath::IsNearlyEqual(After, Before, 1e-5f))
+			{
+				StepSetting(-Direction);
+			}
+			break;
+		}
+		bChanged = true;
+	}
+	if (bChanged)
+	{
+		SaveSettingsNow();
+		UGPAudio::Play2D(this, EGPSound::MenuMove, 1.15f, 2.f);
+	}
+}
+
+void AGPPlayerController::MenuCommand(const FString& Command)
+{
+	if (Command == TEXT("up")) OnMenuUp();
+	else if (Command == TEXT("down")) OnMenuDown();
+	else if (Command == TEXT("left")) OnMenuLeft();
+	else if (Command == TEXT("right")) OnMenuRight();
+	else if (Command == TEXT("confirm")) OnMenuConfirm();
+	else if (Command == TEXT("back")) OnMenuBack();
+	else if (Command == TEXT("pause")) OnPause();
+	else if (Command == TEXT("click")) PressPointer(false);
+	else if (Command == TEXT("rclick")) PressPointer(true);
+	else if (Command == TEXT("release")) DragRow = -1;
+	else if (Command.StartsWith(TEXT("point:")))
+	{
+		TArray<FString> Parts;
+		Command.ParseIntoArray(Parts, TEXT(":"));
+		if (Parts.Num() == 3)
+		{
+			PointerOverride = FVector2D(FCString::Atod(*Parts[1]), FCString::Atod(*Parts[2]));
+			Pointer = FVector2D(0.0, 0.0);
+			UpdatePointer();
+		}
+	}
 }
 
 void AGPPlayerController::StartPlaying(bool bOnboarding)
@@ -207,10 +474,12 @@ void AGPPlayerController::StartPlaying(bool bOnboarding)
 	}
 }
 
-void AGPPlayerController::PlayerTick(float DeltaTime)
+void AGPPlayerController::Tick(float DeltaTime)
 {
-	Super::PlayerTick(DeltaTime);
+	Super::Tick(DeltaTime);
 	const double RealNow = FPlatformTime::Seconds();
+	UpdatePointer();
+	UpdateWipe(RealNow);
 	UpdateMusic(DeltaTime);
 	UpdateDisplay(RealNow);
 	if (RealNow >= NextPadCheck)
@@ -331,62 +600,94 @@ TArray<FGPMenuItem> AGPPlayerController::GetMenuItems() const
 {
 	TArray<FGPMenuItem> Items;
 	const UGPProfile* Profile = ControllerProfile(this);
+	auto Add = [&Items](const FString& Label, const FString& Help, int32 Id = -1)
+	{
+		FGPMenuItem& Item = Items.AddDefaulted_GetRef();
+		Item.Label = Label;
+		Item.Help = Help;
+		Item.Id = Id;
+	};
+	auto Row = [&Items, &Add](const FString& Label, const FString& Value, int32 Id, const FString& Help, float Slider = -1.f, const FString& Group = FString())
+	{
+		Add(Label, Help, Id);
+		Items.Last().Value = Value;
+		Items.Last().Slider = Slider;
+		Items.Last().Group = Group;
+	};
+	auto Toggle = [&Items, &Row](const FString& Label, bool bOn, int32 Id, const FString& Help, const FString& Group = FString())
+	{
+		Row(Label, OnOff(bOn), Id, Help, -1.f, Group);
+		Items.Last().bOff = !bOn;
+	};
+	auto Percent = [](float Value) { return FString::Printf(TEXT("%.0f%%"), Value * 100.f); };
 	switch (Screen)
 	{
 	case EGPScreen::ContentNote:
 		Items = {{TEXT("PLAY OPENING"), {}}, {TEXT("SKIP TO GAME"), {}}};
 		break;
 	case EGPScreen::Title:
-		Items = {{TEXT("PLAY"), {}}, {TEXT("RECORDS"), {}}, {TEXT("SETTINGS"), {}}, {TEXT("EXTRAS"), {}}, {TEXT("QUIT"), {}}};
+		Add(TEXT("PLAY"), TEXT("ONE RUN. THE WAVES DO NOT END; YOU DO."));
+		Add(TEXT("RECORDS"), TEXT("YOUR BEST ON THIS COMPUTER."));
+		Add(TEXT("SETTINGS"), TEXT("SOUND, PICTURE, CONTROLS AND ASSISTS."));
+		Add(TEXT("EXTRAS"), TEXT("THE OPENING, THE FIRST LESSONS, STATS AND CREDITS."));
+		Add(TEXT("QUIT"), TEXT("LEAVE THE UNDERCROFT."));
 		break;
 	case EGPScreen::Extras:
-		Items = {{TEXT("OPENING"), {}}, {TEXT("ONBOARDING"), {}}, {TEXT("STATS"), {}}, {TEXT("CREDITS"), {}}, {TEXT("BACK"), {}}};
+		Add(TEXT("OPENING"), TEXT("HOW THE SHADOW CAME HERE. IT IMPLIES A SUICIDE AND SHOWS SMOKING."));
+		Add(TEXT("ONBOARDING"), TEXT("THE FIRST LESSONS AGAIN, UNSCORED."));
+		Add(TEXT("STATS"), TEXT("EVERY RUN ADDED UP, AND THE ACHIEVEMENTS."));
+		Add(TEXT("CREDITS"), TEXT("WHO MADE THIS, AND WITH WHAT."));
+		Add(TEXT("BACK"), {});
 		break;
 	case EGPScreen::Leaderboard:
 	case EGPScreen::Stats:
 	case EGPScreen::Credits:
-		Items = {{TEXT("BACK"), {}}};
+		Add(TEXT("BACK"), {});
 		break;
 	case EGPScreen::Paused:
-		Items = {{TEXT("RESUME"), {}}, {TEXT("RESTART"), {}}, {TEXT("SETTINGS"), {}}, {TEXT("QUIT TO TITLE"), {}}};
+		Add(TEXT("RESUME"), TEXT("BACK TO THE FIGHT."));
+		Add(TEXT("RESTART"), TEXT("END THIS RUN AND BEGIN AGAIN AT WAVE 1."));
+		Add(TEXT("SETTINGS"), TEXT("SOUND, PICTURE, CONTROLS AND ASSISTS."));
+		Add(TEXT("QUIT TO TITLE"), TEXT("END THIS RUN. ITS SCORE IS NOT KEPT."));
 		break;
 	case EGPScreen::Settings:
 		if (Profile)
 		{
 			const FGPSettings& S = Profile->Settings;
-			Items.Add({TEXT("CONTROLS"), {}, ItemControls});
-			Items.Add({TEXT("DISPLAY"), {}, ItemDisplay});
-			Items.Add({TEXT("FIELD OF VIEW"), FString::Printf(TEXT("%.0f"), S.Fov), ItemFov});
-			Items.Add({TEXT("VOLUME"), FString::Printf(TEXT("%.0f%%"), S.MasterVolume * 100.f), ItemVolume});
-			Items.Add({TEXT("MUSIC"), FString::Printf(TEXT("%.0f%%"), S.MusicVolume * 100.f), ItemMusic});
-			Items.Add({TEXT("EFFECTS"), FString::Printf(TEXT("%.0f%%"), S.EffectsVolume * 100.f), ItemEffects});
-			Items.Add({TEXT("FINGER GUN SOUNDS"), S.bPewPew ? FString(TEXT("PEW PEW")) : FString(TEXT("REALISTIC")), ItemPewPew});
-			Items.Add({TEXT("MUTE IN BACKGROUND"), OnOff(S.bMuteUnfocused), ItemMuteUnfocused});
-			Items.Add({TEXT("MONO SOUND"), OnOff(S.bMono), ItemMono});
-			Items.Add({TEXT("CAPTIONS"), OnOff(S.bCaptions), ItemCaptions});
-			Items.Add({TEXT("HIT-STOP"), OnOff(S.bHitStop), ItemHitStop});
-			Items.Add({TEXT("CAMERA KICK"), OnOff(S.bCameraKick), ItemCameraKick});
-			Items.Add({TEXT("REDUCED FLASHES"), OnOff(S.bReducedFlashes), ItemReducedFlashes});
-			Items.Add({TEXT("PATTERNED EYES"), OnOff(S.bPatternedEyes), ItemPatternedEyes});
-			Items.Add({TEXT("HIGH-CONTRAST CROSSHAIR"), OnOff(S.bHighContrastCrosshair), ItemCrosshair});
-			Items.Add({TEXT("HUD SCALE"), FString::Printf(TEXT("%.0f%%"), S.HudScale * 100.f), ItemHudScale});
-			Items.Add({TEXT("ASSIST: WIDE PARRY"), OnOff(S.bWideParry), ItemWideParry});
-			Items.Add({TEXT("ASSIST: 80% SPEED"), OnOff(S.bSlowGame), ItemSlowGame});
-			Items.Add({TEXT("BACK"), {}, ItemBack});
+			Add(TEXT("CONTROLS"), TEXT("SENSITIVITY, AIM ASSIST AND EVERY KEY AND BUTTON."), ItemControls);
+			Add(TEXT("DISPLAY"), TEXT("WINDOW, RESOLUTION, QUALITY AND BRIGHTNESS."), ItemDisplay);
+			Row(TEXT("VOLUME"), Percent(S.MasterVolume), ItemVolume, TEXT("EVERYTHING AT ONCE."), S.MasterVolume, TEXT("SOUND"));
+			Row(TEXT("MUSIC"), Percent(S.MusicVolume), ItemMusic, TEXT("THE SCORE THAT BUILDS WITH THE FIGHT."), S.MusicVolume);
+			Row(TEXT("EFFECTS"), Percent(S.EffectsVolume), ItemEffects, TEXT("SHOTS, PARRIES AND THE SOUNDS THAT WARN YOU OF AN ATTACK."), S.EffectsVolume);
+			Row(TEXT("FINGER GUN SOUNDS"), S.bPewPew ? TEXT("PEW PEW") : TEXT("REALISTIC"), ItemPewPew, TEXT("A REAL REPORT, OR A MOUTH GOING PEW."));
+			Toggle(TEXT("MUTE IN BACKGROUND"), S.bMuteUnfocused, ItemMuteUnfocused, TEXT("SILENT WHILE ANOTHER WINDOW IS IN FRONT."));
+			Toggle(TEXT("MONO SOUND"), S.bMono, ItemMono, TEXT("THE SAME SOUND IN BOTH EARS."));
+			Toggle(TEXT("CAPTIONS"), S.bCaptions, ItemCaptions, TEXT("WARNINGS IN WORDS, WITH WHERE THEY COME FROM."));
+			Row(TEXT("FIELD OF VIEW"), FString::Printf(TEXT("%.0f"), S.Fov), ItemFov, TEXT("HOW WIDE YOU SEE. WIDER FEELS FASTER."), (S.Fov - 80.f) / 30.f, TEXT("PICTURE"));
+			Row(TEXT("HUD SCALE"), Percent(S.HudScale), ItemHudScale, TEXT("THE SIZE OF THE NUMBERS AND BARS IN PLAY."), (S.HudScale - 0.75f) / 0.75f);
+			Toggle(TEXT("HIGH-CONTRAST CROSSHAIR"), S.bHighContrastCrosshair, ItemCrosshair, TEXT("A LARGER CROSSHAIR ON AN INK BACKING."));
+			Toggle(TEXT("PATTERNED EYES"), S.bPatternedEyes, ItemPatternedEyes, TEXT("RED AND GREEN EYES ALSO DIFFER BY PATTERN, NOT ONLY COLOR."));
+			Toggle(TEXT("REDUCED FLASHES"), S.bReducedFlashes, ItemReducedFlashes, TEXT("SMALLER MUZZLE STARS, AND NO CRIMSON EDGE WHEN HIT."));
+			Toggle(TEXT("HIT-STOP"), S.bHitStop, ItemHitStop, TEXT("THE WORLD CATCHES FOR AN INSTANT ON A PARRY OR A KILL."), TEXT("FEEL"));
+			Toggle(TEXT("CAMERA KICK"), S.bCameraKick, ItemCameraKick, TEXT("THE VIEW JOLTS WITH SHOTS, HITS AND LANDINGS."));
+			Toggle(TEXT("WIDE PARRY"), S.bWideParry, ItemWideParry, TEXT("MORE TIME TO PARRY. ASSISTED RUNS KEEP THEIR OWN BEST SCORE."), TEXT("ASSISTS"));
+			Toggle(TEXT("80% SPEED"), S.bSlowGame, ItemSlowGame, TEXT("THE WHOLE GAME A LITTLE SLOWER. ASSISTED RUNS KEEP THEIR OWN BEST SCORE."));
+			Add(TEXT("BACK"), {}, ItemBack);
 		}
 		break;
 	case EGPScreen::Controls:
 		if (Profile)
 		{
 			const FGPSettings& S = Profile->Settings;
-			Items.Add({TEXT("MOUSE SENSITIVITY"), FString::Printf(TEXT("%.3f"), S.MouseSensitivity), ItemMouse});
-			Items.Add({TEXT("STICK SENSITIVITY"), FString::Printf(TEXT("%.1f"), S.StickSensitivity), ItemStick});
-			Items.Add({TEXT("INVERT LOOK"), OnOff(S.bInvertY), ItemInvert});
-			Items.Add({TEXT("AIM ASSIST (STICKS)"), S.AimAssist <= 0.f ? FString(TEXT("OFF")) : FString::Printf(TEXT("%.0f%%"), S.AimAssist * 100.f), ItemAimAssist});
-			Items.Add({TEXT("TOGGLE BLOCK"), OnOff(S.bToggleBlock), ItemToggleBlock});
-			Items.Add({TEXT("HOLD TO FIRE"), OnOff(S.bHoldToFire), ItemHoldToFire});
-			Items.Add({TEXT("VIBRATION"), OnOff(S.bVibration), ItemVibration});
-			Items.Add({TEXT("CONTROLLER LAYOUT"), S.bBumperJumper ? FString(TEXT("BUMPER-JUMPER")) : FString(TEXT("STANDARD")), ItemLayout});
+			Row(TEXT("MOUSE SENSITIVITY"), FString::Printf(TEXT("%.3f"), S.MouseSensitivity), ItemMouse, TEXT("HOW FAR A MOVE OF THE MOUSE TURNS YOU."),
+				FMath::Loge(S.MouseSensitivity / 0.005f) / FMath::Loge(200.f), TEXT("LOOKING"));
+			Row(TEXT("STICK SENSITIVITY"), FString::Printf(TEXT("%.1f"), S.StickSensitivity), ItemStick, TEXT("HOW FAST THE RIGHT STICK TURNS YOU."), (S.StickSensitivity - 0.2f) / 2.8f);
+			Row(TEXT("AIM ASSIST (STICKS)"), S.AimAssist <= 0.f ? FString(TEXT("OFF")) : Percent(S.AimAssist), ItemAimAssist, TEXT("SLOWS THE STICK OVER A SHADOW. NEVER USED WITH THE MOUSE."), S.AimAssist);
+			Toggle(TEXT("INVERT LOOK"), S.bInvertY, ItemInvert, TEXT("UP LOOKS DOWN AND DOWN LOOKS UP."));
+			Toggle(TEXT("TOGGLE BLOCK"), S.bToggleBlock, ItemToggleBlock, TEXT("PRESS ONCE TO KEEP BLOCKING, AGAIN TO STOP."), TEXT("FIGHTING"));
+			Toggle(TEXT("HOLD TO FIRE"), S.bHoldToFire, ItemHoldToFire, TEXT("KEEP FIRING WHILE THE BUTTON IS DOWN."));
+			Toggle(TEXT("VIBRATION"), S.bVibration, ItemVibration, TEXT("THE CONTROLLER SHAKES WITH SHOTS, PARRIES AND HITS."));
+			Row(TEXT("CONTROLLER LAYOUT"), S.bBumperJumper ? TEXT("BUMPER-JUMPER") : TEXT("STANDARD"), ItemLayout, TEXT("BUMPER-JUMPER PUTS THE BOUNCE ON THE LEFT BUMPER."));
 			{
 				using namespace GP::Bindings;
 				const EPromptChoice Choice = static_cast<EPromptChoice>(S.PadPrompts);
@@ -395,7 +696,7 @@ TArray<FGPMenuItem> AGPPlayerController::GetMenuItems() const
 				{
 					Value += bPadDetected ? (DetectedPadStyle == EPadStyle::PlayStation ? TEXT(" (PLAYSTATION)") : TEXT(" (XBOX)")) : TEXT(" (NO PAD)");
 				}
-				Items.Add({TEXT("BUTTON PROMPTS"), Value, ItemPrompts});
+				Row(TEXT("BUTTON PROMPTS"), Value, ItemPrompts, TEXT("WHICH CONTROLLER'S BUTTON NAMES TO SHOW."));
 			}
 			for (int32 Index = 0; Index < GP::Bindings::ActionCount; ++Index)
 			{
@@ -413,10 +714,11 @@ TArray<FGPMenuItem> AGPPlayerController::GetMenuItems() const
 					Value = TEXT("PRESS A KEY");
 					Pad = TEXT("OR BUTTON");
 				}
-				Items.Add({UTF8_TO_TCHAR(ActionName(Action)), Value, ItemBindBase + Index, Pad});
+				Row(UTF8_TO_TCHAR(ActionName(Action)), Value, ItemBindBase + Index, TEXT("CONFIRM, THEN PRESS THE NEW KEY OR BUTTON."), -1.f, Index == 0 ? TEXT("KEYS") : TEXT(""));
+				Items.Last().Value2 = Pad;
 			}
-			Items.Add({TEXT("RESET CONTROLS"), {}, ItemReset});
-			Items.Add({TEXT("BACK"), {}, ItemBack});
+			Add(TEXT("RESET CONTROLS"), TEXT("EVERY KEY AND BUTTON BACK TO HOW IT CAME."), ItemReset);
+			Add(TEXT("BACK"), {}, ItemBack);
 		}
 		break;
 	case EGPScreen::Display:
@@ -427,14 +729,14 @@ TArray<FGPMenuItem> AGPPlayerController::GetMenuItems() const
 			const FIntPoint Desktop = ControllerDesktop();
 			const bool bFollowDesktop = S.WindowMode == static_cast<int32>(EWindow::Borderless) || S.ResX <= 0;
 			const FString Resolution = bFollowDesktop ? FString::Printf(TEXT("DESKTOP (%d x %d)"), Desktop.X, Desktop.Y) : FString::Printf(TEXT("%d x %d"), S.ResX, S.ResY);
-			Items.Add({TEXT("WINDOW MODE"), UTF8_TO_TCHAR(WindowName(static_cast<EWindow>(S.WindowMode))), ItemWindow});
-			Items.Add({TEXT("RESOLUTION"), Resolution, ItemResolution});
-			Items.Add({TEXT("VSYNC"), OnOff(S.bVSync), ItemVSync});
-			Items.Add({TEXT("FRAME CAP"), FString::Printf(TEXT("%d"), S.FrameCap), ItemFrameCap});
-			Items.Add({TEXT("QUALITY"), UTF8_TO_TCHAR(PresetName(S.Quality)), ItemQuality});
-			Items.Add({TEXT("RENDER SCALE"), FString::Printf(TEXT("%.0f%%"), S.RenderScale * 100.f), ItemRenderScale});
-			Items.Add({TEXT("BRIGHTNESS"), FString::Printf(TEXT("%.0f%%"), S.Brightness * 100.f), ItemBrightness});
-			Items.Add({TEXT("BACK"), {}, ItemBack});
+			Row(TEXT("WINDOW MODE"), UTF8_TO_TCHAR(WindowName(static_cast<EWindow>(S.WindowMode))), ItemWindow, TEXT("BORDERLESS SWITCHES TO OTHER WINDOWS FASTEST."), -1.f, TEXT("WINDOW"));
+			Row(TEXT("RESOLUTION"), Resolution, ItemResolution, TEXT("BORDERLESS ALWAYS USES THE DESKTOP'S SIZE."));
+			Toggle(TEXT("VSYNC"), S.bVSync, ItemVSync, TEXT("NO TEARING, FOR A LITTLE MORE DELAY."));
+			Row(TEXT("FRAME CAP"), FString::Printf(TEXT("%d"), S.FrameCap), ItemFrameCap, TEXT("THE MOST FRAMES A SECOND THE GAME WILL DRAW."));
+			Row(TEXT("QUALITY"), UTF8_TO_TCHAR(PresetName(S.Quality)), ItemQuality, TEXT("NO PRESET EVER TURNS OFF EYE GLOWS, WIND-UPS OR THE FIVE COLORS."), -1.f, TEXT("PICTURE"));
+			Row(TEXT("RENDER SCALE"), Percent(S.RenderScale), ItemRenderScale, TEXT("DRAWS FEWER PIXELS, FOR SPEED."), (S.RenderScale - MinRenderScale) / (MaxRenderScale - MinRenderScale));
+			Row(TEXT("BRIGHTNESS"), Percent(S.Brightness), ItemBrightness, TEXT("SET IT SO THE STONE IS PALE AND THE CEILING IS BLACK."), (S.Brightness - MinBrightness) / (MaxBrightness - MinBrightness));
+			Add(TEXT("BACK"), {}, ItemBack);
 		}
 		break;
 	default:
@@ -505,7 +807,10 @@ TArray<FGPPageLine> AGPPlayerController::GetPageLines() const
 		Lines.Add({TEXT("PUBLISHED BY"), TEXT("CINQIC")});
 		Lines.Add({TEXT("CODE, TOOLS, GENERATED ART AND AUDIO"), TEXT("CLAUDE (ANTHROPIC), DIRECTED BY MARKUS GILLYARD")});
 		Lines.Add({TEXT("REVIEW"), TEXT("GPT (OPENAI)")});
-		Lines.Add({TEXT("MUSIC"), TEXT("ORIGINAL, RENDERED WITH THE FLUIDR3 GM SOUNDFONT BY FRANK WEN (MIT)")});
+		Lines.Add({TEXT("MUSIC"), TEXT("ORIGINAL, PLAYED IN LMMS WITH VSCO 2 CE AND VCSL BY VERSILIAN STUDIOS (CC0)")});
+		// CC BY 4.0: this credit must stay as long as the choir is in the music. The full one, with its links,
+		// is in Docs/LICENSES.md, which ships beside the game.
+		Lines.Add({TEXT("CHOIR"), TEXT("EPIC-CHOIR BY THEPOK, FROM VOCALSET (WILKINS, SEETHARAMAN, WAHL, PARDO), CC BY 4.0")});
 		Lines.Add({TEXT("SHADOW BODY"), TEXT("MAKEHUMAN BASE MESH VIA MPFB (CC0)")});
 		Lines.Add({TEXT("FONTS"), TEXT("NOTO SERIF DISPLAY, NOTO SANS (SIL OPEN FONT LICENSE 1.1)")});
 		Lines.Add({TEXT("ANIMATION COMPRESSION"), TEXT("ACL BY NICHOLAS FRECHETTE (MIT)")});
@@ -528,23 +833,61 @@ void AGPPlayerController::OnPause()
 		return;
 	}
 	const UGPRunSubsystem* Run = GetWorld()->GetSubsystem<UGPRunSubsystem>();
-	ShowScreen(Run && Run->GetPhase() == EGPRunPhase::Results ? EGPScreen::Title : EGPScreen::Paused);
+	if (WipeReal >= 0.0)
+	{
+		return;
+	}
+	if (Run && Run->GetPhase() == EGPRunPhase::Results)
+	{
+		WipeTo([this]() { ShowScreen(EGPScreen::Title); });
+	}
+	else
+	{
+		UGPAudio::Play2D(this, EGPSound::MenuBack, 1.f, 1.6f);
+		ShowScreen(EGPScreen::Paused);
+	}
+}
+
+void AGPPlayerController::Choose(int32 Index)
+{
+	if (Index == Selection || !GetMenuItems().IsValidIndex(Index))
+	{
+		return;
+	}
+	Selection = Index;
+	SelectionReal = FPlatformTime::Seconds();
+	UGPAudio::Play2D(this, EGPSound::MenuMove, FMath::FRandRange(0.94f, 1.06f), 2.f);
 }
 
 void AGPPlayerController::OnMenuUp()
 {
 	const int32 Count = GetMenuItems().Num();
-	Selection = Count > 0 ? (Selection + Count - 1) % Count : 0;
+	if (Count > 0 && WipeReal < 0.0)
+	{
+		Choose((Selection + Count - 1) % Count);
+	}
 }
 
 void AGPPlayerController::OnMenuDown()
 {
 	const int32 Count = GetMenuItems().Num();
-	Selection = Count > 0 ? (Selection + 1) % Count : 0;
+	if (Count > 0 && WipeReal < 0.0)
+	{
+		Choose((Selection + 1) % Count);
+	}
 }
 
-void AGPPlayerController::OnMenuLeft() { Adjust(-1); }
-void AGPPlayerController::OnMenuRight() { Adjust(+1); }
+void AGPPlayerController::OnMenuLeft()
+{
+	if (Screen == EGPScreen::ContentNote) Choose(0); // its two buttons stand side by side
+	else Adjust(-1);
+}
+
+void AGPPlayerController::OnMenuRight()
+{
+	if (Screen == EGPScreen::ContentNote) Choose(1);
+	else Adjust(+1);
+}
 
 void AGPPlayerController::OnMenuConfirm()
 {
@@ -553,7 +896,10 @@ void AGPPlayerController::OnMenuConfirm()
 		SkipHeldSince = FPlatformTime::Seconds(); // hold to skip at any time
 		return;
 	}
-	Activate();
+	if (WipeReal < 0.0)
+	{
+		Activate();
+	}
 }
 
 void AGPPlayerController::OnMenuConfirmReleased()
@@ -563,6 +909,14 @@ void AGPPlayerController::OnMenuConfirmReleased()
 
 void AGPPlayerController::OnMenuBack()
 {
+	if (WipeReal >= 0.0)
+	{
+		return;
+	}
+	if (Screen != EGPScreen::Title && Screen != EGPScreen::ContentNote && Screen != EGPScreen::Opening)
+	{
+		UGPAudio::Play2D(this, EGPSound::MenuBack, 1.f, 1.6f);
+	}
 	switch (Screen)
 	{
 	case EGPScreen::Paused: ShowScreen(EGPScreen::Playing); break;
@@ -583,11 +937,33 @@ void AGPPlayerController::OnMenuBack()
 
 void AGPPlayerController::Adjust(int32 Direction)
 {
+	if (StepSetting(Direction))
+	{
+		SaveSettingsNow();
+		UGPAudio::Play2D(this, EGPSound::MenuMove, Direction > 0 ? 1.15f : 0.88f, 2.f);
+	}
+}
+
+void AGPPlayerController::SaveSettingsNow()
+{
+	if (UGPProfile* Profile = ControllerProfile(this))
+	{
+		Profile->SaveSettings();
+		Profile->ApplyGlobalSettings();
+	}
+	if (AGPCharacter* Player = Cast<AGPCharacter>(GetPawn()))
+	{
+		Player->ApplySettings();
+	}
+}
+
+bool AGPPlayerController::StepSetting(int32 Direction)
+{
 	UGPProfile* Profile = ControllerProfile(this);
 	const TArray<FGPMenuItem> Items = GetMenuItems();
 	if ((Screen != EGPScreen::Settings && Screen != EGPScreen::Controls && Screen != EGPScreen::Display) || !Profile || !Items.IsValidIndex(Selection))
 	{
-		return;
+		return false;
 	}
 	FGPSettings& S = Profile->Settings;
 	switch (Items[Selection].Id)
@@ -641,21 +1017,21 @@ void AGPPlayerController::Adjust(int32 Direction)
 	}
 	case ItemWindow:
 		ChangeWindow((S.WindowMode + Direction + GP::Display::WindowCount) % GP::Display::WindowCount, S.ResX, S.ResY);
-		return;
+		return false;
 	case ItemResolution:
 	{
 		if (S.WindowMode == static_cast<int32>(GP::Display::EWindow::Borderless))
 		{
 			DisplayNote = TEXT("BORDERLESS ALWAYS USES THE DESKTOP SIZE");
-			return;
+			return false;
 		}
 		const GP::Display::FSize Next = GP::Display::StepResolution(ControllerResolutions(S.WindowMode), {S.ResX, S.ResY}, Direction);
 		if (Next.X == S.ResX && Next.Y == S.ResY)
 		{
-			return;
+			return false;
 		}
 		ChangeWindow(S.WindowMode, Next.X, Next.Y);
-		return;
+		return false;
 	}
 	case ItemVSync: S.bVSync = !S.bVSync; break;
 	case ItemQuality: S.Quality = FMath::Clamp(S.Quality + Direction, 0, GP::Display::PresetCount - 1); break;
@@ -669,14 +1045,9 @@ void AGPPlayerController::Adjust(int32 Direction)
 		break;
 	case ItemWideParry: S.bWideParry = !S.bWideParry; break;
 	case ItemSlowGame: S.bSlowGame = !S.bSlowGame; break;
-	default: return;
+	default: return false;
 	}
-	Profile->SaveSettings();
-	Profile->ApplyGlobalSettings();
-	if (AGPCharacter* Player = Cast<AGPCharacter>(GetPawn()))
-	{
-		Player->ApplySettings();
-	}
+	return true;
 }
 
 bool AGPPlayerController::InPauseMenus() const
@@ -737,6 +1108,26 @@ bool AGPPlayerController::InputKey(const FInputKeyEventArgs& Params)
 			FinishCapture(Params.Key);
 		}
 		return true;
+	}
+	const bool bMouse = Params.Key == EKeys::LeftMouseButton || Params.Key == EKeys::RightMouseButton;
+	if (bMouse && InMenu() && Screen != EGPScreen::Opening)
+	{
+		if (Params.Event == IE_Pressed || Params.Event == IE_DoubleClick)
+		{
+			if (WipeReal < 0.0)
+			{
+				PressPointer(Params.Key == EKeys::RightMouseButton);
+			}
+		}
+		else if (Params.Event == IE_Released)
+		{
+			DragRow = -1;
+		}
+		return true; // the menu's own confirm key must not fire as well
+	}
+	if (InMenu() && Params.Event == IE_Pressed && !Params.Key.IsMouseButton())
+	{
+		bShowMouseCursor = false; // the keys or a controller have taken over; moving the mouse brings it back
 	}
 	return Super::InputKey(Params);
 }
@@ -859,6 +1250,12 @@ FString AGPPlayerController::PromptKey(GP::Bindings::EAction Action) const
 void AGPPlayerController::Activate()
 {
 	UGPProfile* Profile = ControllerProfile(this);
+	const TArray<FGPMenuItem> Chosen = GetMenuItems();
+	const bool bPlay = (Screen == EGPScreen::Title && Selection == 0) || (Screen == EGPScreen::Extras && Selection == 1);
+	if (!bPlay && Chosen.IsValidIndex(Selection))
+	{
+		UGPAudio::Play2D(this, Chosen[Selection].Label == TEXT("BACK") ? EGPSound::MenuBack : EGPSound::MenuConfirm);
+	}
 	switch (Screen)
 	{
 	case EGPScreen::ContentNote:
@@ -870,7 +1267,16 @@ void AGPPlayerController::Activate()
 		ShowScreen(Selection == 0 ? EGPScreen::Opening : EGPScreen::Title);
 		break;
 	case EGPScreen::Title:
-		if (Selection == 0) StartPlaying();
+		if (Selection == 0)
+		{
+			// The Shadow raises its finger at you, fires, and the ink of it covers the screen.
+			if (Stage && !bAutomated)
+			{
+				Stage->TakeAim();
+			}
+			bShotDue = !bAutomated;
+			WipeTo([this]() { StartPlaying(); }, 0.2);
+		}
 		else if (Selection == 1) ShowScreen(EGPScreen::Leaderboard);
 		else if (Selection == 2) { SettingsReturn = EGPScreen::Title; ShowScreen(EGPScreen::Settings); }
 		else if (Selection == 3) ShowScreen(EGPScreen::Extras);
@@ -878,7 +1284,7 @@ void AGPPlayerController::Activate()
 		break;
 	case EGPScreen::Extras:
 		if (Selection == 0) ShowScreen(EGPScreen::Opening);
-		else if (Selection == 1) StartPlaying(true); // the onboarding again, unscored
+		else if (Selection == 1) WipeTo([this]() { StartPlaying(true); }); // the onboarding again, unscored
 		else if (Selection == 2) ShowScreen(EGPScreen::Stats);
 		else if (Selection == 3) ShowScreen(EGPScreen::Credits);
 		else ShowScreen(EGPScreen::Title);
@@ -894,7 +1300,7 @@ void AGPPlayerController::Activate()
 		if (Selection == 0) ShowScreen(EGPScreen::Playing);
 		else if (Selection == 1) { ShowScreen(EGPScreen::Playing); if (UGPRunSubsystem* Run = GetWorld()->GetSubsystem<UGPRunSubsystem>()) Run->Retry(); }
 		else if (Selection == 2) { SettingsReturn = EGPScreen::Paused; ShowScreen(EGPScreen::Settings); }
-		else ShowScreen(EGPScreen::Title);
+		else WipeTo([this]() { ShowScreen(EGPScreen::Title); });
 		break;
 	case EGPScreen::Settings:
 	case EGPScreen::Controls:

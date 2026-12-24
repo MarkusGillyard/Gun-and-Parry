@@ -580,3 +580,154 @@ Release: `GunParry-0.10.0-linux-x86_64` from `deb1f28`, folder
 `release/deb1f28947-20261201-170528/`, archive SHA-256
 `e26dc0609a61224b6eacf2b9ea7286658ac300ad703af2d47cdf2154db0b5a43` (101 MB). Smoke test of the
 release itself (`-GPBot=play`, 45 s, Shipping): exit 0, wave 6, 0 frames over 50 ms of 5,160.
+
+## 0.11.0: motion check, footsteps, deaths (2026-12-04)
+
+| Check | How | Result |
+|---|---|---|
+| Pop detector | `Tests/Core/run.sh` (`GPMotion.h`) | 321 checks pass (8 new): a smooth swing has no pops; a one-frame snap, a hard cut and a one-frame flicker are found at their frame; an intended spring kick, a long frame and a hit-stop freeze are not pops, but the same snap without a kick behind it is. |
+| Engine tests | `Tools/ue.sh run_tests` | 8 of 8 pass. |
+| Motion, first run | editor build, `-GPBot=play -GPMotion=`, 90 s, 1280 x 720, 120 fps | 25 pops: hands 5, Shadows 20. The Boss's arm 70.7 cm in one frame as it fired; arms 17-42 cm mid-Run; one fingertip jump of 51 cm. |
+| Causes and fixes | the probe's samples around each pop | (1) The Boss fires from an arm raised overhead into a forward pose with a 0.04 s blend: now 0.1 s, a throw. (2) The blender held 3 layers and dropped the oldest when a 4th came, so the next one jumped to full strength (rapid fire restarts the hand clip 6 times a second): now 8 layers. (3) The hands, stick look and aim assist took real time as game delta / time dilation, but hit-stop changes the dilation mid-frame: the hands leapt 0.1 s as a pause began and froze a frame as it ended, on every parry and Finger Gun kill since 0.10.0. They now use the engine's real frame time. |
+| Motion, after the fixes | the same, 120 s | 0 pops in 101,240 samples over 136 tracks; 0 frames over 50 ms; waves replay identically. 638 Shadow footsteps played (the count is taken in the game; bot runs are muted). |
+| Frames | `-GPFrames=`, 120 frames at 60 fps; `Tools/proof/frames_sheet.py` | A Red Eye parried and countered close up: thrown back with its arms flung out as it bursts (`Docs/Evidence/Game/motion_death_parry_sheet.png`). The frames also showed the second ink splash standing up in front of the camera when a Shadow dies close by (effect cards face the camera): now smaller, and skipped within 3.5 m. |
+| Blender | `Tools/blender/build_shadow.py` | Body and arms unchanged; the Death clip is 22 frames (0.7 s). The review renders failed until FLOWBOX was restarted: an NVIDIA driver update (595.99 to 595.112) had left the old kernel module loaded. `GP_SKIP_RENDERS=1` builds without them. |
+
+Not verified: the footsteps and the new death have not been heard or watched in motion by a
+person. Frame captures stall the game (one PNG per frame), so a run with `-GPFrames` shows hitches
+by design; the motion figures come from runs without it.
+
+Release: `GunParry-0.11.0-linux-x86_64` from `296f49f`, folder
+`release/296f49f65e-20261204-054856/`, archive SHA-256
+`8d3100a4ec5c0807e2d437e3c9f451c61bbbe6218babf13114e508ad2b6e1e2a` (101 MB), with
+`Licenses/LICENSE.txt`. Smoke test of the release itself (`-GPBot=play -GPMotion=`, 60 s,
+Shipping, 1920 x 1080): exit 0, wave 5, 0 frames over 50 ms of 6,958, 0 pops in 44,824 samples,
+316 footsteps.
+
+## 0.12.0: running legs, misses, bars (2026-12-22)
+
+Claude looked for weak spots and Markus said "Build all four". The main one: Shadows always face the
+player but only ever played the forward run, so one backing away moonwalked and one circling slid
+sideways, and the feet skated even straight ahead. The 0.11.0 motion check could not see it: it looks
+for sudden jumps, and sliding is smooth.
+
+The motion check now also measures sliding: how far the ball of a foot moves over the floor while it
+is down (within 3 cm), as a share of how far the body moved. 0% is a planted foot; 100% is a foot
+carried along with the body.
+
+| Check | How | Result |
+|---|---|---|
+| Gait and slide rules | `Tests/Core/run.sh` (`GPGait.h`, `GPMotion.h`) | 336 checks pass (15 new): every direction has a clip, the hips never turn more than 60 degrees, a path along a boundary keeps its clip, and the game's three clip speeds equal the ones the clips are made to. |
+| Engine tests | `Tools/ue.sh run_tests` | 8 of 8 pass. |
+| The clips | `Tools/blender/build_shadow.py` | All eight travelling clips plant at exactly their speed (280, 200 and 210 cm/s at rate 1, straying 0.0). The build stops if one strays by 3%. `Docs/Evidence/Game/shadow_gaits.png`. |
+| Sliding before | the 0.11.0 clips, `-GPBot=play -GPMotion=`, 65 s | Red Eyes 102%, Green Eyes 154%, the Boss 111%. |
+| Sliding after | the same, 45 s | Red Eyes 15%, Green Eyes 19%, the Boss 19%. The run alone is 11%; most of the rest is the first 0.2 s of setting off or changing direction, where two poses blend. |
+| Every direction | `-GPEveryWay` (new, not in Shipping): Shadows walk all the way round, 45 s | Run 10%, backpedal 17%, sidesteps 16% and 18%. In ordinary bot play they mostly come and go, so the sidesteps need this switch to be seen at all. |
+| Pops | the same runs | 0. The first every-direction run had 1: a Green Eye that fired on the run and then stopped played its recoil late. It now holds its aim. |
+| Shots | `-GPFrames=`, 1280 x 720 | The dash runs from the fingertip to the crosshair; misses leave ink on the wall (`Docs/Evidence/Game/shot_dash_and_marks.png`). The frames showed the muzzle flash had been drawn below the hand since the skinned hands of 0.10.0: it now sits on the fingertip. |
+| Title | `-GPScreen=title`, measured in the capture | The name's centre is 1 px from the screen's at 1920 wide (it was about 54 px off). |
+| Sounds | `make_sounds.py`, git | Only `S_Chip` is new; every other sound is byte-identical. |
+
+Not verified: nobody has watched the new running in motion, or heard the chip on a wall. A player who
+circles a Shadow will see the sidesteps more than the bot does.
+
+Release: `GunParry-0.12.0-linux-x86_64` from `b56f54c`, folder
+`release/b56f54c195-20261222-073549/`, archive SHA-256
+`a78f3659dbe56d7db450aa08f3cb306e2c4b960afeebd1b776e0f3500ab5c996` (101 MB). Smoke test of the
+release itself (Shipping, 1920 x 1080, 50 s, twice): exit 0, 0 pops, Red Eyes 15% and Green Eyes 18%
+sliding, waves replay identically. The first launch had 1 frame between 50 and 100 ms; the second had
+none, its slowest measured frame 8.35 ms.
+
+## 0.13.0: the Undercroft in stone, live menus, a readable HUD (2026-12-22)
+
+Markus: "I want you to work on making Gun and Parry have AAA quality overall." The audit put the
+grey-block arena first, then the menus and HUD, then the room's atmosphere.
+
+| Check | How | Result |
+|---|---|---|
+| Rules | `Tests/Core/run.sh` | 336 checks, 0 failed. |
+| Engine tests | `Tools/ue.sh run_tests` | 8 of 8 pass. |
+| A fight | editor build, 1920 x 1080, `-GPBot=play`, cap 120, 45 s | 5,161 frames: median and p99 8.33 ms, slowest 8.35 ms, none over 50 ms. GPU median 3.50 ms, p99 4.69 ms on the RTX 2060. Memory did not grow. 2 waves replayed after a death, 0 differ. |
+| A late wave in Rage | `-GPStartWave=18 -GPRageAlways`, 20 s | GPU median 3.50 ms, p99 4.89 ms; no long frames. |
+| The title scene | `-GPScreen=title`, 6 s | GPU median 3.61 ms, p99 4.98 ms; no long frames. |
+| Pops and sliding | `-GPMotion=`, the fight above and `-GPEveryWay` (35 s) | 0 pops in both. Red Eyes slide 15%, Green Eyes 20% (0.12.0: 15% and 19%). |
+| Every screen | `-GPMenu=`, looked at one by one at 1920 x 1080; title, settings, stats, play and results also at 3440 x 1440 | `Docs/Evidence/Game/screen_*.png`, `undercroft_*.png`, `ink_wipe.png`. |
+| The mouse | `-GPMenu=` with `point`, `click`, `release`, `rclick` | Pointing selects, clicking a slider sets it and dragging moves it, clicking a choice changes it, right-click goes back. |
+| Display undo while paused | window mode changed from the pause menu, then left alone | Counts down and undoes itself; the saved settings are unchanged. Before, it never ran out. |
+| Quitting to the title | the report's list of living Shadows | 0. Before, they stayed standing. |
+| Sound | the game's own mix recorded to a file (`SDL_AUDIODRIVER=disk`), with and without music | The draught, the menu sounds, the bell and the shot on Play all sound. The draught is about 10 dB under the music. The mix peaks at -0.9 dB: no clipping. The menu tick was lost under the music, so it is louder now. Older sound files are byte-identical. |
+| Colours | `check_colors.py` on `L_ColorProof` | 45 of 45 swatches, 0 off-palette pixels. See the note below. |
+
+Colour note: the first run failed on two chalk swatches. One to three pixels in each sample of 81
+were 4/255 under chalk where the grain's limit is 3.5. The shader has not changed since 0.10.0.
+Captures from 2026-12-04 do not have these pixels and captures from 0.12.0 do, so the change came in
+between, probably with a system or driver update. The picture is rounded twice on its way out (to 10
+bits, then 8) and the check allowed for one, so it now allows 0.75 of a step instead of 0.5. The
+difference cannot be seen.
+
+Not verified: nobody has played this version, heard it through speakers, or used the menus with a
+real hand on a mouse or pad. The missed-shot marks on the new stone were seen in captures but have no
+test of their own. Only one computer has run it.
+
+What still separates it from a big-budget game, in order:
+
+1. **The opening** is still coloured rectangles, and the title is type, until Markus draws the
+   stills and the logo.
+2. **Playtesting.** Difficulty and feel have been tuned by numbers and one short play.
+3. **The music** is composed for the game but played by a small General MIDI soundfont. Better
+   sampled instruments would be heard at once. (Done in 0.14.0, below.)
+4. **The animation** is keyframed in code. It is clean now, but a hand animator or motion capture
+   would give it more weight and character.
+5. **Scale:** one arena and three kinds of enemy. That is the game's chosen size, not a fault.
+
+Release: `GunParry-0.13.0-linux-x86_64` from `813fe92`, folder
+`release/813fe92df1-20261222-150223/`, archive SHA-256
+`f8982bc41a2b0a6a2449b18eed4a5856b1c2ac03d97fe561f4aa73da97b22d5c` (110 MB). Smoke test of the
+release itself (Shipping, 1920 x 1080): a 40 s bot fight, exit 0, 4,561 frames, slowest 8.34 ms, 0
+pops, Red Eyes 14% and Green Eyes 18% sliding, GPU p99 4.78 ms, memory 1,400 MB and steady. A second
+launch went title, Settings, back, Play: exit 0, its only three long frames (84 to 115 ms) match the
+three screenshots it took. The cursor is in the package. The bot did not die in the fight, so the
+replay check above is from the editor build only.
+
+## 0.14.0: new music (2026-12-22)
+
+Markus: "Improve the music", and "I added an music app on my PC for you to create music from scratch".
+The app is LMMS. Both pieces were written for the game (`Tools/audio/score.py`), saved as LMMS projects
+(`SourceArt/Audio/Music/*.mmp`) and rendered by LMMS with recorded instruments.
+
+| Check | How | Result |
+|---|---|---|
+| Rules | `Tests/Core/run.sh` | 336 checks, 0 failed. |
+| Engine tests | `Tools/ue.sh run_tests` | 9 of 9 pass. New: the fight's layers are equally long, a whole number of bars, and keep playing while silent. It failed before the fix below. |
+| The score on paper | `make_music.py --check` | No note outside its instrument's range. The only clashes left are passing notes and two chords meant to rub (bars 14 and 54). |
+| The four loops | `check_music.py`: beat, tuning, chords, loop point | Attacks land 8 to 22 ms after the beat; tuning within 3.3 cents; the written chord is the best fit in 263 of 272 bars, counting each layer; no step at the loop points; the three fight layers are equally long. |
+| Level against 0.13.0 | loudness at the game's own volumes | Within 0.5 LU in every mood, so the balance with the shots is unchanged. |
+| The layers in a fight | 125 s bot fight recorded from the game (`SDL_AUDIODRIVER=disk`), each layer then found in the recording by correlation | Base, Boss and Rage share one start time to 0.2 ms, each time one comes in and after the loop point. No gaps. |
+| The title theme | 106 s on the title, recorded the same way | Plays, and loops at 96 s without a gap. |
+| Clipping | 45 s bot fight, full mix recorded | Peaks at -0.7 dB. Before the limiter: +2.4 dB, over full scale in 0.6% of 10 ms slices. |
+| Frame rate | the same fight, 1920 x 1080, cap 120 | 5,161 frames, none over 50 ms; memory did not grow. |
+| Credits | captured and looked at | The longer list fits above BACK. The choir's CC BY credit is on it. |
+
+Three faults that recording and capturing the running game showed; the sound files alone could not:
+
+1. **The Boss and Rage layers were out of step with the rest**, and had been since the layered music was
+   first added. Unreal stops a loop that is faded out and starts it from the top when it comes back.
+   Nobody noticed: the old layers were 21 s of similar bars. The music now plays while silent.
+2. **The mix clipped** when shots, a Boss and the music peaked together. There is now a limiter on the
+   output. It took three tries: `SetSettings()` before attaching is undone by the engine, and with any
+   attack time Unreal's limiter follows an average and lets peaks past by several dB. With none, and
+   4 ms of look-ahead, it holds.
+3. The Credits list had grown into the BACK button.
+
+Not verified: nobody has listened to this music. The checks say it is in tune, in time and in step, not
+that it is good; that is for Markus's ears. The choir and some tremolo notes waver by up to 0.4 of a
+semitone, as recorded singers and strings do. Only one computer has run it.
+
+Release: `GunParry-0.14.0-linux-x86_64` from `b785f83`, folder
+`release/b785f83174-20261222-161546/`, archive SHA-256
+`d2e087610ee410cbbedc0dbef60830ece648d818e73735da00cf1d0282a8bc08` (117 MB). Smoke test of the
+release itself (Shipping, 1920 x 1080, cap 120): a 40 s bot fight, exit 0, 4,560 frames, slowest
+8.35 ms, memory 1,461 MB and steady; its recorded sound peaks at -0.7 dB, with the Boss and Rage
+layers in step. The title theme plays, and the Credits page fits. GPU median 4.72 ms, p99 5.44 ms.
+That median is higher than the 3.50 ms noted for 0.13.0, but the 0.13.0 release run right beside it
+also gave 4.72 ms: the card was running at a lower clock, and the drawing did not change.

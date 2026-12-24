@@ -22,6 +22,8 @@
 #include "GPGameInstance.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "NavigationSystem.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "Player/GPCharacter.h"
@@ -177,6 +179,17 @@ bool AGPShadow::WantsToAttack(double Now, APawn* Player) const
 
 void AGPShadow::UpdateMovement(double Now, APawn* Player)
 {
+#if !UE_BUILD_SHIPPING
+	// -GPEveryWay (development): walk in a direction that turns slowly all the way round, to check the
+	// legs every way a Shadow can go (with -GPMotion=). In play they mostly come and go.
+	static const bool bEveryWay = FParse::Param(FCommandLine::Get(), TEXT("GPEveryWay"));
+	if (bEveryWay)
+	{
+		const float Angle = static_cast<float>(FMath::Fmod(Now * 30.0 + (GetUniqueID() % 8) * 45.0, 360.0));
+		AddMovementInput(GetActorRotation().RotateVector(FRotator(0.f, Angle, 0.f).Vector()));
+		return;
+	}
+#endif
 	const float Distance = FVector::Dist2D(Player->GetActorLocation(), GetActorLocation());
 	const bool bKeepsDistance = Kind == EGPShadowKind::GreenEye || (Kind == EGPShadowKind::Boss && bPhaseTwo);
 	const float Want = bKeepsDistance ? Tuning->GreenRangeMin : (Kind == EGPShadowKind::Boss ? 700.f : Tuning->RedLungeRange * 0.6f);
@@ -269,10 +282,7 @@ void AGPShadow::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 	if (State == EGPShadowState::Dead)
 	{
-		// The body buckles (the Death clip) as it flattens into ink over its last 0.4 s.
-		const float Melt = FMath::Clamp(static_cast<float>((GetWorld()->GetTimeSeconds() - DeathTime) / 0.4), 0.f, 1.f);
-		Look.Body->SetRelativeScale3D(FVector(1.f + 0.2f * Melt, 1.f + 0.2f * Melt, 1.f - 0.8f * Melt * Melt));
-		Look.SetPose(0.f, 0.f, 30.f * Melt); // a buckling body would float: it sinks as it melts
+		UpdateDeath(DeltaTime);
 		return;
 	}
 	if (!Tuning)
@@ -388,12 +398,21 @@ void AGPShadow::Tick(float DeltaTime)
 		break;
 	}
 	UpdateLook(Now, DeltaTime);
+	UpdateFootsteps();
 }
 
 void AGPShadow::StartAction(EGPClip Clip, double Time)
 {
 	ActionClip = Clip;
 	ActionUntil = Time + Look.GetLength(Clip);
+	// A Green Eye firing on the run keeps its stride (UpdateLook holds the aiming run for the length of
+	// the shot): starting the standing shot under it for one frame made the legs start over. If it
+	// stops before the shot is over it only holds its aim; the recoil has been and gone.
+	if (Kind == EGPShadowKind::GreenEye && FGPShadowLook::IsTravel(Look.Current))
+	{
+		ActionClip = EGPClip::Point;
+		return;
+	}
 	Look.Restart(Clip, false);
 }
 
@@ -508,6 +527,7 @@ void AGPShadow::Flinch(float Duration)
 
 void AGPShadow::OnDamaged(int32 Amount, AActor* Instigator)
 {
+	LastHitAmount = Amount; // the killing hit sets how hard the death reaction throws the body
 	// Every hit lands on the body: it jolts back from the shot, twisted toward the side it came
 	// from, and swings home. Bigger hits jolt harder; the Boss barely rocks.
 	if (!Health->IsDead() && Amount > 0)
@@ -520,6 +540,7 @@ void AGPShadow::OnDamaged(int32 Amount, AActor* Instigator)
 			Side = FVector::DotProduct((Instigator->GetActorLocation() - GetActorLocation()).GetSafeNormal2D(), GetActorRightVector()) >= 0.f ? 1.f : -1.f;
 		}
 		Look.Jolt(Back, Side * Back * 0.6f);
+		LastImpulseFrame = GFrameCounter;
 	}
 	if (Kind != EGPShadowKind::Boss || bPhaseTwo || Health->IsDead() || Health->GetCurrent() * 2 > Health->GetMax())
 	{
@@ -570,10 +591,74 @@ void AGPShadow::OnDied(AActor* Killer)
 			break;
 		}
 	}
-	// The body buckles and flattens into ink (Tick), then the actor goes.
+	// The death reaction (UpdateDeath): the killing shot throws the body back (harder from the Hand
+	// Cannon), it buckles and folds as the Death clip plays, then melts into a pool of ink.
 	DeathTime = GetWorld()->GetTimeSeconds();
+	DeathStart = GetActorLocation();
+	const bool bHeavy = LastHitAmount >= 100;
+	DeathDirection = Killer ? (GetActorLocation() - Killer->GetActorLocation()).GetSafeNormal2D() : -GetActorForwardVector();
+	const float Wanted = bHeavy ? 70.f : 40.f;
+	// Never through a wall: stop short of whatever is behind.
+	FHitResult Wall;
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(GPDeathSlide), false, this);
+	DeathSlide = GetWorld()->LineTraceSingleByChannel(Wall, DeathStart, DeathStart + DeathDirection * (Wanted + 45.f), ECC_WorldStatic, Query)
+		? FMath::Max(0.f, Wall.Distance - 45.f) : Wanted;
+	const float Side = Killer && FVector::DotProduct((Killer->GetActorLocation() - GetActorLocation()).GetSafeNormal2D(), GetActorRightVector()) >= 0.f ? 1.f : -1.f;
+	Look.Jolt(bHeavy ? 26.f : 18.f, Side * (bHeavy ? 14.f : 9.f));
+	LastImpulseFrame = GFrameCounter;
+	bDeathPooled = false;
 	Look.Restart(EGPClip::Death, false);
-	SetLifeSpan(0.4f);
+	SetLifeSpan(0.8f);
+}
+
+void AGPShadow::UpdateDeath(float DeltaTime)
+{
+	const float Since = static_cast<float>(GetWorld()->GetTimeSeconds() - DeathTime);
+	// Thrown back fast, slowing as it goes (the first quarter second).
+	const float Out = 1.f - FMath::Square(1.f - FMath::Clamp(Since / 0.25f, 0.f, 1.f));
+	SetActorLocation(DeathStart + DeathDirection * (DeathSlide * Out));
+	// From 0.3 s it melts: spreads and flattens into ink, sinking so it never floats.
+	const float Melt = FMath::Clamp((Since - 0.3f) / 0.45f, 0.f, 1.f);
+	Look.Body->SetRelativeScale3D(FVector(1.f + 0.25f * Melt, 1.f + 0.25f * Melt, 1.f - 0.85f * Melt * Melt));
+	Look.SetPose(0.f, 0.f, 30.f * Melt, DeltaTime);
+	if (!bDeathPooled && Since >= 0.3f)
+	{
+		// A second, smaller splash low down as the body gives way. Effect cards face the camera, so
+		// close by it would stand up in front of the player like a wall of ink: skipped within
+		// 3.5 m (the motion check's frames showed it).
+		bDeathPooled = true;
+		const APawn* Player = GetPlayer();
+		const bool bClose = Player && FVector::DistSquared(Player->GetActorLocation(), GetActorLocation()) < FMath::Square(350.f);
+		if (UGPEffectsSubsystem* Effects = GetWorld()->GetSubsystem<UGPEffectsSubsystem>(); Effects && !bClose)
+		{
+			Effects->Play(EGPEffect::InkSplash, GetActorLocation() - FVector(0, 0, 80), GP::EPaletteColor::Ink, Kind == EGPShadowKind::Boss ? 240.f : 140.f);
+		}
+	}
+}
+
+void AGPShadow::UpdateFootsteps()
+{
+	// Every travelling clip lands a foot at a quarter and three quarters of its loop
+	// (Tools/blender/shadow_anim.py): a step sound on each, from the Shadow's feet, close by only.
+	const bool bStepping = State != EGPShadowState::Rising && FGPShadowLook::IsTravel(Look.Current);
+	const double Phase = bStepping ? Look.GetPhase() : -1.0;
+	if (Phase >= 0.0 && LastStepPhase >= 0.0)
+	{
+		const auto Crossed = [this, Phase](double Contact)
+		{
+			return LastStepPhase <= Phase ? (LastStepPhase < Contact && Phase >= Contact) : (LastStepPhase < Contact || Phase >= Contact);
+		};
+		const APawn* Player = GetPlayer();
+		if ((Crossed(0.25) || Crossed(0.75)) && Player && FVector::DistSquared(Player->GetActorLocation(), GetActorLocation()) < FMath::Square(2200.f))
+		{
+			// A small, fixed variation per step (no random numbers: the run must replay the same).
+			++Steps;
+			const float Vary = 0.04f * static_cast<float>(Steps % 3) - 0.04f;
+			const float Pitch = (Kind == EGPShadowKind::Boss ? 0.72f : Kind == EGPShadowKind::GreenEye ? 1.08f : 1.f) + Vary;
+			UGPAudio::PlayAt(this, EGPSound::Step, GetActorLocation() - FVector(0, 0, 85), Pitch, Kind == EGPShadowKind::Boss ? 0.95f : 0.6f);
+		}
+	}
+	LastStepPhase = Phase;
 }
 
 void AGPShadow::UpdateLook(double Now, float DeltaTime)
@@ -581,13 +666,15 @@ void AGPShadow::UpdateLook(double Now, float DeltaTime)
 	// One clip at a time, chosen from the state, crossfaded (FGPShadowLook, Tools/blender/shadow_anim.py).
 	// Posture on top: Red Eyes hunch a little; Green Eyes turn side-on while they aim.
 	const bool bAiming = State == EGPShadowState::WindingUp || Now < ActionUntil;
-	const float Hunch = Kind == EGPShadowKind::RedEye ? 6.f : 0.f;
+	const float Hunch = Kind == EGPShadowKind::RedEye ? 12.f : 0.f; // in the spine: the shoulders come down over the feet
 	const float Side = Kind == EGPShadowKind::GreenEye && bAiming ? 25.f : 0.f;
 	const float Speed = GetVelocity().Size2D();
-	const float RunRate = FMath::Clamp(Speed / 420.f, 0.6f, 1.8f);
+	// They always face the player, so the legs go their own way: forward, back or sideways.
+	const FVector Velocity = GetActorTransform().InverseTransformVectorNoScale(GetVelocity());
+	const float Size = GetActorScale3D().Z;
 	if (Kind == EGPShadowKind::GreenEye && bAiming && Speed > 60.f && State != EGPShadowState::Staggered)
 	{
-		Look.Play(EGPClip::RunShoot, true, RunRate); // Green Eyes aim and shoot on the run
+		Look.PlayTravel(Velocity, true, Size); // Green Eyes aim and shoot on the run
 	}
 	else if (State == EGPShadowState::Staggered)
 	{
@@ -607,13 +694,13 @@ void AGPShadow::UpdateLook(double Now, float DeltaTime)
 	}
 	else if (Now < ActionUntil)
 	{
-		Look.Play(ActionClip, false);
+		Look.Play(ActionClip, false, 1.f, ActionClip == EGPClip::Point ? 1.f : 0.f);
 	}
 	else
 	{
 		if (State != EGPShadowState::Rising && Speed > 60.f)
 		{
-			Look.Play(EGPClip::Run, true, RunRate);
+			Look.PlayTravel(Velocity, false, Size);
 		}
 		else
 		{

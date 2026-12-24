@@ -29,6 +29,7 @@ namespace
 	const FVector LookHeadCentre(0.f, 4.64f, 172.73f);
 	const FVector LookHeadRadii(7.f, 8.8f, 11.27f);
 	constexpr float LookFeet = -92.f; // capsule half-height
+	constexpr float LookFootUnder = 0.35f; // in every travelling clip's loop (shadow_anim.py, GAITS)
 	const FName LookHeadTag(TEXT("Head"));
 	const FName LookHeadBone(TEXT("head"));
 
@@ -36,7 +37,7 @@ namespace
 		TEXT("Idle"), TEXT("Run"), TEXT("WindUpRed"), TEXT("LungeRed"), TEXT("WindUpGreen"), TEXT("Shoot"),
 		TEXT("WindUpBoss"), TEXT("WindUpBossTwin"), TEXT("Stagger"), TEXT("Defend"), TEXT("Point"),
 		TEXT("Reload"), TEXT("Death"), TEXT("Transition"), TEXT("Bounce"), TEXT("StrafeLeft"), TEXT("StrafeRight"), TEXT("RunShoot"),
-		TEXT("Parry"), TEXT("Hurt")};
+		TEXT("Parry"), TEXT("Hurt"), TEXT("Backpedal"), TEXT("BackpedalShoot"), TEXT("StrafeLeftShoot"), TEXT("StrafeRightShoot")};
 	static_assert(UE_ARRAY_COUNT(LookClipNames) == static_cast<int32>(EGPClip::Count), "one name per clip");
 
 	/**
@@ -54,7 +55,8 @@ namespace
 		case EGPClip::WindUpRed: case EGPClip::WindUpGreen: case EGPClip::WindUpBoss: case EGPClip::WindUpBossTwin:
 		case EGPClip::Transition: return 0.1f;
 		case EGPClip::Reload: case EGPClip::Bounce: return 0.12f;
-		case EGPClip::Run: case EGPClip::StrafeLeft: case EGPClip::StrafeRight: case EGPClip::RunShoot: return 0.2f;
+		case EGPClip::Run: case EGPClip::StrafeLeft: case EGPClip::StrafeRight: case EGPClip::Backpedal:
+		case EGPClip::RunShoot: case EGPClip::StrafeLeftShoot: case EGPClip::StrafeRightShoot: case EGPClip::BackpedalShoot: return 0.18f;
 		case EGPClip::Idle: return 0.25f;
 		default: return 0.1f;
 		}
@@ -172,7 +174,7 @@ void FGPShadowLook::Setup(GP::EPaletteColor LeftEye, GP::EPaletteColor RightEye,
 	Restart(EGPClip::Idle, true);
 }
 
-void FGPShadowLook::Play(EGPClip Clip, bool bLoop, float Rate)
+void FGPShadowLook::Play(EGPClip Clip, bool bLoop, float Rate, float StartPhase)
 {
 	if (Clip == Current && bLoop == bCurrentLoops)
 	{
@@ -182,10 +184,39 @@ void FGPShadowLook::Play(EGPClip Clip, bool bLoop, float Rate)
 		}
 		return;
 	}
-	Restart(Clip, bLoop, Rate);
+	Restart(Clip, bLoop, Rate, StartPhase);
 }
 
-void FGPShadowLook::Restart(EGPClip Clip, bool bLoop, float Rate)
+void FGPShadowLook::PlayTravel(const FVector& Velocity, bool bAiming, float Scale)
+{
+	using GP::Gait::EWay;
+	UGPShadowAnimInstance* Anim = Cast<UGPShadowAnimInstance>(Body->GetAnimInstance());
+	if (!Anim)
+	{
+		return;
+	}
+	const bool bAlready = IsTravel(Current);
+	const double Travel = FMath::RadiansToDegrees(FMath::Atan2(Velocity.Y, Velocity.X));
+	Way = GP::Gait::Choose(Travel, Way, bAlready);
+	const EGPClip Clip = Way == EWay::Forward ? (bAiming ? EGPClip::RunShoot : EGPClip::Run)
+		: Way == EWay::Back ? (bAiming ? EGPClip::BackpedalShoot : EGPClip::Backpedal)
+		: Way == EWay::Left ? (bAiming ? EGPClip::StrafeLeftShoot : EGPClip::StrafeLeft)
+		: (bAiming ? EGPClip::StrafeRightShoot : EGPClip::StrafeRight);
+	const float Rate = static_cast<float>(GP::Gait::Rate(Velocity.Size2D(), Way, Scale));
+	Anim->SetTravel(static_cast<float>(Travel));
+	if (Clip == Current && bCurrentLoops)
+	{
+		Anim->SetRate(Rate);
+		return;
+	}
+	// Every travelling clip lands the left foot at the same point of its loop, so carrying the phase
+	// over keeps the stride going through a change of direction. Setting off, the left foot is down
+	// and right under the body, which is where a standing foot already is.
+	Restart(Clip, true, Rate, bAlready ? static_cast<float>(FMath::Max(0.0, Anim->GetTopPhase())) : LookFootUnder);
+	Anim->SetHeading(static_cast<float>(GP::Gait::Heading(Way)));
+}
+
+void FGPShadowLook::Restart(EGPClip Clip, bool bLoop, float Rate, float StartPhase)
 {
 	const int32 Index = static_cast<int32>(Clip);
 	UAnimSequence* Sequence = Clips.IsValidIndex(Index) ? Clips[Index].Get() : nullptr;
@@ -200,10 +231,45 @@ void FGPShadowLook::Restart(EGPClip Clip, bool bLoop, float Rate)
 	}
 	// The first clip ever snaps in (nothing to blend from); a restart of the same clip blends from
 	// its own end pose quickly.
-	const float Blend = Current == EGPClip::Count ? 0.f : Clip == Current ? 0.05f : LookBlendIn(Clip);
+	float Blend = Current == EGPClip::Count ? 0.f : Clip == Current ? 0.05f : LookBlendIn(Clip);
+	// The Boss fires from an arm raised overhead into the shot's forward pose: sweep the arm down
+	// over a tenth of a second (a throw) instead of snapping it (the motion check's worst pop).
+	if (Clip == EGPClip::Shoot && (Current == EGPClip::WindUpBoss || Current == EGPClip::WindUpBossTwin))
+	{
+		Blend = 0.1f;
+	}
+	// Setting off: a standing pose carried along by a moving body slides, so get into the stride fast.
+	if (IsTravel(Clip) && !IsTravel(Current) && Current != EGPClip::Count)
+	{
+		Blend = 0.1f;
+	}
 	Current = Clip;
 	bCurrentLoops = bLoop;
-	Anim->PlayClip(Sequence, bLoop, Rate, Blend);
+	Anim->PlayClip(Sequence, bLoop, Rate, Blend, StartPhase);
+}
+
+double FGPShadowLook::GetPhase() const
+{
+	const UGPShadowAnimInstance* Anim = Body ? Cast<UGPShadowAnimInstance>(Body->GetAnimInstance()) : nullptr;
+	return Anim ? Anim->GetTopPhase() : -1.0;
+}
+
+const TCHAR* FGPShadowLook::ClipName(EGPClip Clip)
+{
+	const int32 Index = static_cast<int32>(Clip);
+	return Index >= 0 && Index < static_cast<int32>(EGPClip::Count) ? LookClipNames[Index] : TEXT("none");
+}
+
+bool FGPShadowLook::IsTravel(EGPClip Clip)
+{
+	switch (Clip)
+	{
+	case EGPClip::Run: case EGPClip::StrafeLeft: case EGPClip::StrafeRight: case EGPClip::Backpedal:
+	case EGPClip::RunShoot: case EGPClip::StrafeLeftShoot: case EGPClip::StrafeRightShoot: case EGPClip::BackpedalShoot:
+		return true;
+	default:
+		return false;
+	}
 }
 
 float FGPShadowLook::GetLength(EGPClip Clip) const
@@ -229,8 +295,13 @@ void FGPShadowLook::SetPose(float InLean, float InTwist, float Lower, float Dt)
 	// A hit snaps the body back and lets it swing home, a little past rest: that reads as weight.
 	KickLean.Step(0.0, Dt, 4.5, 0.4);
 	KickTwist.Step(0.0, Dt, 4.5, 0.4);
-	const float L = static_cast<float>(Lean.Value + KickLean.Value);
+	// A posture's lean is in the spine, so the feet stay on the floor; a hit knocks the whole body.
+	const float L = static_cast<float>(KickLean.Value);
 	const float T = static_cast<float>(Twist.Value + KickTwist.Value);
+	if (UGPShadowAnimInstance* Anim = Cast<UGPShadowAnimInstance>(Body->GetAnimInstance()))
+	{
+		Anim->SetPosture({static_cast<float>(Lean.Value), T});
+	}
 	// In the mesh's frame (facing +Y): roll leans forward/back, yaw twists.
 	Body->SetRelativeLocation(FVector(0.f, 0.f, LookFeet - Lower));
 	Body->SetRelativeRotation(FRotator(0.f, -90.f + T, -L));

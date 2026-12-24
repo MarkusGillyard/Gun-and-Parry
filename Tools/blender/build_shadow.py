@@ -2,6 +2,7 @@
 "Shadow eye variants" concept sheet). Copyright 2026-2027 Cinqic. All rights reserved.
 
     Tools/blender/run_blender.sh Tools/blender/build_shadow.py
+    GP_SKIP_RENDERS=1 Tools/blender/run_blender.sh Tools/blender/build_shadow.py   (no review images)
 
 A CC0 MakeHuman body made in MPFB (lean, idealised proportions), posed from the T-pose to a relaxed
 stance, the head smoothed into a faceless oval, the hands a little large, decimated to about 10k
@@ -470,6 +471,9 @@ def export(ob, path):
 
 
 def render(objs, path, view, rig=None):
+    # GP_SKIP_RENDERS=1 skips the review images (they need a working GPU); the exports do not.
+    if os.environ.get("GP_SKIP_RENDERS") == "1":
+        return
     scene = bpy.context.scene
     scene.render.engine = "BLENDER_WORKBENCH"
     scene.display.shading.light = "STUDIO"
@@ -612,14 +616,21 @@ def main():
     render([body], os.path.join(OUT, "shadow_front.png"), "front")
     render([body], os.path.join(OUT, "shadow_side.png"), "side")
     clips = shadow_anim.make_actions(rig)
-    for name, frame, view in (("WindUpRed", 14, "side"), ("LungeRed", 11, "side"), ("Run", 5, "side"), ("WindUpBoss", 21, "side"),
+    for name, frame, view in (("WindUpRed", 14, "side"), ("LungeRed", 11, "side"), ("Run", 13, "side"), ("Backpedal", 13, "side"), ("WindUpBoss", 21, "side"),
                               ("WindUpGreen", 17, "front"), ("Defend", 5, "front"), ("Stagger", 12, "side"),
-                              ("Reload", 12, "side"), ("Death", 11, "side"), ("Transition", 4, "front"), ("Bounce", 7, "side"),
-                              ("StrafeLeft", 5, "front"), ("RunShoot", 5, "side"), ("Parry", 5, "front"), ("Hurt", 4, "side"),
+                              ("Reload", 12, "side"), ("Death", 5, "side"), ("Transition", 4, "front"), ("Bounce", 7, "side"),
+                              ("StrafeLeft", 12, "front"), ("RunShoot", 20, "side"), ("Parry", 5, "front"), ("Hurt", 4, "side"),
                               ("Shoot", 0, "hand"), ("Idle", 0, "hand"), ("FPShootR", 2, "hand"), ("FPDefend", 4, "hand")):
         shadow_anim.pose_at(rig, name, frame)
         suffix = "_hand" if view == "hand" else ""
         render([body], os.path.join(OUT, "shadow_pose_%s%s.png" % (name, suffix)), view, rig)
+    # How fast each gait's planted foot really moves: GPCore/GPGait.h plays the clips by these.
+    speeds = shadow_anim.foot_speeds(rig)
+    for name, (speed, stray) in speeds.items():
+        log("%s: planted foot %.1f cm/s, strays %.1f" % (name, speed, stray))
+        gait = shadow_anim.GAITS["run" if name.startswith("Run") else "back" if name.startswith("Back") else "side"]
+        if stray > 0.03 * speed or abs(speed - 100 * gait["speed"]) > 0.03 * speed:
+            raise RuntimeError("%s: the planted foot is not steady (the leg cannot reach its path)" % name)
     shadow_anim.pose_at(rig, "Idle", 0)
     for pb in rig.pose.bones:
         pb.rotation_quaternion = (1, 0, 0, 0)
@@ -635,7 +646,8 @@ def main():
     tris = {"body": sum(len(p.vertices) - 2 for p in body.data.polygons), "arm (static, unused)": sum(len(p.vertices) - 2 for p in arm.data.polygons),
             "arms (first person)": sum(len(p.vertices) - 2 for p in arms.data.polygons)}
     report = {"height_m": HEIGHT_M, "source_triangles": source_tris, "triangles": tris, "bones": len(rig.data.bones),
-              "clips": {n: c[1] + 1 for n, c in clips.items()}, "shoulder_m": [round(c, 4) for c in shoulder],
+              "clips": {n: c[1] + 1 for n, c in clips.items()},
+              "foot_speed_cm_s": {n: round(v[0], 1) for n, v in speeds.items()}, "shoulder_m": [round(c, 4) for c in shoulder],
               "head_centre_m": [round(c, 4) for c in head_centre], "head_radii_m": [round(c, 4) for c in head_radii],
               "slots": [m.name for m in body.data.materials], "seconds": round(time.time() - T0, 1)}
     with open(os.path.join(OUT, "shadow_report.json"), "w") as f:

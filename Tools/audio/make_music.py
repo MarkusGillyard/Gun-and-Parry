@@ -1,331 +1,271 @@
 #!/usr/bin/env python3
-"""Composes and renders Gun & Parry's music (First Direction section 15). Copyright 2026-2027 Cinqic.
-All rights reserved.
+"""Renders the score through LMMS into the game's music. Copyright 2026-2027 Cinqic. All rights reserved.
 
-    Tools/audio/get_soundfont.sh                      (once: the FluidR3 GM soundfont, MIT)
-    python3 -I Tools/audio/make_music.py [out dir]    (default SourceArt/Audio/Game)
-    Tools/ue.sh editor_py Tools/editor/import_audio.py
+    python3 -I Tools/audio/get_orchestra.py                                once: the recordings
+    Tools/audio/numpy_python.sh Tools/audio/build_orchestra.py             once: the instruments
+    Tools/audio/numpy_python.sh Tools/audio/make_music.py [--check]        about a minute
+    Tools/ue.sh editor_py Tools/editor/import_audio.py S_Music_Base S_Music_Boss S_Music_Rage S_Music_Menu
 
-Direction (Markus, 2026-11-30): inspired by the dark gothic orchestral style of Elden Ring's score,
-not a copy of it. Every melody, rhythm and progression here is our own. The style borrowed: driving
-low strings in triple time, timpani and war drums, brass stabs, a full choir, pipe organ and bells,
-harmonic minor with a Phrygian flat second, and a solemn harp-and-cello theme for the menus.
-
-The score is written below as code and played through FluidSynth (the system's libfluidsynth, by
-ctypes) with the FluidR3 GM soundfont, in a large reverberant hall. Each loop is rendered with a
-tail, and the tail is folded back onto the start, so it loops seamlessly with its reverb intact.
-
-The three game layers share one tempo and length, start together and stay in sync; the game fades
-them in and out on the beat (Audio/GPMusic.cpp, which also holds the beat length):
-  S_Music_Base  always on in a run: low strings ostinato, choir pad, timpani
-  S_Music_Boss  while a Boss lives: brass stabs, horn line, war drums, tremolo strings, bells
-  S_Music_Rage  during Shadow Rage: the full choir and violins on the theme, organ, timpani
-  S_Music_Menu  the title and menus: harp, solo cello, soft choir and organ, slower
+score.py holds the music. This checks it (ranges, wrong notes, clashes between held notes; --check stops
+there), writes the two LMMS projects in SourceArt/Audio/Music, plays each layer through LMMS, folds the
+ringing after the last bar back onto the first so the loop has no seam, and evens out the level.
+The three layers of the fight have exactly the same length and start; the game fades them in and out.
 """
-import ctypes
+import functools
+import json
 import os
-import random
 import struct
 import sys
+import tempfile
+import threading
 import wave
+from concurrent.futures import ThreadPoolExecutor
 
-RATE = 44100
+import numpy as np
+
+sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "..", "..", "SourceArt", "Audio", "Game")
-SOUNDFONT = os.environ.get("GP_SOUNDFONT", os.path.expanduser(
-    "~/.local/share/gunparry/audio-tools/root/usr/share/sounds/sf2/FluidR3_GM.sf2"))
+sys.path.insert(0, HERE)
+import lmms_song  # noqa: E402
+import score  # noqa: E402
 
-# The game's tempo: 3/4 at 138 BPM, 16 bars (20.87 s). GPMusic.cpp's MusicBeat must match.
-BPM = 138
-BEAT = 60.0 / BPM
-BEATS_PER_BAR = 3
-BARS = 16
-TAIL = 6.0
-
-# General MIDI programs (0-based).
-GM = {"harpsichord": 6, "bells": 14, "organ": 19, "violin": 40, "cello": 42, "contrabass": 43,
-      "tremolo": 44, "pizzicato": 45, "harp": 46, "timpani": 47, "strings": 48, "choir": 52,
-      "oohs": 53, "trombone": 57, "horn": 60, "brass": 61, "taiko": 116}
-DRUMS = 9
-CRASH, BASS_DRUM, GONG = 49, 35, 52  # GM percussion notes (52: the Chinese cymbal, used as a gong)
+REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
+OUT = os.path.join(REPO, "SourceArt", "Audio", "Game")
+PROJECTS = os.path.join(REPO, "SourceArt", "Audio", "Music")
+WORK = "/media/cinqic/Cinqic Storage/GunParry/audio-work"
+RATE = 44100
+# Layer: how loud it is (LUFS) and its highest peak (dB). The game's mix is set around these.
+MASTER = {"Base": -14.0, "Boss": -14.0, "Rage": -14.0, "Menu": -14.5}
+CEILING = -1.0
+NAMES = "C C# D Eb E F F# G Ab A Bb B".split()
 
 
-def midi(name):
-    """'D4' or 'C#5' or 'Eb3' to a MIDI note number."""
-    letters = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
-    pitch = letters[name[0]]
-    rest = name[1:]
-    while rest and rest[0] in "#b":
-        pitch += 1 if rest[0] == "#" else -1
-        rest = rest[1:]
-    return pitch + 12 * (int(rest) + 1)
+def name(n):
+    return NAMES[n % 12] + str(n // 12 - 1)
 
 
-# D minor, two bars per chord: i - VI - iv - V | i - bII (Phrygian) - iv - V7.
-CHORDS = [
-    ("D2", ["D3", "F3", "A3"]), ("Bb1", ["Bb2", "D3", "F3"]), ("G1", ["G2", "Bb2", "D3"]), ("A1", ["A2", "C#3", "E3"]),
-    ("D2", ["D3", "F3", "A3"]), ("Eb2", ["Eb3", "G3", "Bb3"]), ("G1", ["G2", "Bb2", "D3"]), ("A1", ["A2", "C#3", "E3", "G3"]),
-]
+# ---- Proofreading ----
+
+def proofread(piece, ranges):
+    """Problems a listener would hear: notes no player has, notes foreign to their chord, clashes."""
+    found = []
+    held = []
+    for part in piece.parts:
+        t = part["track"]
+        if t.program == score.DRUMS:
+            continue
+        low, high = ranges[t.program]
+        for start, length, midi, _ in part["notes"]:
+            if not low - 4 <= midi <= high + 4:
+                found.append(f"{t.name}, bar {int(start // 6) + 1}: {name(midi)} is outside {name(low)}-{name(high)}")
+            if length > 1.5:
+                held.append((start, start + min(length, 6 - start % 6), midi, f"{t.layer} {t.name}"))
+    foreign = {}
+    for start, end, midi, who in held:
+        chord = piece.harmony.at(start)
+        if midi % 12 not in chord.tones and midi % 12 != chord.bass and end - start >= 2 and "Timpani" not in who and "bells" not in who:
+            foreign.setdefault((int(start // 6) + 1, chord.text), set()).add(f"{who} {name(midi)}")
+    for (bar, chord), who in sorted(foreign.items()):
+        found.append(f"bar {bar} ({chord}): held notes outside the chord: {', '.join(sorted(who))}")
+    clashes = {}
+    held.sort()
+    for i, (s1, e1, m1, w1) in enumerate(held):
+        for s2, e2, m2, w2 in held[i + 1:]:
+            if s2 >= e1:
+                break
+            both = min(e1, e2) - max(s1, s2)
+            if both >= 2 and abs(m1 - m2) in (1, 11, 13) and w1 != w2:
+                chord = piece.harmony.at(max(s1, s2))
+                clashes.setdefault((int(max(s1, s2) // 6) + 1, chord.text), set()).add(f"{w1} {name(m1)} / {w2} {name(m2)}")
+    for (bar, chord), pairs in sorted(clashes.items()):
+        found.append(f"bar {bar} ({chord}): semitone clash: {'; '.join(sorted(pairs)[:4])}{' and more' if len(pairs) > 4 else ''}")
+    return found
 
 
-def chord_at(bar):
-    root, tones = CHORDS[(bar // 2) % len(CHORDS)]
-    return midi(root), [midi(t) for t in tones]
+# ---- Sound ----
+
+def read_float(path):
+    data = open(path, "rb").read()
+    at, fmt = 12, None
+    while at < len(data) - 8:
+        kind, size = data[at:at + 4], struct.unpack("<I", data[at + 4:at + 8])[0]
+        if kind == b"fmt ":
+            fmt = struct.unpack("<HHIIHH", data[at + 8:at + 24])
+        elif kind == b"data":
+            if fmt[1] != 2 or fmt[2] != RATE or fmt[5] != 32:
+                raise SystemExit(f"{path}: unexpected format {fmt}")
+            body = data[at + 8:at + 8 + size]
+            return np.frombuffer(body[:len(body) // 8 * 8], "<f4").reshape(-1, 2).astype(np.float64)
+        at += 8 + size + (size & 1)
+    raise SystemExit(f"{path}: no sound in it")
 
 
-class Score:
-    """Note events in beats; rendered by FluidSynth."""
-
-    def __init__(self, beat_seconds, bars, beats_per_bar=3, seed=0):
-        self.beat = beat_seconds
-        self.bars = bars
-        self.bpb = beats_per_bar
-        self.events = []    # (seconds, order, kind, args)
-        self.programs = {}  # channel: program
-        self.volumes = {}
-        self.rng = random.Random(seed)
-
-    def program(self, channel, name, volume=100):
-        self.programs[channel] = GM[name]
-        self.volumes[channel] = volume
-
-    def note(self, channel, pitch, beat, length, velocity):
-        velocity = max(1, min(127, int(velocity + self.rng.uniform(-5, 5))))
-        start = beat * self.beat
-        end = (beat + length) * self.beat
-        self.events.append((start, 1, "on", (channel, pitch, velocity)))
-        self.events.append((end, 0, "off", (channel, pitch)))
-
-    def length(self):
-        return self.bars * self.bpb * self.beat
+def biquad_response(b, a, f):
+    z = np.exp(-2j * np.pi * f / RATE)
+    return (b[0] + b[1] * z + b[2] * z * z) / (a[0] + a[1] * z + a[2] * z * z)
 
 
-def render(score, name):
-    lib = ctypes.CDLL("libfluidsynth.so.3")
-    lib.new_fluid_settings.restype = ctypes.c_void_p
-    lib.new_fluid_synth.restype = ctypes.c_void_p
-    lib.new_fluid_synth.argtypes = [ctypes.c_void_p]
-    lib.fluid_settings_setnum.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_double]
-    lib.fluid_settings_setint.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
-    lib.fluid_synth_sfload.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
-    for fn in ("fluid_synth_noteon", "fluid_synth_cc"):
-        getattr(lib, fn).argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int]
-    lib.fluid_synth_noteoff.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
-    lib.fluid_synth_program_change.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
-    lib.fluid_synth_write_float.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
-                                            ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
-
-    settings = lib.new_fluid_settings()
-    lib.fluid_settings_setnum(settings, b"synth.sample-rate", float(RATE))
-    lib.fluid_settings_setnum(settings, b"synth.gain", 0.4)
-    lib.fluid_settings_setint(settings, b"synth.polyphony", 1024)
-    # A large stone hall.
-    lib.fluid_settings_setnum(settings, b"synth.reverb.room-size", 0.92)
-    lib.fluid_settings_setnum(settings, b"synth.reverb.damp", 0.25)
-    lib.fluid_settings_setnum(settings, b"synth.reverb.width", 1.0)
-    lib.fluid_settings_setnum(settings, b"synth.reverb.level", 0.75)
-    synth = lib.new_fluid_synth(settings)
-    if lib.fluid_synth_sfload(synth, SOUNDFONT.encode(), 1) < 0:
-        raise SystemExit(f"could not load the soundfont {SOUNDFONT}: run Tools/audio/get_soundfont.sh")
-    for channel, program in score.programs.items():
-        if channel != DRUMS:
-            lib.fluid_synth_program_change(synth, channel, program)
-        lib.fluid_synth_cc(synth, channel, 7, score.volumes[channel])  # channel volume
-        lib.fluid_synth_cc(synth, channel, 91, 110)                     # reverb send
-
-    loop = int(score.length() * RATE)
-    total = loop + int(TAIL * RATE)
-    left = (ctypes.c_float * total)()
-    right = (ctypes.c_float * total)()
-    position = 0
-    for seconds, _, kind, args in sorted(score.events, key=lambda e: (e[0], e[1])) + [(total / RATE, 0, "end", ())]:
-        target = min(total, int(seconds * RATE))
-        if target > position:
-            count = target - position
-            lib.fluid_synth_write_float(synth, count, ctypes.byref(left, position * 4), 0, 1, ctypes.byref(right, position * 4), 0, 1)
-            position = target
-        if kind == "on":
-            lib.fluid_synth_noteon(synth, *args)
-        elif kind == "off":
-            lib.fluid_synth_noteoff(synth, *args)
-    # Fold the tail onto the start: the loop's own reverb and ringing notes continue seamlessly.
-    out_l = list(left[:loop])
-    out_r = list(right[:loop])
-    for i in range(loop, total):
-        out_l[i - loop] += left[i]
-        out_r[i - loop] += right[i]
-    write_stereo(name, out_l, out_r)
-    lib.delete_fluid_synth(ctypes.c_void_p(synth))
-    lib.delete_fluid_settings(ctypes.c_void_p(settings))
+def quick_length(n):
+    """The next length made of twos, threes and fives: a Fourier transform is many times faster there."""
+    best, fives = 1 << n.bit_length(), 1
+    while fives < best:
+        threes = fives
+        while threes < best:
+            q = threes
+            while q < n:
+                q *= 2
+            best = min(best, q)
+            threes *= 3
+        fives *= 5
+    return best
 
 
-def write_stereo(name, left, right, peak_db=-1.0):
-    peak = max(1e-9, max(max(abs(s) for s in left), max(abs(s) for s in right)))
-    scale = 10 ** (peak_db / 20) / peak
-    os.makedirs(OUT, exist_ok=True)
-    path = os.path.join(OUT, name + ".wav")
-    data = bytearray()
-    for l, r in zip(left, right):
-        data += struct.pack("<hh", int(l * scale * 32767), int(r * scale * 32767))
-    with wave.open(path, "wb") as handle:
+@functools.lru_cache(maxsize=4)
+def k_response(n):
+    """ITU-R BS.1770 weighting, as heard by a transform of n samples."""
+    f = np.fft.rfftfreq(n, 1 / RATE)
+    g, q, fc = 10 ** (3.999843853973347 / 20), 0.7071752369554196, 1681.974450955533
+    k = np.tan(np.pi * fc / RATE)
+    vb = g ** 0.4996667741545416
+    shelf = biquad_response(((g + vb * k / q + k * k), 2 * (k * k - g), (g - vb * k / q + k * k)), (1 + k / q + k * k, 2 * (k * k - 1), 1 - k / q + k * k), f)
+    q, fc = 0.5003270373238773, 38.13547087602444
+    k = np.tan(np.pi * fc / RATE)
+    cut = biquad_response((1, -2, 1), (1 + k / q + k * k, 2 * (k * k - 1), 1 - k / q + k * k), f)
+    return (shelf * cut)[:, None]
+
+
+def k_weighted(x):
+    n = quick_length(len(x) + RATE)
+    return np.fft.irfft(np.fft.rfft(x, n, axis=0) * k_response(n), n, axis=0)[:len(x)]
+
+
+def loudness(x):
+    """Integrated loudness in LUFS with both gates."""
+    y = k_weighted(x)
+    block, hop = int(0.4 * RATE), int(0.1 * RATE)
+    total = np.concatenate(([0.0], np.cumsum((y ** 2).sum(1))))
+    starts = np.arange(0, max(1, len(y) - block), hop)
+    power = (total[np.minimum(starts + block, len(y))] - total[starts]) / block
+    level = -0.691 + 10 * np.log10(power + 1e-12)
+    kept = power[level > -70]
+    gate = -0.691 + 10 * np.log10(kept.mean()) - 10
+    return float(-0.691 + 10 * np.log10(power[(level > -70) & (level > gate)].mean()))
+
+
+def loudness_by_section(x, sections):
+    y = (k_weighted(x) ** 2).sum(1)
+    size = len(y) // sections
+    return [float(-0.691 + 10 * np.log10(y[i * size:(i + 1) * size].mean() + 1e-12)) for i in range(sections)]
+
+
+def limit(x, ceiling_db):
+    """A look-ahead limiter that runs round the loop: only the tallest peaks are turned down, smoothly."""
+    ceiling = 10 ** (ceiling_db / 20)
+    step = 32
+    pad = (-len(x)) % step
+    peaks = np.abs(np.concatenate((x, np.zeros((pad, 2))))).max(1).reshape(-1, step).max(1)
+    need = np.minimum(1.0, ceiling / np.maximum(peaks, 1e-9))
+    ahead, release = int(0.004 * RATE / step), 0.12 * RATE / step
+    low = np.minimum.reduce([np.roll(need, k) for k in range(-ahead, ahead + 1)])
+    db = -20 * np.log10(low)
+    held = np.concatenate((db, db))  # twice round, so the start knows the end
+    fall = np.exp(-1 / release)
+    level = 0.0
+    for i, value in enumerate(held):
+        level = max(value, level * fall)
+        held[i] = level
+    db = held[len(db):]
+    kernel = np.hanning(2 * ahead + 3)[1:-1]
+    kernel /= kernel.sum()
+    ring = np.concatenate((db[-len(kernel):], db, db[:len(kernel)]))
+    smooth = np.convolve(ring, kernel, "same")[len(kernel):-len(kernel)]
+    centres = (np.arange(len(smooth)) + 0.5) * step
+    gain = 10 ** (-np.interp(np.arange(len(x)), centres, smooth) / 20)
+    y = x * gain[:, None]
+    return np.clip(y, -ceiling, ceiling), float(smooth.max()), float((smooth > 1).mean())
+
+
+def loop(x, song):
+    """The loop out of a render that has one empty bar in front and the last echo behind."""
+    bar = RATE * 60 * song.beats / song.bpm
+    first, length = int(round(bar)), int(round(bar * song.bars))
+    y = np.zeros((length, 2))
+    body = x[first:first + length]
+    y[:len(body)] += body
+    y[length - first:] += x[:first]  # what sounded before the first beat belongs to the loop's end
+    tail = x[first + length:first + 2 * length]
+    y[:len(tail)] += tail
+    return y, float(20 * np.log10(np.abs(x[-2000:]).max() + 1e-12))
+
+
+def write_wav(path, x):
+    rng = np.random.default_rng(1)
+    dither = (rng.random(x.shape) - rng.random(x.shape)) / 32768
+    data = np.clip(np.round((x + dither) * 32767), -32768, 32767).astype("<i2")
+    with wave.open(path + ".part", "wb") as handle:
         handle.setnchannels(2)
         handle.setsampwidth(2)
         handle.setframerate(RATE)
-        handle.writeframes(bytes(data))
-    print(f"{os.path.relpath(path)}: {len(left) / RATE:.2f} s, peak scaled by {scale:.2f}")
-
-
-# ---- The game layers ----
-
-def base():
-    s = Score(BEAT, BARS, seed=1)
-    s.program(0, "contrabass", 110)
-    s.program(1, "cello", 105)
-    s.program(2, "oohs", 80)
-    s.program(3, "timpani", 105)
-    for bar in range(BARS):
-        b0 = bar * 3
-        root, tones = chord_at(bar)
-        # Driving low strings in eighths: root, root, fifth, root, flat sixth, fifth (a dark lean).
-        for e, step in enumerate((0, 0, 7, 0, 8, 7)):
-            accent = 100 if e == 0 else 82 if e == 3 else 70
-            s.note(0, root + step, b0 + e * 0.5, 0.45, accent)
-            s.note(1, root + 12 + step, b0 + e * 0.5, 0.45, accent - 8)
-        if bar % 2 == 0:
-            for t in tones[:3]:
-                s.note(2, t, b0, 6, 62)
-        s.note(3, root + 12 if root + 12 <= 57 else root, b0, 1, 95)
-        if bar % 4 == 3:  # a timpani pickup into each phrase
-            for k in range(4):
-                s.note(3, root + 12 if root + 12 <= 57 else root, b0 + 2 + k * 0.25, 0.25, 60 + 10 * k)
-    return s
-
-
-HORN_LINE = ["D4", "A3", "Bb3", "D4", "G3", "Bb3", "A3", "C#4", "D4", "F4", "Eb4", "G4", "D4", "Bb3", "C#4", "E4"]
-
-
-def boss():
-    s = Score(BEAT, BARS, seed=2)
-    s.program(0, "brass", 105)
-    s.program(1, "horn", 100)
-    s.program(2, "tremolo", 85)
-    s.program(3, "taiko", 115)
-    s.program(4, "bells", 85)
-    s.program(DRUMS, "taiko", 100)
-    for bar in range(BARS):
-        b0 = bar * 3
-        root, tones = chord_at(bar)
-        # Brass stabs on the downbeat and the "and" of two.
-        for beat, vel in ((0, 110), (1.5, 96)):
-            for t in tones[:3]:
-                s.note(0, t + 12, b0 + beat, 0.35, vel)
-        # The horns: one long note a bar, an original line of chord tones.
-        s.note(1, midi(HORN_LINE[bar]), b0, 2.9, 92)
-        if bar % 2 == 0:
-            for t in tones[:3]:
-                s.note(2, t + 24, b0, 5.9, 70)
-        # War drums: a triple-time gallop.
-        for beat, vel in ((0, 120), (1, 80), (1.5, 95), (2, 105), (2.5, 80)):
-            s.note(3, 48 if beat == 0 else 52, b0 + beat, 0.4, vel)
-        if bar % 4 == 0:
-            s.note(4, root + 36, b0, 6, 90)
-            s.note(DRUMS, CRASH, b0, 2, 95)
-        if bar % 8 == 7:
-            for k in range(6):
-                s.note(3, 52, b0 + k * 0.5, 0.25, 80 + 7 * k)
-    return s
-
-
-# The theme the choir sings in Rage: (note, beats), two bars per line. Our own melody.
-THEME = [
-    [("A4", 2), ("D5", 1), ("F5", 1.5), ("E5", 0.5), ("D5", 1)],
-    [("F5", 2), ("D5", 1), ("C5", 1), ("D5", 2)],
-    [("Bb4", 2), ("D5", 1), ("G5", 2), ("F5", 1)],
-    [("E5", 2), ("C#5", 1), ("A4", 3)],
-    [("A4", 1), ("D5", 1), ("F5", 1), ("A5", 2), ("G5", 1)],
-    [("G5", 2), ("Eb5", 1), ("Bb4", 3)],
-    [("D5", 1), ("Bb4", 1), ("G4", 1), ("Bb4", 1), ("D5", 1), ("G5", 1)],
-    [("E5", 2), ("G5", 1), ("C#5", 2), ("A4", 1)],
-]
-
-
-def harmony_below(pitch, tones):
-    """The nearest chord tone below a melody note (for the altos)."""
-    candidates = [t + 12 * k for t in tones for k in range(-2, 4) if t + 12 * k < pitch - 2]
-    return max(candidates) if candidates else pitch - 4
-
-
-def rage():
-    s = Score(BEAT, BARS, seed=3)
-    s.program(0, "choir", 115)
-    s.program(1, "violin", 95)
-    s.program(2, "organ", 70)
-    s.program(3, "timpani", 110)
-    s.program(4, "strings", 90)
-    s.program(DRUMS, "taiko", 100)
-    for line_index, line in enumerate(THEME):
-        beat = line_index * 6
-        root, tones = chord_at(line_index * 2)
-        for name, length in line:
-            pitch = midi(name)
-            s.note(0, pitch, beat, length * 0.95, 105)                     # sopranos
-            s.note(0, harmony_below(pitch, tones), beat, length * 0.95, 92)  # altos
-            s.note(1, pitch + 12, beat, length * 0.95, 85)                 # violins, an octave up
-            beat += length
-        b0 = line_index * 6
-        for t in tones[:3]:
-            s.note(0, t, b0, 5.9, 88)        # tenors and basses hold the chord
-            s.note(2, t, b0, 5.9, 85)        # the organ under them
-        s.note(2, root, b0, 5.9, 90)
-        for k in range(12):                  # low strings in driving eighths
-            s.note(4, root + 12 + (7 if k % 3 == 2 else 0), b0 + k * 0.5, 0.45, 95 if k % 6 == 0 else 75)
-        for k in range(6):                   # timpani on every beat
-            s.note(3, root + 12 if root + 12 <= 57 else root, b0 + k, 0.9, 110 if k % 3 == 0 else 85)
-        s.note(DRUMS, CRASH if line_index % 2 == 0 else GONG, b0, 3, 100)
-    return s
-
-
-# ---- The menus ----
-
-MENU_BPM = 66
-MENU_CELLO = [
-    [("A3", 3), ("D4", 3)], [("F4", 4), ("D4", 2)], [("D4", 3), ("Bb3", 3)], [("C#4", 4), ("E4", 2)],
-    [("F4", 3), ("A4", 3)], [("G4", 4), ("Bb3", 2)], [("Bb3", 3), ("D4", 3)], [("C#4", 6)],
-]
-
-
-def menu():
-    s = Score(60.0 / MENU_BPM, BARS, seed=4)
-    s.program(0, "harp", 95)
-    s.program(1, "cello", 100)
-    s.program(2, "oohs", 70)
-    s.program(3, "organ", 50)
-    for bar in range(BARS):
-        b0 = bar * 3
-        root, tones = chord_at(bar)
-        arp = [tones[0] + 12, tones[1] + 12, tones[2] + 12, tones[0] + 24, tones[2] + 12, tones[1] + 12]
-        for e, pitch in enumerate(arp):
-            s.note(0, pitch, b0 + e * 0.5, 2.0, 70 if e else 82)
-        if bar % 2 == 0:
-            s.note(3, root + 12, b0, 6, 60)
-            if bar % 4 == 0:
-                for t in tones[:3]:
-                    s.note(2, t + 12, b0, 6, 50)
-    beat = 0.0
-    for line in MENU_CELLO:
-        for name, length in line:
-            s.note(1, midi(name), beat, length * 0.97, 78)
-            beat += length
-    return s
+        handle.writeframes(data.tobytes())
+    os.replace(path + ".part", path)
 
 
 def main():
-    if not os.path.exists(SOUNDFONT):
-        raise SystemExit(f"missing {SOUNDFONT}: run Tools/audio/get_soundfont.sh")
-    render(base(), "S_Music_Base")
-    render(boss(), "S_Music_Boss")
-    render(rage(), "S_Music_Rage")
-    render(menu(), "S_Music_Menu")
+    with open(os.path.join(lmms_song.LIBS, "GunParry-orchestra.json"), encoding="utf-8") as handle:
+        report = {int(k): v for k, v in json.load(handle).items()}
+    score.LEVELS.update({k: v["level_db"] for k, v in report.items()})
+    ranges = {k: (v["low"], v["high"]) for k, v in report.items()}
+    pieces = {"Fight": score.fight(), "Menu": score.menu()}
+    for title, piece in pieces.items():
+        notes = sum(len(part["notes"]) for part in piece.parts)
+        print(f"{title}: {len(piece.parts)} parts, {notes} notes, {piece.song.bars * piece.song.beats * 60 / piece.song.bpm:.2f} s")
+        for problem in proofread(piece, ranges):
+            print("  " + problem)
+    if "--check" in sys.argv:
+        return
+    os.makedirs(PROJECTS, exist_ok=True)
+    os.makedirs(WORK, exist_ok=True)
+    run = lmms_song.unpack(WORK)
+    layers, table = {}, {}
+    with tempfile.TemporaryDirectory(prefix="gunparry-music-") as temp:
+        jobs = []
+        for title, piece in pieces.items():
+            song = piece.finish()
+            song.save(os.path.join(PROJECTS, f"GunParry-{title}.mmp"))
+            jobs += [(piece, track, os.path.join(temp, f"{title}{number}")) for number, track in enumerate(song.tracks)]
+
+        def play(job):
+            """One part alone. The mix is a plain sum (no compressor), so the parts add up to the whole."""
+            number, (piece, track, path) = job
+            piece.song.save(path + ".mmp", track)
+            lmms_song.render(run, path + ".mmp", path + ".wav", WORK, number)
+            with heavy:  # reading and measuring takes most memory: two at a time
+                y, left = loop(read_float(path + ".wav"), piece.song)
+                levels = loudness_by_section(y, len(piece.sections))
+            os.remove(path + ".wav")
+            with adding:  # added up at once: fifty-odd parts would not fit in memory together
+                if track.layer in layers:
+                    layers[track.layer][0] += y
+                    layers[track.layer][1] = max(left, layers[track.layer][1])
+                else:
+                    layers[track.layer] = [y, left]
+                table.setdefault(track.layer, {})[track.name] = levels
+        adding, heavy = threading.Lock(), threading.Semaphore(2)
+        with ThreadPoolExecutor(6) as pool:
+            list(pool.map(play, enumerate(jobs)))
+    for layer, (x, left) in layers.items():
+        before = loudness(x)
+        gain = MASTER[layer] - before
+        for _ in range(3):  # limiting takes a little loudness away: put it back
+            y, most, share = limit(x * 10 ** (gain / 20), CEILING)
+            gain += MASTER[layer] - loudness(y)
+        write_wav(os.path.join(OUT, f"S_Music_{layer}.wav"), y)
+        print(f"S_Music_{layer}: {len(y) / RATE:.3f} s, {before:.1f} LUFS from LMMS, now {loudness(y):.1f}, peak {20 * np.log10(np.abs(y).max()):.1f} dB, "
+              f"limiter at most {most:.1f} dB and over 1 dB {100 * share:.1f}% of the time, echo left at the very end {left:.0f} dB")
+        whole = loudness_by_section(x, len(next(iter(table[layer].values()))))
+        print(f"  {'level in LUFS, by section':34s}" + "".join(f"{v:7.1f}" for v in whole))
+        for name_, levels in table[layer].items():
+            print(f"  {name_:34s}" + "".join(f"{v - w:7.1f}" if v > -60 else "      ." for v, w in zip(levels, whole)))
 
 
 if __name__ == "__main__":

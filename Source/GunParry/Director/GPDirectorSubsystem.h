@@ -44,6 +44,8 @@ public:
 	/** Starts a run (or the onboarding first). Clears every Shadow and projectile. */
 	void StartRun(bool bWithOnboarding);
 	/** Stops everything (title screen, death). */
+	/** Sends every Shadow and shot away: before a run, and when the title comes back. */
+	void ClearArena();
 	void SetPaused(bool bInPaused) { bPaused = bInPaused; }
 
 	bool TryTakeSlot(AGPShadow* Shadow, double Now);

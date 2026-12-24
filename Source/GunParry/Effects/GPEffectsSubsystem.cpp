@@ -15,6 +15,11 @@ namespace
 {
 	constexpr double EffectsStreakTime = 0.35; // seconds from the Shadow to the player
 	constexpr float EffectsStreakSize = 70.f;
+	constexpr double EffectsMarkLife = 9.0;    // seconds a mark stays ...
+	constexpr double EffectsMarkDry = 1.0;     // ... the last of them drying up
+	constexpr float EffectsMarkSpread = 0.05f; // seconds for the blot to spread as it lands
+	constexpr float EffectsTracerSpeed = 16000.f; // cm/s: a few frames across the arena
+	constexpr float EffectsTracerLength = 260.f;
 }
 
 bool UGPEffectsSubsystem::ShouldCreateSubsystem(UObject* Outer) const
@@ -39,12 +44,14 @@ void UGPEffectsSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	VisualActor->SetRootComponent(Root);
 	Root->RegisterComponent();
 	UStaticMesh* Plane = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/GunParry/Look/M_Effect.M_Effect"));
-	for (int32 Index = 0; Index < PoolSize; ++Index)
+	UMaterialInterface* Flat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/GunParry/Look/M_Swatch_Unlit.M_Swatch_Unlit"));
+	const auto MakeVisual = [this, Root](UStaticMesh* Mesh, UMaterialInterface* Look)
 	{
 		UStaticMeshComponent* Card = NewObject<UStaticMeshComponent>(VisualActor);
-		Card->SetStaticMesh(Plane);
-		Card->SetMaterial(0, Material);
+		Card->SetStaticMesh(Mesh);
+		Card->SetMaterial(0, Look);
 		Card->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Card->SetCastShadow(false);
 		Card->SetupAttachment(Root);
@@ -53,7 +60,30 @@ void UGPEffectsSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		Card->SetUsingAbsoluteScale(true);
 		Card->RegisterComponent();
 		Card->SetVisibility(false);
-		Visuals.Add(Card);
+		return Card;
+	};
+	for (int32 Index = 0; Index < PoolSize; ++Index)
+	{
+		Visuals.Add(MakeVisual(Plane, Material));
+	}
+	Marks.SetNum(MarkPool);
+	for (int32 Index = 0; Index < MarkPool; ++Index)
+	{
+		// The fullest frame of the ink splash, in ink.
+		UStaticMeshComponent* Blot = MakeVisual(Plane, Material);
+		Blot->SetCustomPrimitiveDataFloat(0, static_cast<float>(GP::EPaletteColor::Ink));
+		Blot->SetCustomPrimitiveDataFloat(1, 1.f);
+		Blot->SetCustomPrimitiveDataFloat(2, static_cast<float>(EGPEffect::InkSplash));
+		Blot->SetCustomPrimitiveDataFloat(3, 3.f);
+		MarkVisuals.Add(Blot);
+	}
+	Tracers.SetNum(TracerPool);
+	for (int32 Index = 0; Index < TracerPool; ++Index)
+	{
+		UStaticMeshComponent* Dash = MakeVisual(Cube, Flat);
+		Dash->SetCustomPrimitiveDataFloat(0, static_cast<float>(GP::EPaletteColor::Chalk));
+		Dash->SetCustomPrimitiveDataFloat(1, 4.f);
+		TracerVisuals.Add(Dash);
 	}
 }
 
@@ -112,8 +142,94 @@ void UGPEffectsSubsystem::Streak(const FVector& From, GP::EPaletteColor Color, f
 	}
 }
 
+void UGPEffectsSubsystem::Mark(const FVector& Location, const FVector& Normal, float Size)
+{
+	if (!MarkVisuals.IsValidIndex(NextMark))
+	{
+		return;
+	}
+	const FVector Out = Normal.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+	FMark& M = Marks[NextMark];
+	M.bActive = true;
+	M.Start = GetWorld()->GetTimeSeconds();
+	M.Size = Size * FMath::FRandRange(0.8f, 1.25f);
+	// Flat on the surface, turned at random; each a hair further out than the last, so overlapping
+	// marks never fight for the same depth.
+	const FQuat Spin(Out, FMath::FRandRange(0.f, UE_TWO_PI));
+	MarkVisuals[NextMark]->SetWorldLocationAndRotation(Location + Out * (0.4f + 0.02f * NextMark), Spin * FRotationMatrix::MakeFromZ(Out).ToQuat());
+	NextMark = (NextMark + 1) % MarkPool;
+}
+
+void UGPEffectsSubsystem::Tracer(const FVector& From, const FVector& To, float Width)
+{
+	// Point blank there is nothing to see it cross.
+	if (!TracerVisuals.IsValidIndex(NextTracer) || FVector::DistSquared(From, To) < FMath::Square(200.f))
+	{
+		return;
+	}
+	Tracers[NextTracer] = {true, GetWorld()->GetTimeSeconds(), From, To, Width};
+	TracerVisuals[NextTracer]->SetWorldRotation((To - From).Rotation());
+	NextTracer = (NextTracer + 1) % TracerPool;
+}
+
+void UGPEffectsSubsystem::TickMarks(double Now)
+{
+	for (int32 Index = 0; Index < Marks.Num(); ++Index)
+	{
+		FMark& M = Marks[Index];
+		if (!M.bActive)
+		{
+			continue;
+		}
+		const double Age = Now - M.Start;
+		M.bActive = Age < EffectsMarkLife;
+		MarkVisuals[Index]->SetVisibility(M.bActive);
+		if (M.bActive)
+		{
+			const float Spread = FMath::Clamp(static_cast<float>(Age) / EffectsMarkSpread, 0.35f, 1.f);
+			const float Dry = FMath::Clamp(static_cast<float>((EffectsMarkLife - Age) / EffectsMarkDry), 0.f, 1.f);
+			MarkVisuals[Index]->SetWorldScale3D(FVector(FMath::Max(0.001f, M.Size * Spread * Dry / 100.f)));
+		}
+	}
+}
+
+void UGPEffectsSubsystem::TickTracers(double Now)
+{
+	for (int32 Index = 0; Index < Tracers.Num(); ++Index)
+	{
+		FTracer& T = Tracers[Index];
+		if (!T.bActive)
+		{
+			continue;
+		}
+		const float Total = static_cast<float>(FVector::Dist(T.From, T.To));
+		// The head starts a dash's length out, so even its first frame shows a full dash.
+		const float Head = EffectsTracerLength + static_cast<float>(Now - T.Start) * EffectsTracerSpeed;
+		const float Tail = Head - EffectsTracerLength;
+		T.bActive = Tail < Total;
+		TracerVisuals[Index]->SetVisibility(T.bActive);
+		if (T.bActive)
+		{
+			const float Near = FMath::Max(12.f, Tail); // just clear of the fingertip
+			const float Far = FMath::Max(Near + 1.f, FMath::Min(Head, Total));
+			TracerVisuals[Index]->SetWorldLocation(T.From + (T.To - T.From) / Total * ((Near + Far) * 0.5f));
+			TracerVisuals[Index]->SetWorldScale3D(FVector((Far - Near) / 100.f, T.Width / 100.f, T.Width / 100.f));
+		}
+	}
+}
+
 void UGPEffectsSubsystem::Clear()
 {
+	for (int32 Index = 0; Index < Marks.Num(); ++Index)
+	{
+		Marks[Index].bActive = false;
+		MarkVisuals[Index]->SetVisibility(false);
+	}
+	for (int32 Index = 0; Index < Tracers.Num(); ++Index)
+	{
+		Tracers[Index].bActive = false;
+		TracerVisuals[Index]->SetVisibility(false);
+	}
 	for (int32 Index = 0; Index < Cards.Num(); ++Index)
 	{
 		Cards[Index].bActive = false;
@@ -149,6 +265,8 @@ bool UGPEffectsSubsystem::GetView(FVector& OutLocation, FRotator& OutRotation) c
 void UGPEffectsSubsystem::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	TickMarks(GetWorld()->GetTimeSeconds());
+	TickTracers(GetWorld()->GetTimeSeconds());
 	FVector View;
 	FRotator ViewRotation;
 	if (!GetView(View, ViewRotation))
