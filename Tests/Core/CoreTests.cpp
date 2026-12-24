@@ -1,11 +1,13 @@
 // Copyright 2026-2027 Cinqic. All rights reserved.
 // Engine-free tests of Source/GunParry/GPCore. Run with Tests/Core/run.sh.
 #include "GPAchievements.h"
+#include "GPAttacks.h"
 #include "GPBindings.h"
 #include "GPDisplay.h"
 #include "GPDefend.h"
 #include "GPFeel.h"
 #include "GPGait.h"
+#include "GPGuard.h"
 #include "GPMotion.h"
 #include "GPPalette.h"
 #include "GPRules.h"
@@ -20,6 +22,7 @@
 #include <fstream>
 #include <map>
 #include <regex>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -69,7 +72,9 @@ namespace
 		Check(Near(ShadowHealthMultiplier(11, P, After, M), 1.04), "+4% at wave 11");
 		Check(Near(ShadowHealthMultiplier(35, P, After, M), 2.0), "+100% at wave 35");
 		Check(Near(ShadowHealthMultiplier(60, P, After, M), 2.0), "health scaling caps at +100%");
-		Check(BossHealth(Defaults::BossHealth, Defaults::BossHealthPerEarlierBoss, 2) == 1000, "third Boss has 1000 HP");
+		Check(BossHealth(1000, 100, 2) == 1200, "health per earlier Boss adds up");
+		Check(BossHealth(Defaults::BossHealth, Defaults::BossHealthPerEarlierBoss, 2) == Defaults::BossHealth, "later Bosses do more, not take more");
+		Check(Defaults::BossHealth >= 4 * (Defaults::CannonDamage + 5 * Defaults::BodyDamage), "a Boss lasts for at least four parries and their openings, so its moves are seen");
 		Check(BossPoints(Defaults::ScoreBoss, Defaults::ScoreBossPerEarlier, 1) == 1250, "second Boss is worth 1250");
 		Check(RulesetVersion >= 1, "ruleset version is set");
 	}
@@ -798,6 +803,197 @@ namespace
 		Check(Near(Made("side"), SideSpeed), "the sidestep is made at SideSpeed");
 		Check(Near(Made("back"), BackSpeed), "the backpedal is made at BackSpeed");
 	}
+	void TestAttacks()
+	{
+		using namespace GP::Attacks;
+		namespace D = GP::Defaults;
+		// The Boss's list, as Shadows/GPShadow.cpp builds it.
+		const FAttack List[] = {
+			{0.0, 1600.0, D::BossShotWeight, 0.0, 1, 1, 0},
+			{0.0, 2600.0, D::BossShotWeight, 0.0, 2, 2, 0},
+			{0.0, D::BossLungeRange, D::BossLungeWeight, D::BossLungeCooldown, 1, 2, 0},
+			{D::BossHeldMinRange, 2600.0, D::BossHeldWeight, D::BossHeldCooldown, 1, 2, 1},
+			{D::BossSweepMinRange, D::BossSweepMaxRange, D::BossSweepWeight, D::BossSweepCooldown, 2, 2, 0}};
+		constexpr int Count = 5;
+		enum { Shot, Twin, Lunge, Held, Sweep };
+
+		// One made-up fight: the player drifts in and out, and the Boss turns at half time.
+		const auto Fight = [&List](std::uint64_t Seed)
+		{
+			FChooser Chooser;
+			Chooser.Reset(Seed);
+			std::vector<int> Made;
+			for (int Index = 0; Index < 60; ++Index)
+			{
+				const double Distance = 700.0 + 600.0 * std::sin(Index * 0.7);
+				Made.push_back(Chooser.Choose(List, Count, Distance, Index < 30 ? 1 : 2, Index * 2.4));
+			}
+			return Made;
+		};
+		Check(Fight(3) == Fight(3), "the same Boss in the same fight makes the same attacks");
+		Check(Fight(3) != Fight(4), "another Boss makes others");
+
+		bool bOpens = true, bPhase = true, bRange = true, bRest = true, bAlways = true;
+		int Seen[Count] = {};
+		for (std::uint64_t Seed = 0; Seed < 500; ++Seed)
+		{
+			const std::vector<int> Made = Fight(Seed);
+			double Last[Count] = {-100.0, -100.0, -100.0, -100.0, -100.0};
+			bOpens = bOpens && Made[0] != Held;
+			for (int Index = 0; Index < static_cast<int>(Made.size()); ++Index)
+			{
+				const int Choice = Made[static_cast<std::size_t>(Index)];
+				bAlways = bAlways && Choice >= 0;
+				if (Choice < 0)
+				{
+					continue;
+				}
+				const double Distance = 700.0 + 600.0 * std::sin(Index * 0.7);
+				const int Phase = Index < 30 ? 1 : 2;
+				++Seen[Choice];
+				bPhase = bPhase && Phase >= List[Choice].FirstPhase && Phase <= List[Choice].LastPhase;
+				bRange = bRange && Distance >= List[Choice].MinRange && Distance <= List[Choice].MaxRange;
+				bRest = bRest && Index * 2.4 - Last[Choice] >= List[Choice].Cooldown - 1e-9;
+				Last[Choice] = Index * 2.4;
+			}
+		}
+		Check(bAlways, "in range, the Boss always has an attack");
+		Check(bOpens, "the held shot is never a Boss's first attack");
+		Check(bPhase, "every attack keeps to its phase");
+		Check(bRange, "every attack keeps to its range");
+		Check(bRest, "every attack rests for its cooldown");
+		Check(Seen[Shot] > 0 && Seen[Twin] > 0 && Seen[Lunge] > 0 && Seen[Held] > 0 && Seen[Sweep] > 0, "every attack is used");
+		Check(Seen[Shot] > Seen[Held] && Seen[Twin] > Seen[Sweep], "the plain shots stay the most common");
+
+		// No luck: at mid range in phase two, every Boss shows every attack that fits within eight.
+		bool bAll = true;
+		for (std::uint64_t Seed = 0; Seed < 2000; ++Seed)
+		{
+			FChooser Chooser;
+			Chooser.Reset(Seed);
+			std::set<int> Shown;
+			for (int Index = 0; Index < 8; ++Index)
+			{
+				Shown.insert(Chooser.Choose(List, Count, 1200.0, 2, Index * 2.65));
+			}
+			bAll = bAll && Shown.count(Twin) && Shown.count(Held) && Shown.count(Sweep);
+		}
+		Check(bAll, "no Boss leaves an attack out by luck");
+
+		// Linked attacks: the second half follows, unless the first is parried or too long has passed.
+		{
+			FChooser Chooser;
+			Chooser.Reset(7);
+			Chooser.Queue(Shot, 1.5);
+			Check(Chooser.AnyFits(List, Count, 5000.0, 2, 1.0) && Chooser.Choose(List, Count, 1200.0, 2, 1.0) == Shot, "a linked attack comes next, whatever its phase");
+			Check(!Chooser.HasQueued(1.1), "and only once");
+			Chooser.Queue(Shot, 3.0);
+			Chooser.Cancel();
+			Check(Chooser.Choose(List, Count, 1200.0, 2, 2.0) != Shot, "a parry breaks the link");
+			Chooser.Queue(Shot, 3.0);
+			Check(Chooser.Choose(List, Count, 1200.0, 2, 9.0) != Shot, "a link does not wait for ever");
+		}
+
+		// Weights hold: at arm's length, first attack, the lunge against the plain shot is 5 to 3.
+		int Lunges = 0;
+		for (std::uint64_t Seed = 0; Seed < 20000; ++Seed)
+		{
+			FChooser Chooser;
+			Chooser.Reset(Seed);
+			Lunges += Chooser.Choose(List, Count, 300.0, 1, 0.0) == Lunge ? 1 : 0;
+		}
+		const double Share = D::BossLungeWeight / (D::BossLungeWeight + D::BossShotWeight);
+		Check(std::fabs(Lunges / 20000.0 - Share) < 0.015, "attacks come in proportion to their weights");
+
+		FChooser Empty;
+		Empty.Reset(1);
+		Check(Empty.Choose(List, Count, 5000.0, 1, 0.0) == -1 && Empty.GetMade() == 0, "out of range nothing is chosen, and the order is not used up");
+		Check(!Empty.AnyFits(List, Count, 5000.0, 1, 0.0) && Empty.AnyFits(List, Count, 1000.0, 1, 0.0), "AnyFits agrees");
+
+		// Fairness. The held shot: a parry pressed as the plain shot would have come has closed again
+		// before the slug leaves, and there is time to recover and press again.
+		Check(D::BossHeldWindUp > D::BossP1WindUp + D::ParryWindow + D::Recovery, "an early parry misses the held shot, but there is time for a second");
+		// The lunge: where a player running at Speed away (or sideways) ends up from the Boss at the strike.
+		const auto AtStrike = [](double Start, double Reaction, double Away, double Sideways)
+		{
+			const double Running = std::max(0.0, D::BossLungeWindUp - D::BossLungeDash - Reaction);
+			const double X = Start + Away * Running, Y = Sideways * Running;
+			const double Before = std::hypot(X, Y);
+			const double Sprung = SpringSpeed(Before, D::BossLungeRange, D::BossLungeDash) * D::BossLungeDash;
+			const double Dash = D::BossLungeDash;
+			return std::hypot(X * (1.0 - Sprung / Before) + Away * Dash, Y * (1.0 - Sprung / Before) + Sideways * Dash);
+		};
+		Check(AtStrike(D::BossLungeRange, 0.35, 0.0, 0.0) <= D::BossLungeReach && AtStrike(150.0, 0.35, 0.0, 0.0) <= D::BossLungeReach, "the lunge reaches a player who stands still");
+		Check(AtStrike(D::BossLungeRange, 0.35, D::RunSpeed, 0.0) > D::BossLungeReach && AtStrike(150.0, 0.35, D::RunSpeed, 0.0) > D::BossLungeReach, "running straight away dodges it, near or far");
+		Check(AtStrike(300.0, 0.6, 0.0, D::RunSpeed) <= D::BossLungeReach, "a late sidestep does not");
+		Check(D::BossLungeWindUp >= D::RedWindUp && D::BossLungeDash < D::BossLungeWindUp, "the lunge warns for longer than a Red Eye's");
+		// The sweep: a bounce clears it with time to spare, and no gap near enough to matter is safe by luck.
+		const double Clear = D::BossSweepHeight + 20.0 + 5.0; // the slug's top, and a little
+		const double Rise = D::BounceVelocity;
+		const double Gravity = Rise * Rise / (2.0 * 196.0); // the bounce is 196 cm high
+		const double Above = 2.0 * std::sqrt(2.0 * (196.0 - Clear) / Gravity);
+		Check(Above > 0.35, "a bounce is over the sweep for more than a third of a second");
+		const double Fan = (D::BossSweepSlugs - 1) * 0.5 * D::BossSweepSpacing;
+		Check(Fan >= 30.0 && Fan <= 60.0, "the fan is wide, but not a circle");
+		Check(2.0 * 700.0 * std::sin(D::BossSweepSpacing * 0.5 * 3.14159265 / 180.0) < 110.0, "within 7 m there is no gap to stand in");
+	}
+
+	void TestGuard()
+	{
+		using namespace GP::Guard;
+		namespace D = GP::Defaults;
+		FParams P;
+		P.Hits = D::BossGuardHits;
+		P.Memory = D::BossGuardMemory;
+		P.Raise = D::BossGuardRaise;
+		P.Time = D::BossGuardTime;
+		P.Rest = D::BossGuardRest;
+		FGuard Guard;
+		Guard.SetParams(P);
+		Guard.Reset();
+		const double Gap = 1.0 / D::FireRate;
+
+		int Landed = 0;
+		double Now = 10.0;
+		while (!Guard.Stops(Now) && Landed < 100)
+		{
+			Guard.OnHit(Now, true);
+			++Landed;
+			Now += Gap;
+		}
+		Check(Landed >= D::BossGuardHits && Landed <= D::BossGuardHits + 1, "holding the trigger raises the guard after a few hits");
+		Check(!Guard.OnHit(Now, true) && Guard.Stops(Now), "and shooting on neither breaks nor renews it");
+		const double Raised = 10.0 + (D::BossGuardHits - 1) * Gap;
+		Check(Guard.IsRaised(Raised) && !Guard.Stops(Raised + 0.1) && Guard.Stops(Raised + 0.16), "the arm takes a moment to come up");
+		Check(!Guard.IsRaised(Raised + D::BossGuardRaise + D::BossGuardTime + 0.01), "it comes down by itself");
+
+		Guard.Reset();
+		bool bUp = false;
+		for (int Index = 0; Index < 40; ++Index)
+		{
+			bUp = bUp || Guard.OnHit(20.0 + Index * (D::BossGuardMemory + 0.05), true);
+		}
+		Check(!bUp, "a patient shooter never meets it");
+		for (int Index = 0; Index < 40; ++Index)
+		{
+			bUp = bUp || Guard.OnHit(100.0 + Index * Gap, false);
+		}
+		Check(!bUp && !Guard.IsRaised(107.0), "it cannot guard while it attacks, recovers or staggers: every hit lands");
+
+		Guard.Reset();
+		for (int Index = 0; Index < D::BossGuardHits; ++Index)
+		{
+			Guard.OnHit(200.0 + Index * Gap, true);
+		}
+		Guard.Drop(201.0);
+		Check(!Guard.Stops(201.0), "attacking, a parry or a Hand Cannon drops it at once");
+		bUp = false;
+		for (double After = 0.0; After < D::BossGuardRest; After += 0.05)
+		{
+			bUp = bUp || Guard.OnHit(201.0 + After, true);
+		}
+		Check(!bUp, "and it rests before it can guard again");
+	}
 }
 
 int main(int ArgCount, char** Args)
@@ -817,6 +1013,8 @@ int main(int ArgCount, char** Args)
 	TestFeel();
 	TestMotion();
 	TestGait(Root);
+	TestAttacks();
+	TestGuard();
 	std::printf("core tests: %d checks, %d failed\n", Checks, Failures);
 	return Failures == 0 ? 0 : 1;
 }

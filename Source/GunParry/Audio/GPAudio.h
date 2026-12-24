@@ -51,6 +51,11 @@ enum class EGPSound : uint8
 	MenuConfirm, // ... a choice is made ...
 	MenuBack,    // ... or left
 	WaveBell,    // a new wave: the cracked bell, far off
+	LungeBoss,   // 1: the Boss coils to lunge: a stone drag and two heartbeats, rising
+	HeldBoss,    // 1: the Boss draws a shot in and holds it: a hum that climbs until it lets go
+	SweepBoss,   // 1: the Boss winds up the low sweep: a slab rolling faster along the floor
+	GuardBoss,   //    the Boss raises its guard ...
+	Guarded,     //    ... and a shot dies on it: a dry clack
 	Ambience,    // the Undercroft's air, looping quietly under everything
 	Count
 };

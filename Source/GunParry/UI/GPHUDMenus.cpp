@@ -11,6 +11,7 @@
 #include "Engine/Canvas.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "Player/GPCharacter.h"
 #include "Player/GPPlayerController.h"
 #include "Run/GPRunSubsystem.h"
 #include "Save/GPProfile.h"
@@ -406,6 +407,12 @@ void AGPHUD::DrawResults()
 		Type(Rows[Index].Key, X - Slide, Y + 13.f * S, 19.f * S, GPHud::Grey, EFace::Sans, 0.f, 140.f);
 		Type(Rows[Index].Value, X + 236.f * S - Slide, Y, 36.f * S, GPHud::Chalk, EFace::Display);
 		Y += 54.f * S;
+	}
+	// What ended the run, and what would have answered it.
+	const AGPCharacter* Fallen = Cast<AGPCharacter>(GetOwningPawn());
+	if (Fallen && !Fallen->GetDeathLesson().IsEmpty() && Since > 1.0)
+	{
+		Type(Fallen->GetDeathLesson(), X, H * 0.705f, 17.f * S, GPHud::Pale, EFace::Sans, 0.f, 20.f);
 	}
 	if (R.bAssisted && Since > 1.0)
 	{

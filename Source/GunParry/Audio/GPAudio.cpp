@@ -32,11 +32,15 @@ namespace
 		case EGPSound::WindUpGreen: return TEXT("GREEN EYE AIMING");
 		case EGPSound::WindUpBoss: return TEXT("BOSS WINDING UP");
 		case EGPSound::KnockBoss: return TEXT("BOSS: TWIN SHOT");
+		case EGPSound::LungeBoss: return TEXT("BOSS: LUNGE");
+		case EGPSound::HeldBoss: return TEXT("BOSS: HELD SHOT");
+		case EGPSound::SweepBoss: return TEXT("BOSS: LOW SWEEP");
 		default: break;
 		}
 		bOutThreat = false;
 		switch (Sound)
 		{
+		case EGPSound::GuardBoss: return TEXT("BOSS GUARDING");
 		case EGPSound::LowAmmo: return TEXT("LOW AMMO");
 		case EGPSound::LowHealth: return TEXT("LOW HEALTH");
 		case EGPSound::RageReady: return TEXT("RAGE READY");
@@ -69,7 +73,8 @@ namespace
 
 	bool AudioIsDanger(EGPSound Sound)
 	{
-		return Sound == EGPSound::WindUpRed || Sound == EGPSound::WindUpGreen || Sound == EGPSound::WindUpBoss || Sound == EGPSound::KnockBoss;
+		return Sound == EGPSound::WindUpRed || Sound == EGPSound::WindUpGreen || Sound == EGPSound::WindUpBoss || Sound == EGPSound::KnockBoss
+			|| Sound == EGPSound::LungeBoss || Sound == EGPSound::HeldBoss || Sound == EGPSound::SweepBoss;
 	}
 }
 
@@ -92,6 +97,11 @@ const TCHAR* UGPAudio::AssetName(EGPSound Sound)
 	case EGPSound::Hurt: return TEXT("S_Hurt");
 	case EGPSound::Reload: return TEXT("S_Reload");
 	case EGPSound::KnockBoss: return TEXT("S_KnockBoss");
+	case EGPSound::LungeBoss: return TEXT("S_LungeBoss");
+	case EGPSound::HeldBoss: return TEXT("S_HeldBoss");
+	case EGPSound::SweepBoss: return TEXT("S_SweepBoss");
+	case EGPSound::GuardBoss: return TEXT("S_GuardBoss");
+	case EGPSound::Guarded: return TEXT("S_Guarded");
 	case EGPSound::Reward: return TEXT("S_Reward");
 	case EGPSound::LowAmmo: return TEXT("S_LowAmmo");
 	case EGPSound::LowHealth: return TEXT("S_LowHealth");

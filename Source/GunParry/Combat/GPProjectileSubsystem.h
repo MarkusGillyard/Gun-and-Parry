@@ -20,6 +20,9 @@ struct FGPProjectile
 	float Radius = 15.f;
 	double Expire = 0.0;
 	bool bActive = false;
+	/** Slugs fired together (the Boss's sweep) share a number: once one meets the player, the rest pass by. */
+	uint32 Volley = 0;
+	bool bHarmless = false;
 };
 
 /**
@@ -43,7 +46,8 @@ public:
 	virtual TStatId GetStatId() const override;
 
 	/** Fires a projectile. Returns false if the pool is exhausted. */
-	bool Fire(AActor* Owner, const FVector& Start, const FVector& Velocity, int32 Damage, float Radius, float Scale);
+	bool Fire(AActor* Owner, const FVector& Start, const FVector& Velocity, int32 Damage, float Radius, float Scale, uint32 Volley = 0);
+	uint32 NewVolley() { return NextVolley++; }
 	void Clear();
 
 	int32 GetActiveCount() const;
@@ -56,5 +60,6 @@ private:
 	UPROPERTY()
 	TObjectPtr<AActor> VisualActor;
 	uint32 NextId = 1;
+	uint32 NextVolley = 1;
 	double LastTime = 0.0;
 };

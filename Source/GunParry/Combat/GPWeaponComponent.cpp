@@ -208,6 +208,13 @@ FGPShotResult UGPWeaponComponent::Trace(const FVector& AimPoint, int32 BodyDamag
 		Result.Normal = Hit.ImpactNormal;
 		return Result;
 	}
+	if (Health->Stops(bTraceIsCannon))
+	{
+		Result.bGuarded = true;
+		Result.Target = Target;
+		Result.Normal = Hit.ImpactNormal;
+		return Result;
+	}
 	Result.bHit = true;
 	Result.Target = Target;
 	Result.bHeadshot = Hit.GetComponent() && Hit.GetComponent()->ComponentHasTag(WeaponHeadTag);

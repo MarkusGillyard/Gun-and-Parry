@@ -60,7 +60,7 @@ void UGPProjectileSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	LastTime = InWorld.GetTimeSeconds();
 }
 
-bool UGPProjectileSubsystem::Fire(AActor* Owner, const FVector& Start, const FVector& Velocity, int32 Damage, float Radius, float Scale)
+bool UGPProjectileSubsystem::Fire(AActor* Owner, const FVector& Start, const FVector& Velocity, int32 Damage, float Radius, float Scale, uint32 Volley)
 {
 	for (int32 Index = 0; Index < Pool.Num(); ++Index)
 	{
@@ -77,6 +77,8 @@ bool UGPProjectileSubsystem::Fire(AActor* Owner, const FVector& Start, const FVe
 		P.Radius = Radius;
 		P.Expire = GetWorld()->GetTimeSeconds() + ProjectileLife;
 		P.bActive = true;
+		P.Volley = Volley;
+		P.bHarmless = false;
 		if (Visuals.IsValidIndex(Index))
 		{
 			Visuals[Index]->SetWorldLocation(Start);
@@ -156,7 +158,7 @@ void UGPProjectileSubsystem::Tick(float DeltaTime)
 		}
 
 		// Then the player's capsule, swept: the earliest point on this step's path within reach.
-		if (!bDone && Player && Player->IsAlive())
+		if (!bDone && !P.bHarmless && Player && Player->IsAlive())
 		{
 			const FVector Center = Player->GetActorLocation();
 			const float Reach = PlayerRadius + P.Radius;
@@ -173,6 +175,10 @@ void UGPProjectileSubsystem::Tick(float DeltaTime)
 				if (FVector::DistSquared(Point, Nearest) <= Reach * Reach)
 				{
 					const double ContactTime = StepStart + Step * Alpha;
+					for (FGPProjectile& Other : Pool)
+					{
+						Other.bHarmless = Other.bHarmless || (P.Volley != 0 && Other.Volley == P.Volley);
+					}
 					Player->ReceiveAttack(P.Owner.Get(), ContactTime, P.Damage, Point - P.Velocity.GetSafeNormal() * 1000.f);
 					bDone = true;
 					break;

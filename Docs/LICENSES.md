@@ -39,6 +39,12 @@ No motion capture is in the game yet.
   in LMMS with equalisation and reverb, and mixed into the game's music. No endorsement by the authors
   is implied.
 
+## Ideas (nothing shipped)
+
+- The Boss's attack list (range, weight, cooldown and phase for each attack, `GPCore/GPAttacks.h`)
+  follows an idea in the Open Soulslike Framework (https://github.com/lifecoder1988/open-soulslike-framework,
+  MIT). No code or asset of it is in the game or the repository.
+
 ## Planned (to be recorded here when they are added)
 
 | Component | Source | License | Credit |

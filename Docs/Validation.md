@@ -731,3 +731,33 @@ release itself (Shipping, 1920 x 1080, cap 120): a 40 s bot fight, exit 0, 4,560
 layers in step. The title theme plays, and the Credits page fits. GPU median 4.72 ms, p99 5.44 ms.
 That median is higher than the 3.50 ms noted for 0.13.0, but the 0.13.0 release run right beside it
 also gave 4.72 ms: the card was running at a lower clock, and the drawing did not change.
+
+## 0.15.0: the Boss is a skill check (2026-12-24)
+
+Markus's brief: the Boss must test mastery (parrying, positioning, movement, resources, timing), not be
+a Shadow with more health, damage or aggression. It must stay fair and learnable.
+
+All of this is from the editor build, 1280 x 720 offscreen, cap 120, unless noted. The bots aim perfectly
+and never tire: they show that the rules work, not how hard or how fair the fight feels.
+
+| Check | How | Result |
+|---|---|---|
+| Rules | `Tests/Core/run.sh` | 371 checks, 0 failed. New: the attack list, linked attacks, the guard. |
+| Engine tests | `Tools/ue.sh run_tests` | 10 of 10 pass. New: every Shadow clip and sound exists, and the lunge, held shot and sweep warnings last as long as their wind-ups. |
+| It rewards playing well | wave 5, three bots | One that answers each move properly: Boss dead in 12.0 s. One that misses every third parry: 12.9 s, 7 hits taken. One that sprays and presses Defend at nothing: **died to the Boss in all three runs**; at the old 800 health it won in 10 s. The first two are close together: both aim perfectly, so this separates careless play from sound play, not good from great. |
+| Each move | the Boss limited to one attack | Lunge: 4 of 4 parried, starts from 447 cm or nearer. Held shot: 8 thrown, 8 parried. Sweep: 5 thrown. |
+| Every fight asks for a bounce | logs of three fights | The second half opened with the sweep each time. Before that was added, a wave 10 Boss died without using it. |
+| Linked attacks | a bot that does not parry, links on | Each sweep led into a shot 1.2 s later (0.3 s, then its wind-up). Parried lunges never led on. |
+| The same Boss after a retry | the same bot, wave 5, three fights in a row | The same attacks in the same order each time. 5 waves from wave 1 replayed, 0 differ. |
+| Motion | the motion check in every fight | 0 pops in the last run of each. Two were reported on the way: one frozen reload starting again after a hit-stop, one retry. Both are meant, and are now marked so. |
+| Frame rate | wave 10, 1920 x 1080, 45 s, with sound | 5,161 frames, none over 50 ms. |
+| Clipping | the same fight, recorded | Peaks at -0.7 dB; no sample at full scale. |
+| Looks | captures of each wind-up, the sweep's slugs, the guard, the results page | Each wind-up has its own outline. The Boss bar turns white in the guard. The lesson line fits. |
+
+Fault found on the way: the twin shot's warning, meant to be two knocks, had only ever played one. The
+second was cut off when the sound was generated. Fixed.
+
+**Needs a person** (`Docs/Playtest.md`): whether the held shot is fair or cheap, whether the guard makes
+you wait or only slows the fight, whether players think of bouncing, whether the warnings can be told
+apart by ear, and whether 1,300 health is right. No bot can answer these. Rage still ends the fight
+quickly: the Hand Cannon goes through the guard by design.

@@ -28,7 +28,7 @@ OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file_
 # Loudness by role (RMS dBFS): the wind-ups and the parry speak loudest, the bounce stays gentle
 # for its 500th time (section 15's mixing order). Peaks above -1 dBFS are softly limited.
 LOUDNESS = {
-    "S_WindUpRed": -12, "S_WindUpGreen": -13, "S_WindUpBoss": -12, "S_KnockBoss": -13,
+    "S_WindUpRed": -12, "S_WindUpGreen": -13, "S_WindUpBoss": -12, "S_KnockBoss": -13, "S_LungeBoss": -12, "S_HeldBoss": -14, "S_SweepBoss": -12, "S_GuardBoss": -14, "S_Guarded": -16,
     "S_ParryRing": -13, "S_Cannon": -12, "S_FingerShot": -15, "S_PewShot": -15, "S_PewCannon": -13,
     "S_Block": -16, "S_InkBurst": -16, "S_Reward": -19, "S_Bounce": -19, "S_Hurt": -15,
     "S_Reload": -21, "S_RageOn": -12, "S_RageOff": -16, "S_EnemyShot": -17,
@@ -205,7 +205,8 @@ def sounds(rng):
         tone = mul(partials(k, [(pitch, 1.0, 0.05), (pitch * 2.3, 0.4, 0.03)]), env(k, 0.0005, 0.06))
         thock = mul(biquad(noise(rng, k), "bp", pitch * 3, 2.5), env(k, 0.0005, 0.015))
         return [a + 0.8 * b for a, b in zip(tone, thock)]
-    write("S_KnockBoss", pad(mix((knock(190), 1.0, 0), (knock(142), 1.0, 0.22)), 0.5))
+    # Padded first: mix() is as long as its longest part, and until 0.15.0 that cut the second knock off.
+    write("S_KnockBoss", mix((pad(knock(190), 0.5), 1.0, 0), (knock(142), 1.0, 0.22)))
 
     # An enemy bolt or slug leaves the hand: a short whoosh.
     c = n(0.28)
@@ -426,6 +427,64 @@ def menus_and_place():
         for i, s in enumerate(echo(drop, [(0.13, 0.4, 1800), (0.29, 0.26, 1300), (0.47, 0.15, 900), (0.7, 0.08, 700)], 1.4)):
             air[(n(at) + i) % length] += s * gain * 0.10
     write("S_Ambience", air, peak_db=-14.0)
+
+    # The Boss's other two attacks. Each has its own seed, so nothing above changes.
+    # The lunge: stone dragged under a great weight, rising for as long as the coil (0.5 s), over two
+    # heartbeats; then the rush of the spring, which stops dead as the blow lands (0.7 s).
+    lrng = random.Random(1501)
+    c = n(0.7)
+    coil = n(0.5)
+    drag = biquad(noise(lrng, c), "bp", 260, 1.4, freq_end=900)
+    teeth = [0.3 + 0.7 * abs(math.sin(TAU * (11 + 14 * i / c) * i / RATE)) for i in range(c)]
+    drag = [d * r * ((0.2 + 0.8 * (i / coil) ** 1.4) if i < coil else max(0.0, 1 - (i - coil) / n(0.05))) for i, (d, r) in enumerate(zip(drag, teeth))]
+    beat = mul(sweep_sine(n(0.16), 96, 44), env(n(0.16), 0.002, 0.05))
+    rush = biquad(noise(lrng, n(0.2)), "bp", 500, 0.9, freq_end=3000)
+    rush = [r * (i / len(rush)) ** 1.5 * min(1.0, (len(rush) - i) / n(0.008)) for i, r in enumerate(rush)]
+    write("S_LungeBoss", mix((drag, 1.0, 0), (beat, 1.1, 0.0), (beat, 1.3, 0.24), (rush, 0.9, 0.5)))
+
+    # The held shot: a hum with a beat in it that climbs a fifth and quickens for as long as it holds
+    # (1.25 s), then cuts out: the silence is the shot leaving. No bell and no knock, so it cannot be
+    # taken for the other two.
+    hrng = random.Random(1502)
+    c = n(1.25)
+    hum, phase, pulse = [], 0.0, 0.0
+    for i in range(c):
+        x = i / c
+        phase += TAU * 147.0 * 2 ** (x ** 1.5 * 7 / 12) / RATE
+        pulse += TAU * (5.0 + 13.0 * x * x) / RATE
+        tone = math.sin(phase) + 0.45 * math.sin(2.005 * phase) + 0.30 * math.sin(3.01 * phase) * x + 0.18 * math.sin(4.98 * phase) * x * x
+        level = min(1.0, i / n(0.03)) * (0.35 + 0.65 * x) * min(1.0, (c - i) / n(0.012))
+        hum.append(tone * level * (0.72 + 0.28 * math.sin(pulse)))
+    air_in = biquad(noise(hrng, c), "bp", 900, 2.0, freq_end=2600)
+    write("S_HeldBoss", mix((hum, 1.0, 0), ([a * (i / c) ** 2 * min(1.0, (c - i) / n(0.012)) for i, a in enumerate(air_in)], 0.35, 0)))
+
+    # The low sweep: something heavy rolling along the floor, faster and faster (0.9 s), under a breath
+    # that opens out as it swings. Low and broken up, where the held shot is a clear climbing note.
+    srng = random.Random(1503)
+    c = n(0.9)
+    roll, phase = [], 0.0
+    grind = biquad(noise(srng, c), "bp", 180, 1.1, freq_end=420)
+    for i in range(c):
+        x = i / c
+        phase += (7.0 + 19.0 * x * x) / RATE  # knocks a second
+        knock_at = phase % 1.0
+        thump = math.exp(-knock_at * 7.0) * math.sin(TAU * 62.0 * knock_at / (7.0 + 19.0 * x * x))
+        roll.append((0.9 * grind[i] * (0.4 + 0.6 * math.exp(-knock_at * 3.0)) + 0.8 * thump) * (0.3 + 0.7 * x) * min(1.0, i / n(0.01)) * min(1.0, (c - i) / n(0.02)))
+    swing = biquad(noise(srng, n(0.3)), "bp", 420, 1.0, freq_end=2200)
+    swing = [w * (i / len(swing)) ** 2 * min(1.0, (len(swing) - i) / n(0.02)) for i, w in enumerate(swing)]
+    write("S_SweepBoss", mix((roll, 1.0, 0), (swing, 0.55, 0.6)))
+
+    # The guard goes up: a slab set down. And what a shot does to it: a dry, dead clack with no ring, so
+    # it is never mistaken for a hit or a parry.
+    grng = random.Random(1504)
+    c = n(0.3)
+    slab = mul(partials(c, [(118, 1.0, 0.06), (187, 0.6, 0.045), (331, 0.3, 0.03)]), env(c, 0.001, 0.09))
+    face = mul(biquad(noise(grng, c), "bp", 900, 1.2), env(c, 0.0005, 0.02))
+    write("S_GuardBoss", mix((slab, 1.0, 0), (face, 0.8, 0)))
+    c = n(0.12)
+    clack = mul(partials(c, [(640, 1.0, 0.012), (1010, 0.7, 0.009), (1730, 0.4, 0.006)]), env(c, 0.0003, 0.02))
+    dust = mul(biquad(noise(grng, c), "bp", 2400, 1.4), env(c, 0.0003, 0.012))
+    write("S_Guarded", mix((clack, 1.0, 0), (dust, 0.7, 0)))
 
 
 def main():

@@ -37,7 +37,9 @@ namespace
 		TEXT("Idle"), TEXT("Run"), TEXT("WindUpRed"), TEXT("LungeRed"), TEXT("WindUpGreen"), TEXT("Shoot"),
 		TEXT("WindUpBoss"), TEXT("WindUpBossTwin"), TEXT("Stagger"), TEXT("Defend"), TEXT("Point"),
 		TEXT("Reload"), TEXT("Death"), TEXT("Transition"), TEXT("Bounce"), TEXT("StrafeLeft"), TEXT("StrafeRight"), TEXT("RunShoot"),
-		TEXT("Parry"), TEXT("Hurt"), TEXT("Backpedal"), TEXT("BackpedalShoot"), TEXT("StrafeLeftShoot"), TEXT("StrafeRightShoot")};
+		TEXT("Parry"), TEXT("Hurt"), TEXT("Backpedal"), TEXT("BackpedalShoot"), TEXT("StrafeLeftShoot"), TEXT("StrafeRightShoot"),
+		TEXT("WindUpBossLunge"), TEXT("LungeBoss"), TEXT("WindUpBossHeld"),
+		TEXT("WindUpBossSweep"), TEXT("SweepBoss"), TEXT("GuardBoss")};
 	static_assert(UE_ARRAY_COUNT(LookClipNames) == static_cast<int32>(EGPClip::Count), "one name per clip");
 
 	/**
@@ -49,10 +51,11 @@ namespace
 	{
 		switch (Clip)
 		{
-		case EGPClip::LungeRed: case EGPClip::Shoot: case EGPClip::Parry: return 0.04f;
-		case EGPClip::Hurt: case EGPClip::Stagger: case EGPClip::Death: case EGPClip::Defend: return 0.06f;
+		case EGPClip::LungeRed: case EGPClip::LungeBoss: case EGPClip::SweepBoss: case EGPClip::Shoot: case EGPClip::Parry: return 0.04f;
+		case EGPClip::Hurt: case EGPClip::Stagger: case EGPClip::Death: case EGPClip::Defend: case EGPClip::GuardBoss: return 0.06f;
 		case EGPClip::Point: return 0.08f;
 		case EGPClip::WindUpRed: case EGPClip::WindUpGreen: case EGPClip::WindUpBoss: case EGPClip::WindUpBossTwin:
+		case EGPClip::WindUpBossLunge: case EGPClip::WindUpBossHeld: case EGPClip::WindUpBossSweep:
 		case EGPClip::Transition: return 0.1f;
 		case EGPClip::Reload: case EGPClip::Bounce: return 0.12f;
 		case EGPClip::Run: case EGPClip::StrafeLeft: case EGPClip::StrafeRight: case EGPClip::Backpedal:

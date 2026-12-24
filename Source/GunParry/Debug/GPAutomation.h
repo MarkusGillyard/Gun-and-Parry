@@ -71,6 +71,8 @@ private:
 	bool bActive = false;
 	FString ShotPath;
 	bool bShotUI = false;
+	/** -GPShotOnBoss=lunge|held|sweep|shot|guard|slugs: the shot waits for the Boss to be doing that. */
+	FString ShotOnBoss;
 	bool bShotOnWindUp = false;
 	double ShotDelay = 2.0;
 	FString StatsPath;

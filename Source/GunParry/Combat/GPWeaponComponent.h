@@ -16,6 +16,7 @@ struct FGPShotResult
 	bool bHeadshot = false;
 	bool bKilled = false;
 	bool bBlockedByCover = false;
+	bool bGuarded = false; // it landed on the Boss's guard: no damage, not a hit
 	TWeakObjectPtr<AActor> Target;
 	FVector End = FVector::ZeroVector;
 	bool bSurface = false; // a miss that landed on a wall, floor or cover ...

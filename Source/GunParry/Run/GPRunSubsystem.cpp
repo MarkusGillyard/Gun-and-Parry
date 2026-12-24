@@ -223,7 +223,7 @@ void UGPRunSubsystem::OnParry(bool bRageParry, AActor* Attacker, double PressTim
 {
 	Stats.Parries++;
 	const AGPShadow* Shadow = Cast<AGPShadow>(Attacker);
-	const bool bTwin = Shadow && Shadow->GetKind() == EGPShadowKind::Boss && Shadow->IsBossPhaseTwo();
+	const bool bTwin = Shadow && Shadow->GetKind() == EGPShadowKind::Boss && Shadow->GetBossStrike() == EGPBossAttack::Twin;
 	Award(Achievements.OnParry(bTwin, bTwin ? static_cast<uint64>(Shadow->GetUniqueID()) + 1 : 0, PressTime));
 	if (IsScoring())
 	{

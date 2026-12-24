@@ -620,10 +620,21 @@ def main():
                               ("WindUpGreen", 17, "front"), ("Defend", 5, "front"), ("Stagger", 12, "side"),
                               ("Reload", 12, "side"), ("Death", 5, "side"), ("Transition", 4, "front"), ("Bounce", 7, "side"),
                               ("StrafeLeft", 12, "front"), ("RunShoot", 20, "side"), ("Parry", 5, "front"), ("Hurt", 4, "side"),
+                              ("WindUpBossLunge", 14, "side"), ("LungeBoss", 0, "side"), ("WindUpBossHeld", 24, "front"),
                               ("Shoot", 0, "hand"), ("Idle", 0, "hand"), ("FPShootR", 2, "hand"), ("FPDefend", 4, "hand")):
         shadow_anim.pose_at(rig, name, frame)
         suffix = "_hand" if view == "hand" else ""
         render([body], os.path.join(OUT, "shadow_pose_%s%s.png" % (name, suffix)), view, rig)
+    # GP_STRIP="LungeBoss:0,4,9 Shoot:0,2" GP_STRIP_OUT=<folder>: those frames only, from the side and
+    # the front, to look a clip over; nothing is exported.
+    if os.environ.get("GP_STRIP"):
+        for part in os.environ["GP_STRIP"].split():
+            name, frames = part.split(":")
+            for frame in frames.split(","):
+                shadow_anim.pose_at(rig, name, int(frame))
+                for view in ("side", "front"):
+                    render([body], os.path.join(os.environ["GP_STRIP_OUT"], "%s_%s_%02d.png" % (name, view, int(frame))), view, rig)
+        return
     # How fast each gait's planted foot really moves: GPCore/GPGait.h plays the clips by these.
     speeds = shadow_anim.foot_speeds(rig)
     for name, (speed, stray) in speeds.items():

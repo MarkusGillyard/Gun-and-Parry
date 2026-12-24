@@ -6,6 +6,7 @@
 
 #include "AIController.h"
 #include "Audio/GPAudio.h"
+#include "Combat/GPDefendComponent.h"
 #include "Combat/GPHealthComponent.h"
 #include "Combat/GPProjectileSubsystem.h"
 #include "Components/CapsuleComponent.h"
@@ -64,8 +65,9 @@ AGPShadow::AGPShadow()
 	bUseControllerRotationYaw = false;
 }
 
-void AGPShadow::Init(EGPShadowKind InKind, float InHealthScale, int32 InEarlierBosses)
+void AGPShadow::Init(EGPShadowKind InKind, float InHealthScale, int32 InEarlierBosses, uint32 InAttackSeed)
 {
+	AttackSeed = InAttackSeed;
 	Kind = InKind;
 	HealthScale = InHealthScale;
 	EarlierBosses = InEarlierBosses;
@@ -90,6 +92,7 @@ void AGPShadow::BeginPlay()
 		BaseHealth = Tuning->BossHealth + Tuning->BossHealthPerEarlierBoss * EarlierBosses;
 		Speed = 700.f; // section 8: 700 cm/s in phase 1, 650 in phase 2
 		SetActorScale3D(FVector(Tuning->BossScale));
+		SetUpBossAttacks();
 	}
 	Health->Reset(FMath::Max(1, FMath::RoundToInt(BaseHealth * HealthScale)));
 	Health->OnDied.AddUObject(this, &AGPShadow::OnDied);
@@ -114,12 +117,111 @@ void AGPShadow::ApplyColors()
 	Look.Setup(Left, Right, Kind == EGPShadowKind::Boss);
 }
 
+void AGPShadow::SetUpBossAttacks()
+{
+	// In EGPBossAttack's order: range, weight, rest, phases, how many attacks come first, and the
+	// attack it leads into (never for the first Boss of a run).
+	const double Far = Tuning->GreenRangeMax * 1.3;
+	bool bLinks = EarlierBosses > 0;
+#if !UE_BUILD_SHIPPING
+	bLinks = bLinks || FParse::Param(FCommandLine::Get(), TEXT("GPBossLinks")); // as from the second Boss on
+#endif
+	const int Then = bLinks ? static_cast<int>(EGPBossAttack::Shot) : -1;
+	BossAttacks[static_cast<int32>(EGPBossAttack::Shot)] = {0.0, 1600.0, Tuning->BossShotWeight, 0.0, 1, 1, 0, -1};
+	BossAttacks[static_cast<int32>(EGPBossAttack::Twin)] = {0.0, Far, Tuning->BossShotWeight, 0.0, 2, 2, 0, -1};
+	BossAttacks[static_cast<int32>(EGPBossAttack::Lunge)] = {0.0, Tuning->BossLungeRange, Tuning->BossLungeWeight, Tuning->BossLungeCooldown, 1, 2, 0, Then};
+	BossAttacks[static_cast<int32>(EGPBossAttack::Held)] = {Tuning->BossHeldMinRange, Far, Tuning->BossHeldWeight, Tuning->BossHeldCooldown, 1, 2, 1, -1};
+	BossAttacks[static_cast<int32>(EGPBossAttack::Sweep)] = {Tuning->BossSweepMinRange, Tuning->BossSweepMaxRange, Tuning->BossSweepWeight, Tuning->BossSweepCooldown, 2, 2, 0, Then};
+	BossChooser.Reset(AttackSeed);
+	GP::Guard::FParams Params;
+	Params.Hits = Tuning->BossGuardHits;
+	Params.Memory = Tuning->BossGuardMemory;
+	Params.Raise = Tuning->BossGuardRaise;
+	Params.Time = Tuning->BossGuardTime;
+	Params.Rest = Tuning->BossGuardRest;
+	Guard.SetParams(Params);
+	Guard.Reset();
+#if !UE_BUILD_SHIPPING
+	// -GPBossAttack=lunge|held|sweep (development): only that attack, in both phases, to look at it.
+	if (FString Only; FParse::Value(FCommandLine::Get(), TEXT("-GPBossAttack="), Only))
+	{
+		for (GP::Attacks::FAttack& Attack : BossAttacks)
+		{
+			Attack.Weight = 0.0;
+		}
+		GP::Attacks::FAttack& Attack = BossAttacks[static_cast<int32>(Only == TEXT("lunge") ? EGPBossAttack::Lunge : Only == TEXT("sweep") ? EGPBossAttack::Sweep : EGPBossAttack::Held)];
+		Attack.Weight = 1.0;
+		Attack.Cooldown = 0.0;
+		Attack.FirstPhase = 1;
+		Attack.After = 0;
+	}
+#endif
+}
+
+bool AGPShadow::IsGuarding() const
+{
+	return Kind == EGPShadowKind::Boss && State == EGPShadowState::Moving && Guard.IsRaised(GetWorld()->GetTimeSeconds());
+}
+
+void AGPShadow::DropGuard()
+{
+	Guard.Drop(GetWorld()->GetTimeSeconds());
+	Health->SetGuarded(false);
+	bGuardShown = false;
+}
+
+void AGPShadow::UpdateBoss(double Now, const AGPCharacter* Player)
+{
+	// What it notices: a Defend press that caught nothing leaves the player recovering for a moment.
+	// Press at nothing and it takes to holding its shots.
+	bPlayerMashed = bPlayerMashed || (Player && Player->GetDefend()->GetState() == EGPDefendState::Recovery);
+	const bool bGuarding = IsGuarding();
+	Health->SetGuarded(bGuarding && Guard.Stops(Now));
+	if (bGuarding && !bGuardShown)
+	{
+		// It plants itself behind its forearm: a wall, not a chase.
+		UGPAudio::PlayAt(this, EGPSound::GuardBoss, GetActorLocation());
+		if (AAIController* AI = Cast<AAIController>(GetController()))
+		{
+			AI->StopMovement();
+		}
+		++GuardsRaised;
+	}
+	bGuardShown = bGuarding;
+}
+
+FString AGPShadow::GetLesson() const
+{
+	switch (Kind)
+	{
+	case EGPShadowKind::RedEye: return TEXT("A RED EYE'S LUNGE. DEFEND AS THE ARM COMES FORWARD, OR STEP OUT OF REACH.");
+	case EGPShadowKind::GreenEye: return TEXT("A GREEN EYE'S BOLT. DEFEND JUST BEFORE IT LANDS.");
+	default: break;
+	}
+	switch (BossStrike)
+	{
+	case EGPBossAttack::Twin: return TEXT("THE BOSS'S TWIN SHOT. PARRY THE FIRST, THEN THE SECOND.");
+	case EGPBossAttack::Lunge: return TEXT("THE BOSS'S LUNGE. GIVE IT ROOM, OR PARRY AS IT SPRINGS.");
+	case EGPBossAttack::Held: return TEXT("THE BOSS'S HELD SHOT. WAIT FOR THE ARM TO SNAP OUT.");
+	case EGPBossAttack::Sweep: return TEXT("THE BOSS'S LOW SWEEP. BOUNCE OVER IT.");
+	default: return TEXT("THE BOSS'S SHOT. DEFEND JUST BEFORE IT LANDS.");
+	}
+}
+
 float AGPShadow::WindUpFor() const
 {
 	switch (Kind)
 	{
 	case EGPShadowKind::GreenEye: return Tuning->GreenWindUp;
-	case EGPShadowKind::Boss: return bPhaseTwo ? Tuning->BossP2WindUp : Tuning->BossP1WindUp;
+	case EGPShadowKind::Boss:
+		switch (BossAttack)
+		{
+		case EGPBossAttack::Lunge: return Tuning->BossLungeWindUp;
+		case EGPBossAttack::Held: return Tuning->BossHeldWindUp;
+		case EGPBossAttack::Sweep: return Tuning->BossSweepWindUp;
+		case EGPBossAttack::Twin: return Tuning->BossP2WindUp;
+		default: return Tuning->BossP1WindUp;
+		}
 	default: return Tuning->RedWindUp;
 	}
 }
@@ -136,7 +238,8 @@ float AGPShadow::IntervalFor() const
 
 double AGPShadow::GetPendingContactTime() const
 {
-	return Kind == EGPShadowKind::RedEye && State == EGPShadowState::WindingUp ? WindUpStart + WindUp : -1.0;
+	const bool bMelee = Kind == EGPShadowKind::RedEye || (Kind == EGPShadowKind::Boss && BossAttack == EGPBossAttack::Lunge);
+	return bMelee && State == EGPShadowState::WindingUp ? WindUpStart + WindUp : -1.0;
 }
 
 APawn* AGPShadow::GetPlayer() const
@@ -172,7 +275,7 @@ bool AGPShadow::WantsToAttack(double Now, APawn* Player) const
 	case EGPShadowKind::GreenEye:
 		return Distance <= Tuning->GreenRangeMax * 1.3f && HasLineOfSight(Player);
 	case EGPShadowKind::Boss:
-		return Distance <= (bPhaseTwo ? Tuning->GreenRangeMax * 1.3f : 1600.f) && HasLineOfSight(Player);
+		return BossChooser.AnyFits(BossAttacks, UE_ARRAY_COUNT(BossAttacks), Distance, bPhaseTwo ? 2 : 1, Now) && HasLineOfSight(Player);
 	}
 	return false;
 }
@@ -311,6 +414,10 @@ void AGPShadow::Tick(float DeltaTime)
 		SetActorRotation(FRotator(0, FMath::FixedTurn(GetActorRotation().Yaw, Wanted, TurnRate * DeltaTime), 0));
 	}
 
+	if (Kind == EGPShadowKind::Boss)
+	{
+		UpdateBoss(Now, PlayerCharacter);
+	}
 	switch (State)
 	{
 	case EGPShadowState::Rising:
@@ -321,6 +428,7 @@ void AGPShadow::Tick(float DeltaTime)
 		{
 			RiseLower = 0.f;
 			Health->SetInvulnerable(false);
+			RisenAt = Now;
 			GetCharacterMovement()->SetMovementMode(MOVE_Walking);
 			SetState(EGPShadowState::Moving);
 			NextAttackTime = Now + (Kind == EGPShadowKind::RedEye ? 0.0 : 0.5);
@@ -337,7 +445,10 @@ void AGPShadow::Tick(float DeltaTime)
 			}
 			break;
 		}
-		UpdateMovement(Now, Player);
+		if (!bGuardShown)
+		{
+			UpdateMovement(Now, Player);
+		}
 		if (WantsToAttack(Now, Player) && (!Director || Director->CanAttack(this)))
 		{
 			const bool bOwnSlot = Kind == EGPShadowKind::Boss; // the Boss always has its own slot
@@ -346,10 +457,27 @@ void AGPShadow::Tick(float DeltaTime)
 				bHasSlot = !bOwnSlot;
 				SetState(EGPShadowState::WindingUp);
 				WindUpStart = Now;
+				EGPSound Cue = Kind == EGPShadowKind::RedEye ? EGPSound::WindUpRed : EGPSound::WindUpGreen;
+				if (Kind == EGPShadowKind::Boss)
+				{
+					const double Distance = FVector::Dist2D(Player->GetActorLocation(), GetActorLocation());
+					DropGuard(); // attacking opens it
+					GP::Attacks::FAttack& Held = BossAttacks[static_cast<int32>(EGPBossAttack::Held)];
+					const double HeldWeight = Held.Weight;
+					Held.Weight *= bPlayerMashed ? Tuning->BossHeldMashed : 1.0;
+					const int32 Choice = BossChooser.Choose(BossAttacks, UE_ARRAY_COUNT(BossAttacks), Distance, bPhaseTwo ? 2 : 1, Now);
+					BossAttack = static_cast<EGPBossAttack>(FMath::Max(0, Choice)); // WantsToAttack saw that one fits
+					Held.Weight = HeldWeight;
+					bPlayerMashed = false;
+					bSprung = false;
+					// Each attack has its own cue: a bell, a two-note knock, a drag and a heartbeat, a hum, a slab rolling.
+					static constexpr EGPSound Cues[] = {EGPSound::WindUpBoss, EGPSound::KnockBoss, EGPSound::LungeBoss, EGPSound::HeldBoss, EGPSound::SweepBoss};
+					static constexpr const TCHAR* Names[] = {TEXT("shot"), TEXT("twin shot"), TEXT("lunge"), TEXT("held shot"), TEXT("sweep")};
+					static_assert(UE_ARRAY_COUNT(Cues) == static_cast<int32>(EGPBossAttack::Count) && UE_ARRAY_COUNT(Names) == UE_ARRAY_COUNT(Cues));
+					Cue = Cues[static_cast<int32>(BossAttack)];
+					UE_LOG(LogGunParry, Log, TEXT("Boss %u: attack %d, %s from %.0f cm"), AttackSeed, BossChooser.GetMade(), Names[static_cast<int32>(BossAttack)], Distance);
+				}
 				WindUp = WindUpFor();
-				// The Boss's twin shot (phase two) has its own cue: the two-note knock.
-				const EGPSound Cue = Kind == EGPShadowKind::RedEye ? EGPSound::WindUpRed : Kind == EGPShadowKind::GreenEye ? EGPSound::WindUpGreen
-					: bPhaseTwo ? EGPSound::KnockBoss : EGPSound::WindUpBoss;
 				UGPAudio::PlayAt(this, Cue, GetActorLocation());
 				if (Director)
 				{
@@ -373,6 +501,10 @@ void AGPShadow::Tick(float DeltaTime)
 		{
 			UpdateMovement(Now, Player);
 		}
+		if (Kind == EGPShadowKind::Boss && BossAttack == EGPBossAttack::Lunge && !bSprung && bPlayerAlive && Now >= WindUpStart + WindUp - Tuning->BossLungeDash)
+		{
+			SpringAtPlayer(Now);
+		}
 		if (Now >= WindUpStart + WindUp)
 		{
 			FinishWindUp(WindUpStart + WindUp);
@@ -392,6 +524,11 @@ void AGPShadow::Tick(float DeltaTime)
 			Health->SetInvulnerable(false);
 			SetState(EGPShadowState::Moving);
 			NextAttackTime = Now + 0.5;
+			// The second half opens with what is new in it, so that every fight asks for a bounce.
+			if (const int32 Sweep = static_cast<int32>(EGPBossAttack::Sweep); BossAttacks[Sweep].Weight > 0.0)
+			{
+				BossChooser.Queue(Sweep, Now + 4.0);
+			}
 		}
 		break;
 	case EGPShadowState::Dead:
@@ -416,10 +553,28 @@ void AGPShadow::StartAction(EGPClip Clip, double Time)
 	Look.Restart(Clip, false);
 }
 
+void AGPShadow::SpringAtPlayer(double Now)
+{
+	bSprung = true;
+	const APawn* Player = GetPlayer();
+	if (!Player)
+	{
+		return;
+	}
+	const FVector ToPlayer = Player->GetActorLocation() - GetActorLocation();
+	const double Left = WindUpStart + WindUp - Now;
+	const double Speed = GP::Attacks::SpringSpeed(ToPlayer.Size2D(), Tuning->BossLungeRange, Left);
+	// Off the ground until the strike, so the floor does not brake it: a hop of a few centimetres.
+	const float Up = static_cast<float>(-GetCharacterMovement()->GetGravityZ() * FMath::Max(Left, 0.0) * 0.55);
+	LaunchCharacter(ToPlayer.GetSafeNormal2D() * Speed + FVector(0.f, 0.f, Up), true, true);
+}
+
 void AGPShadow::FinishWindUp(double EndTime)
 {
-	// The strike: Red lunges, Green and the Boss fire.
-	StartAction(Kind == EGPShadowKind::RedEye ? EGPClip::LungeRed : EGPClip::Shoot, EndTime);
+	const bool bBossLunge = Kind == EGPShadowKind::Boss && BossAttack == EGPBossAttack::Lunge;
+	// The strike: Red lunges, Green fires, the Boss does either.
+	StartAction(Kind == EGPShadowKind::RedEye ? EGPClip::LungeRed : bBossLunge ? EGPClip::LungeBoss
+		: Kind == EGPShadowKind::Boss && BossAttack == EGPBossAttack::Sweep ? EGPClip::SweepBoss : EGPClip::Shoot, EndTime);
 	if (bHasSlot)
 	{
 		if (UGPDirectorSubsystem* Director = GetWorld()->GetSubsystem<UGPDirectorSubsystem>())
@@ -428,7 +583,20 @@ void AGPShadow::FinishWindUp(double EndTime)
 		}
 		bHasSlot = false;
 	}
-	NextAttackTime = EndTime + FMath::Max(0.f, IntervalFor() - (Kind == EGPShadowKind::RedEye ? 0.f : WindUp));
+	// The pause after the Boss's attack is the same whichever it was: a longer wind-up does not eat into it.
+	const float Usual = Kind == EGPShadowKind::RedEye ? 0.f : Kind == EGPShadowKind::GreenEye ? Tuning->GreenWindUp
+		: bPhaseTwo ? Tuning->BossP2WindUp : Tuning->BossP1WindUp;
+	NextAttackTime = EndTime + FMath::Max(0.f, IntervalFor() - Usual);
+	if (Kind == EGPShadowKind::Boss)
+	{
+		BossStrike = BossAttack;
+		if (const int Then = BossAttacks[static_cast<int32>(BossAttack)].Then; Then >= 0)
+		{
+			// The second half of a pair comes at once; a parry breaks it (Stagger).
+			NextAttackTime = EndTime + Tuning->BossLinkPause;
+			BossChooser.Queue(Then, NextAttackTime + 1.5);
+		}
+	}
 	SetState(EGPShadowState::Moving);
 
 	APawn* Player = GetPlayer();
@@ -455,8 +623,26 @@ void AGPShadow::FinishWindUp(double EndTime)
 		FireShot(EndTime, Tuning->GreenBoltSpeed, Tuning->GreenDamage, 0.3f);
 		break;
 	case EGPShadowKind::Boss:
+		if (bBossLunge)
+		{
+			// Open for BossLungeRecovery afterwards, hit or miss. A parry staggers it instead.
+			SetState(EGPShadowState::Recovering);
+			// Leading into a shot, it gathers itself sooner; the opening is after the pair.
+			StateEnd = EndTime + (BossChooser.HasQueued(EndTime) ? FMath::Min(Tuning->BossLinkPause, Tuning->BossLungeRecovery) : Tuning->BossLungeRecovery);
+			const FVector ToPlayer = Player->GetActorLocation() - GetActorLocation();
+			if (ToPlayer.Size2D() <= Tuning->BossLungeReach && FMath::Abs(ToPlayer.Z) <= Tuning->BossLungeReach)
+			{
+				Target->ReceiveAttack(this, EndTime, Tuning->BossLungeDamage, GetActorLocation());
+			}
+			break;
+		}
+		if (BossAttack == EGPBossAttack::Sweep)
+		{
+			FireSweep(EndTime);
+			break;
+		}
 		FireShot(EndTime, Tuning->BossP1SlugSpeed, Tuning->BossP1Damage, 0.5f);
-		if (bPhaseTwo)
+		if (BossAttack == EGPBossAttack::Twin)
 		{
 			PendingTwinShot = EndTime + Tuning->BossP2TwinGap; // a deliberate double-parry moment
 		}
@@ -478,8 +664,37 @@ void AGPShadow::FireShot(double Time, float Speed, int32 Damage, float Scale)
 	UGPAudio::PlayAt(this, EGPSound::EnemyShot, Start);
 }
 
+void AGPShadow::FireSweep(double Time)
+{
+	const APawn* Player = GetPlayer();
+	UGPProjectileSubsystem* Projectiles = GetWorld()->GetSubsystem<UGPProjectileSubsystem>();
+	if (!Player || !Projectiles)
+	{
+		return;
+	}
+	// Along the floor under the player, even if they have already bounced: jumping early must work too.
+	FHitResult Floor;
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(GPSweepFloor), false, this);
+	Query.AddIgnoredActor(Player);
+	const FVector At = Player->GetActorLocation();
+	const double Ground = GetWorld()->LineTraceSingleByChannel(Floor, At, At - FVector(0, 0, 700), ECC_WorldStatic, Query)
+		? Floor.ImpactPoint.Z : At.Z - 92.0;
+	const double OwnFloor = GetActorLocation().Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const FVector Start = FVector(GetActorLocation().X, GetActorLocation().Y, OwnFloor + Tuning->BossSweepHeight) + GetActorForwardVector() * 60.f;
+	const FVector Aim(At.X, At.Y, Ground + Tuning->BossSweepHeight);
+	const FVector Middle = (Aim - Start).GetSafeNormal();
+	const uint32 Volley = Projectiles->NewVolley();
+	for (int32 Index = 0; Index < Tuning->BossSweepSlugs; ++Index)
+	{
+		const float Angle = (Index - (Tuning->BossSweepSlugs - 1) * 0.5f) * Tuning->BossSweepSpacing;
+		Projectiles->Fire(this, Start, Middle.RotateAngleAxis(Angle, FVector::UpVector) * Tuning->BossSweepSpeed, Tuning->BossSweepDamage, 20.f, 0.4f, Volley);
+	}
+	UGPAudio::PlayAt(this, EGPSound::EnemyShot, Start, 0.7f);
+}
+
 void AGPShadow::CancelWindUp()
 {
+	BossChooser.Cancel();
 	if (bHasSlot)
 	{
 		if (UGPDirectorSubsystem* Director = GetWorld()->GetSubsystem<UGPDirectorSubsystem>())
@@ -498,9 +713,16 @@ void AGPShadow::Stagger(float Duration)
 	{
 		return;
 	}
+	const bool bLinked = BossChooser.HasQueued(GetWorld()->GetTimeSeconds());
 	CancelWindUp();
+	DropGuard();
 	SetState(EGPShadowState::Staggered);
 	StateEnd = StateStart + (Kind == EGPShadowKind::Boss ? Tuning->StaggerBoss : Duration);
+	if (bLinked)
+	{
+		// The parry broke the pair: it does not get to start over any sooner for it.
+		NextAttackTime = FMath::Max(NextAttackTime, StateEnd + 0.5);
+	}
 	Look.Restart(EGPClip::Stagger, false);
 	if (AAIController* AI = Cast<AAIController>(GetController()))
 	{
@@ -542,6 +764,20 @@ void AGPShadow::OnDamaged(int32 Amount, AActor* Instigator)
 		Look.Jolt(Back, Side * Back * 0.6f);
 		LastImpulseFrame = GFrameCounter;
 	}
+	if (Kind == EGPShadowKind::Boss)
+	{
+		HurtBy[Health->WasLastHitCannon() ? 0 : State == EGPShadowState::WindingUp ? 1 : State == EGPShadowState::Moving ? 3 : 2] += Amount;
+		// The Hand Cannon goes through a guard and knocks it down; the Finger Gun, again and again,
+		// brings it up, but only while it is free to raise its arm.
+		if (Health->WasLastHitCannon())
+		{
+			DropGuard();
+		}
+		else
+		{
+			Guard.OnHit(GetWorld()->GetTimeSeconds(), State == EGPShadowState::Moving);
+		}
+	}
 	if (Kind != EGPShadowKind::Boss || bPhaseTwo || Health->IsDead() || Health->GetCurrent() * 2 > Health->GetMax())
 	{
 		return;
@@ -549,6 +785,7 @@ void AGPShadow::OnDamaged(int32 Amount, AActor* Instigator)
 	// 50%: the Boss shudders, untouchable, pushes the player gently back, cancels its wind-up.
 	bPhaseTwo = true;
 	CancelWindUp();
+	DropGuard();
 	SetState(EGPShadowState::Transition);
 	StateEnd = StateStart + Tuning->BossTransition;
 	Health->SetInvulnerable(true);
@@ -566,6 +803,10 @@ void AGPShadow::OnDamaged(int32 Amount, AActor* Instigator)
 
 void AGPShadow::OnDied(AActor* Killer)
 {
+	if (Kind == EGPShadowKind::Boss)
+	{
+		UE_LOG(LogGunParry, Log, TEXT("Boss %u: dead after %.1f s, %d attacks, %d guards; hurt by the Hand Cannon %d, winding up %d, open %d, between attacks %d"), AttackSeed, GetWorld()->GetTimeSeconds() - RisenAt, BossChooser.GetMade(), GuardsRaised, HurtBy[0], HurtBy[1], HurtBy[2], HurtBy[3]);
+	}
 	CancelWindUp();
 	SetState(EGPShadowState::Dead);
 	GetCharacterMovement()->DisableMovement();
@@ -661,6 +902,24 @@ void AGPShadow::UpdateFootsteps()
 	LastStepPhase = Phase;
 }
 
+EGPClip AGPShadow::WindUpClip() const
+{
+	switch (Kind)
+	{
+	case EGPShadowKind::RedEye: return EGPClip::WindUpRed;
+	case EGPShadowKind::GreenEye: return EGPClip::WindUpGreen;
+	default: break;
+	}
+	switch (BossAttack)
+	{
+	case EGPBossAttack::Twin: return EGPClip::WindUpBossTwin;
+	case EGPBossAttack::Lunge: return EGPClip::WindUpBossLunge;
+	case EGPBossAttack::Held: return EGPClip::WindUpBossHeld;
+	case EGPBossAttack::Sweep: return EGPClip::WindUpBossSweep;
+	default: return EGPClip::WindUpBoss;
+	}
+}
+
 void AGPShadow::UpdateLook(double Now, float DeltaTime)
 {
 	// One clip at a time, chosen from the state, crossfaded (FGPShadowLook, Tools/blender/shadow_anim.py).
@@ -687,10 +946,12 @@ void AGPShadow::UpdateLook(double Now, float DeltaTime)
 	else if (State == EGPShadowState::WindingUp)
 	{
 		// The clip is timed to end exactly on the strike, whatever the wind-up's length.
-		const EGPClip Clip = Kind == EGPShadowKind::RedEye ? EGPClip::WindUpRed
-			: Kind == EGPShadowKind::GreenEye ? EGPClip::WindUpGreen
-			: bPhaseTwo ? EGPClip::WindUpBossTwin : EGPClip::WindUpBoss;
+		const EGPClip Clip = WindUpClip();
 		Look.Play(Clip, false, Look.GetLength(Clip) / FMath::Max(0.05f, static_cast<float>(WindUp)));
+	}
+	else if (IsGuarding())
+	{
+		Look.Play(EGPClip::GuardBoss, false);
 	}
 	else if (Now < ActionUntil)
 	{

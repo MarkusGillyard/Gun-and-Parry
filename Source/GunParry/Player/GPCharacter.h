@@ -68,6 +68,8 @@ public:
 	UGPDefendComponent* GetDefend() const { return Defend; }
 	UGPWeaponComponent* GetWeapon() const { return Weapon; }
 	UGPHealthComponent* GetHealth() const { return Health; }
+	/** What ended the run and what answers it, for the results page; empty if no Shadow did. */
+	const FString& GetDeathLesson() const { return DeathLesson; }
 	double GetLastParryRealTime() const { return LastParryRealTime; }
 	double GetLastHurtRealTime() const { return LastHurtRealTime; }
 	bool IsShotBlockedByCover() const { return bAimBlocked; }
@@ -258,9 +260,13 @@ private:
 	// Retry
 	double RetryHeldSince = -1.0;
 	double DeathRealTime = -1.0;
+	FString DeathLesson;
 
 	// Bot
-	int32 BotMode = 0; // 0 off, 1 parry, 2 block, 3 idle, 4 play
+	int32 BotMode = 0; // 0 off, 1 parry, 2 block, 3 idle, 4 play, 5 crowd (plays, right up against the Boss), 6 duel (answers the Boss properly),
+	                   // 7 average (body shots, misses every third parry), 8 masher (sprays, presses Defend at nothing)
+	int32 BotContacts = 0;
+	double BotNextMash = 0.0;
 	TSet<uint32> BotHandledProjectiles;
 	double BotHandledContact = -1.0;
 	double BotReleaseAt = -1.0;

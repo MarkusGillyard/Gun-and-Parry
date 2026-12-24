@@ -215,7 +215,7 @@ void AGPCharacter::BeginPlay()
 	FString Bot;
 	if (FParse::Value(FCommandLine::Get(), TEXT("-GPBot="), Bot))
 	{
-		BotMode = Bot == TEXT("parry") ? 1 : Bot == TEXT("block") ? 2 : Bot == TEXT("idle") ? 3 : Bot == TEXT("play") ? 4 : 0;
+		BotMode = Bot == TEXT("parry") ? 1 : Bot == TEXT("block") ? 2 : Bot == TEXT("idle") ? 3 : Bot == TEXT("play") ? 4 : Bot == TEXT("crowd") ? 5 : Bot == TEXT("duel") ? 6 : Bot == TEXT("average") ? 7 : Bot == TEXT("masher") ? 8 : 0;
 	}
 }
 
@@ -723,7 +723,7 @@ void AGPCharacter::ShotEffects(const FGPShotResult& Shot, bool bCannon, bool bLe
 	// What the shot did was decided against the plain blocks everything collides with; what it marks is
 	// the stone you see: the back of a niche, a rib overhead, the moulding in front of the wall.
 	FGPShotResult Result = Shot;
-	if (!Result.bHit)
+	if (!Result.bHit && !Result.bGuarded)
 	{
 		const FVector From = Weapon->GetChestPoint();
 		FHitResult Seen;
@@ -756,6 +756,12 @@ void AGPCharacter::ShotEffects(const FGPShotResult& Shot, bool bCannon, bool bLe
 		Effects->Mark(Result.End, Result.Normal, bCannon ? 46.f : 22.f);
 		Effects->Play(EGPEffect::InkSplash, Result.End + Result.Normal * 6.f, GP::EPaletteColor::Ink, bCannon ? 60.f : 26.f, 40.f);
 		UGPAudio::PlayAt(this, EGPSound::Chip, Result.End, bCannon ? 0.75f : FMath::FRandRange(0.9f, 1.1f), bCannon ? 0.7f : 0.5f);
+	}
+	// It died on the Boss's guard: a chalk spark and a dead clack where it struck, and no hit marker.
+	if (Result.bGuarded)
+	{
+		Effects->Play(EGPEffect::Spark, Result.End + Result.Normal * 8.f, GP::EPaletteColor::Chalk, 46.f * Flash, 30.f);
+		UGPAudio::PlayAt(this, EGPSound::Guarded, Result.End);
 	}
 	// Ink where the shot lands on a Shadow.
 	if (Result.bHit)
@@ -816,6 +822,8 @@ void AGPCharacter::OnDied(AActor* Killer)
 {
 	DeathRealTime = FPlatformTime::Seconds();
 	Defend->ResetDefend();
+	const AGPShadow* By = Cast<AGPShadow>(Killer);
+	DeathLesson = By ? By->GetLesson() : TEXT("");
 	GetCharacterMovement()->StopMovementImmediately();
 	if (bRageOn)
 	{
@@ -850,6 +858,8 @@ void AGPCharacter::ResetForRetry(const FTransform& Start)
 	BotHandledProjectiles.Reset();
 	HitStopEndReal = 0.0;
 	RageSlowEndReal = 0.0;
+	LastImpulseFrame = GFrameCounter; // a cut, for the motion check
+	DeathLesson.Reset();
 	UGameplayStatics::SetGlobalTimeDilation(this, BaseDilation());
 }
 
@@ -881,6 +891,7 @@ void AGPCharacter::Tick(float DeltaTime)
 	if (HitStopEndReal > 0.0 && RealNow >= HitStopEndReal)
 	{
 		HitStopEndReal = 0.0;
+		LastImpulseFrame = GFrameCounter; // everything frozen moves off again at once: meant, for the motion check
 		UGameplayStatics::SetGlobalTimeDilation(this, RageSlowEndReal > RealNow ? 0.3f * BaseDilation() : BaseDilation());
 	}
 	if (RetryHeldSince >= 0.0 && RealNow - RetryHeldSince >= PlayerRetryHold)
@@ -925,7 +936,7 @@ void AGPCharacter::Tick(float DeltaTime)
 			UpdateBot(Now);
 		}
 	}
-	else if (BotMode != 0 && DeathRealTime >= 0.0 && RealNow - DeathRealTime >= 1.5)
+	else if (BotMode != 0 && DeathRealTime >= 0.0 && RealNow - DeathRealTime >= 1.5 && !FParse::Param(FCommandLine::Get(), TEXT("GPNoRetry")))
 	{
 		OnFire(); // the bot retries from the results screen with a fire press, as a player would
 	}
@@ -1401,7 +1412,7 @@ void AGPCharacter::UpdateBot(double Now)
 	{
 		if (AController* PlayerController = GetController())
 		{
-			const FVector Target = Nearest->GetActorLocation() + FVector(0, 0, BotMode == 4 ? 70.f : 0.f);
+			const FVector Target = Nearest->GetActorLocation() + FVector(0, 0, BotMode >= 4 && BotMode <= 6 ? 70.f : 0.f);
 			PlayerController->SetControlRotation((Target - FirstPersonCamera->GetComponentLocation()).Rotation());
 		}
 	}
@@ -1412,6 +1423,7 @@ void AGPCharacter::UpdateBot(double Now)
 	// The next thing that will land: a Red Eye's lunge, or a projectile on course.
 	double Contact = -1.0;
 	uint32 ProjectileId = 0;
+	bool bSweep = false;
 	if (Nearest && Nearest->GetPendingContactTime() >= 0.0 && Nearest->GetPendingContactTime() != BotHandledContact)
 	{
 		Contact = Nearest->GetPendingContactTime();
@@ -1420,7 +1432,7 @@ void AGPCharacter::UpdateBot(double Now)
 	{
 		for (const FGPProjectile& P : Projectiles->GetProjectiles())
 		{
-			if (!P.bActive || BotHandledProjectiles.Contains(P.Id))
+			if (!P.bActive || P.bHarmless || BotHandledProjectiles.Contains(P.Id))
 			{
 				continue;
 			}
@@ -1434,10 +1446,13 @@ void AGPCharacter::UpdateBot(double Now)
 				const double Reach = (40.0 + P.Radius) / FMath::Sqrt(Speed2);
 				Contact = Now + FMath::Max(0.0, T - Reach);
 				ProjectileId = P.Id;
+				bSweep = P.Volley != 0;
 			}
 		}
 	}
-	const double Lead = BotMode == 2 ? 0.4 : 0.1;
+	// "duel" answers each move as a good player would: over the sweep, never into the guard, no Rage.
+	const bool bBounceIt = (BotMode == 6 || BotMode == 7) && bSweep;
+	const double Lead = BotMode == 2 ? 0.4 : bBounceIt ? 0.3 : 0.1;
 	if (Contact >= 0.0 && Contact - Now <= Lead)
 	{
 		if (ProjectileId != 0)
@@ -1448,16 +1463,40 @@ void AGPCharacter::UpdateBot(double Now)
 		{
 			BotHandledContact = Contact;
 		}
-		if (Defend->GetState() == EGPDefendState::Idle)
+		++BotContacts;
+		if (BotMode == 8 || (BotMode == 7 && BotContacts % 3 == 0))
+		{
+			// missed it
+		}
+		else if (bBounceIt)
+		{
+			OnBouncePressed();
+		}
+		else if (Defend->GetState() == EGPDefendState::Idle)
 		{
 			Defend->Press();
 			BotReleaseAt = BotMode == 2 ? Contact + 0.2 : Now + 0.05;
 		}
 	}
-	if (BotMode == 4 && Nearest)
+	if (BotMode == 8 && Now >= BotNextMash && Defend->GetState() == EGPDefendState::Idle)
 	{
-		OnRagePressed();
-		if (!Defend->IsBlocking() && Defend->GetState() != EGPDefendState::ParryWindow)
+		BotNextMash = Now + 0.7; // Defend again and again, whatever is coming
+		Defend->Press();
+		BotReleaseAt = Now + 0.05;
+	}
+	if (BotMode == 5 && Nearest && Nearest->GetKind() == EGPShadowKind::Boss && NearestDistance > 300.f)
+	{
+		// "crowd": plays, and walks right up to the Boss, to draw its lunge.
+		AddMovementInput((Nearest->GetActorLocation() - GetActorLocation()).GetSafeNormal2D(), 0.7f);
+	}
+	if (BotMode >= 4 && Nearest)
+	{
+		if (BotMode < 6)
+		{
+			OnRagePressed();
+		}
+		const bool bHold = (BotMode == 6 || BotMode == 7) && Nearest->IsGuarding();
+		if (!bHold && !Defend->IsBlocking() && Defend->GetState() != EGPDefendState::ParryWindow)
 		{
 			Weapon->PullTrigger();
 		}
