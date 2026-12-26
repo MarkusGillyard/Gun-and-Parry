@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright 2026-2027 Cinqic. All rights reserved.
 # Runs Blender headless with an isolated user profile (Tools/blender/.blender_user, where the MPFB
 # add-on is installed), in a memory-capped scope. Never touches ~/.config/blender.
 #
@@ -16,5 +17,5 @@ export BLENDER_USER_EXTENSIONS="$U/extensions"
 export BLENDER_USER_DATAFILES="$U/datafiles"
 mkdir -p "$BLENDER_USER_CONFIG" "$BLENDER_USER_SCRIPTS" "$BLENDER_USER_EXTENSIONS" "$BLENDER_USER_DATAFILES"
 script="$1"; shift
-exec systemd-run --user --scope -p MemoryMax=6G -p MemorySwapMax=512M --quiet \
+exec systemd-run --user --scope -p MemoryMax="${MEM_MAX:-6G}" -p MemorySwapMax=512M --quiet \
   "$BLENDER" -b --factory-startup --python-exit-code 1 -P "$script" "$@"

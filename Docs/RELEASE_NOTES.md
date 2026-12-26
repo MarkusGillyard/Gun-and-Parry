@@ -6,7 +6,19 @@ This file ships beside every release package. `VERSION.txt` next to it names the
 `SHA256SUMS` lists a checksum for every file. Full evidence is in `Docs/Validation.md` in the
 repository.
 
-## Next version: lessons from other shooters (not released yet)
+## Next version (not released yet)
+
+### The hall in the Bleak
+
+- **The Undercroft is rebuilt.** Real stone, vaulted ceilings, fire, moonlight, carpets, banners, books and old
+  furniture. Nothing floats and nothing is left open.
+- **Something still runs beneath the stones.** Lines of light in the floor lead from the Court's pillar to every
+  room.
+- **The world has a name.** Extras has a new page, The Bleak: where the Shadow woke, and what this place is in the
+  Wyseforge.
+- The way you move, fight and find your way is unchanged; every wall and step is where it was.
+
+### Lessons from other shooters
 
 - **You can see where a hit came from.** A crimson arc around the crosshair points at whoever hit you and turns
   with your view. The screen edge now flares on that side; it used to flare on both, whatever happened.

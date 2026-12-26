@@ -31,6 +31,9 @@ public:
 	const UDataTable* GetWaveTable() const;
 	UMaterialParameterCollection* GetPalette() const;
 	UMaterialInterface* GetSnapMaterial() const;
+	UMaterialInterface* GetGradeMaterial() const;
+	/** The bare test maps still show the five colors and nothing else, with ink outlines. */
+	bool IsFiveColorMap(const FString& MapName) const;
 	UMaterialInterface* GetOutlineMaterial(bool bDepthOnly) const;
 
 
@@ -42,6 +45,10 @@ public:
 	TSoftObjectPtr<UMaterialParameterCollection> PaletteCollection;
 	UPROPERTY(Config)
 	TSoftObjectPtr<UMaterialInterface> SnapMaterial;
+	UPROPERTY(Config)
+	TSoftObjectPtr<UMaterialInterface> GradeMaterial;
+	UPROPERTY(Config)
+	TArray<FString> FiveColorMaps;
 	UPROPERTY(Config)
 	TSoftObjectPtr<UMaterialInterface> OutlineMaterial;
 	UPROPERTY(Config)

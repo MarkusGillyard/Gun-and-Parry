@@ -41,6 +41,7 @@ private:
 	TObjectPtr<APostProcessVolume> Volume;
 
 	bool bColorPass = true;
+	bool bFiveColor = false;
 	bool bOutline = true;
 	bool bDepthOnly = false;
 };

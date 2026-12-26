@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright 2026-2027 Cinqic. All rights reserved.
 # Wraps the newest package from `Tools/ue.sh package_linux` as a release folder and archive:
 #   VERSION.txt  game version, full source commit, ruleset version, configuration, engine, date
 #   SHA256SUMS   checksum of every file in the folder

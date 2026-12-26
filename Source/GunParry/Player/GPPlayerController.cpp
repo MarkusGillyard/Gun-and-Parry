@@ -129,7 +129,7 @@ void AGPPlayerController::BeginPlay()
 			: Wanted == TEXT("settings") ? EGPScreen::Settings : Wanted == TEXT("controls") ? EGPScreen::Controls
 			: Wanted == TEXT("display") ? EGPScreen::Display : Wanted == TEXT("extras") ? EGPScreen::Extras
 			: Wanted == TEXT("leaderboard") ? EGPScreen::Leaderboard : Wanted == TEXT("stats") ? EGPScreen::Stats
-			: Wanted == TEXT("credits") ? EGPScreen::Credits : EGPScreen::Title;
+			: Wanted == TEXT("credits") ? EGPScreen::Credits : Wanted == TEXT("bleak") ? EGPScreen::Lore : EGPScreen::Title;
 		SettingsReturn = EGPScreen::Title;
 		ShowScreen(Target);
 		return;
@@ -212,7 +212,7 @@ void AGPPlayerController::ShowScreen(EGPScreen NewScreen)
 	}
 	else if (NewScreen == EGPScreen::Extras)
 	{
-		Selection = From == EGPScreen::Stats ? 2 : From == EGPScreen::Credits ? 3 : 0;
+		Selection = From == EGPScreen::Lore ? 1 : From == EGPScreen::Stats ? 3 : From == EGPScreen::Credits ? 4 : 0;
 	}
 	else if (NewScreen == EGPScreen::Paused)
 	{
@@ -593,6 +593,7 @@ FString AGPPlayerController::GetMenuTitle() const
 	case EGPScreen::Leaderboard: return TEXT("RECORDS");
 	case EGPScreen::Stats: return TEXT("STATS");
 	case EGPScreen::Credits: return TEXT("CREDITS");
+	case EGPScreen::Lore: return TEXT("THE BLEAK");
 	default: return FString();
 	}
 }
@@ -630,11 +631,12 @@ TArray<FGPMenuItem> AGPPlayerController::GetMenuItems() const
 		Add(TEXT("PLAY"), TEXT("ONE RUN. THE WAVES DO NOT END; YOU DO."));
 		Add(TEXT("RECORDS"), TEXT("YOUR BEST ON THIS COMPUTER."));
 		Add(TEXT("SETTINGS"), TEXT("SOUND, PICTURE, CONTROLS AND ASSISTS."));
-		Add(TEXT("EXTRAS"), TEXT("THE OPENING, THE FIRST LESSONS, STATS AND CREDITS."));
+		Add(TEXT("EXTRAS"), TEXT("THE OPENING, THE BLEAK, THE FIRST LESSONS, STATS AND CREDITS."));
 		Add(TEXT("QUIT"), TEXT("LEAVE THE UNDERCROFT."));
 		break;
 	case EGPScreen::Extras:
 		Add(TEXT("OPENING"), TEXT("HOW THE SHADOW CAME HERE. IT IMPLIES A SUICIDE AND SHOWS SMOKING."));
+		Add(TEXT("THE BLEAK"), TEXT("WHERE THE SHADOW WOKE."));
 		Add(TEXT("ONBOARDING"), TEXT("THE FIRST LESSONS AGAIN, UNSCORED."));
 		Add(TEXT("STATS"), TEXT("EVERY RUN ADDED UP, AND THE ACHIEVEMENTS."));
 		Add(TEXT("CREDITS"), TEXT("WHO MADE THIS, AND WITH WHAT."));
@@ -643,6 +645,7 @@ TArray<FGPMenuItem> AGPPlayerController::GetMenuItems() const
 	case EGPScreen::Leaderboard:
 	case EGPScreen::Stats:
 	case EGPScreen::Credits:
+	case EGPScreen::Lore:
 		Add(TEXT("BACK"), {});
 		break;
 	case EGPScreen::Paused:
@@ -804,6 +807,29 @@ TArray<FGPPageLine> AGPPlayerController::GetPageLines() const
 			}
 		}
 		break;
+	case EGPScreen::Lore:
+		// An empty line is a pause. The Outline's opening is never repeated or changed here.
+		for (const TCHAR* Text : {
+			TEXT("All who die pass through the Bleak."),
+			TEXT("It is the lowest realm of the Wyseforge, and it has no shape."),
+			TEXT("Most are gone in a moment, each to the afterlife that waits for them."),
+			TEXT(""),
+			TEXT("A few stop."),
+			TEXT("They have no name, no face and no voice, only the wish to fight,"),
+			TEXT("and around that wish the Bleak has grown them a hall."),
+			TEXT("Some have stood here so long that two souls share one Shadow."),
+			TEXT(""),
+			TEXT("Something still runs beneath the stones. It counts all who pass."),
+			TEXT("It has no number for those who stay."),
+			TEXT("At the top of the Stair is a door where petals fall. It is shut."),
+			TEXT(""),
+			TEXT("All roads return to the Azur Sky."),
+			TEXT("You looked at it last, and your eyes have kept its blue."),
+			TEXT("You have not taken your road yet.")})
+		{
+			Lines.Add({Text, {}});
+		}
+		break;
 	case EGPScreen::Credits:
 		Lines.Add({TEXT("DEVELOPED BY"), TEXT("MARKUS GILLYARD")});
 		Lines.Add({TEXT("PUBLISHED BY"), TEXT("CINQIC")});
@@ -813,6 +839,7 @@ TArray<FGPPageLine> AGPPlayerController::GetPageLines() const
 		// CC BY 4.0: this credit must stay as long as the choir is in the music. The full one, with its links,
 		// is in Docs/LICENSES.md, which ships beside the game.
 		Lines.Add({TEXT("CHOIR"), TEXT("EPIC-CHOIR BY THEPOK, FROM VOCALSET (WILKINS, SEETHARAMAN, WAHL, PARDO), CC BY 4.0")});
+		Lines.Add({TEXT("STONE, WOOD AND CLOTH SURFACES, EIGHT MODELS"), TEXT("POLY HAVEN (CC0)")});
 		Lines.Add({TEXT("SHADOW BODY"), TEXT("MAKEHUMAN BASE MESH VIA MPFB (CC0)")});
 		Lines.Add({TEXT("FONTS"), TEXT("NOTO SERIF DISPLAY, NOTO SANS (SIL OPEN FONT LICENSE 1.1)")});
 		Lines.Add({TEXT("ANIMATION COMPRESSION"), TEXT("ACL BY NICHOLAS FRECHETTE (MIT)")});
@@ -932,7 +959,8 @@ void AGPPlayerController::OnMenuBack()
 	case EGPScreen::Extras:
 	case EGPScreen::Leaderboard: ShowScreen(EGPScreen::Title); break;
 	case EGPScreen::Stats:
-	case EGPScreen::Credits: ShowScreen(EGPScreen::Extras); break;
+	case EGPScreen::Credits:
+	case EGPScreen::Lore: ShowScreen(EGPScreen::Extras); break;
 	default: break;
 	}
 }
@@ -1260,7 +1288,7 @@ void AGPPlayerController::Activate()
 {
 	UGPProfile* Profile = ControllerProfile(this);
 	const TArray<FGPMenuItem> Chosen = GetMenuItems();
-	const bool bPlay = (Screen == EGPScreen::Title && Selection == 0) || (Screen == EGPScreen::Extras && Selection == 1);
+	const bool bPlay = (Screen == EGPScreen::Title && Selection == 0) || (Screen == EGPScreen::Extras && Selection == 2);
 	if (!bPlay && Chosen.IsValidIndex(Selection))
 	{
 		UGPAudio::Play2D(this, Chosen[Selection].Label == TEXT("BACK") ? EGPSound::MenuBack : EGPSound::MenuConfirm);
@@ -1293,9 +1321,10 @@ void AGPPlayerController::Activate()
 		break;
 	case EGPScreen::Extras:
 		if (Selection == 0) ShowScreen(EGPScreen::Opening);
-		else if (Selection == 1) WipeTo([this]() { StartPlaying(true); }); // the onboarding again, unscored
-		else if (Selection == 2) ShowScreen(EGPScreen::Stats);
-		else if (Selection == 3) ShowScreen(EGPScreen::Credits);
+		else if (Selection == 1) ShowScreen(EGPScreen::Lore);
+		else if (Selection == 2) WipeTo([this]() { StartPlaying(true); }); // the onboarding again, unscored
+		else if (Selection == 3) ShowScreen(EGPScreen::Stats);
+		else if (Selection == 4) ShowScreen(EGPScreen::Credits);
 		else ShowScreen(EGPScreen::Title);
 		break;
 	case EGPScreen::Leaderboard:
@@ -1303,6 +1332,7 @@ void AGPPlayerController::Activate()
 		break;
 	case EGPScreen::Stats:
 	case EGPScreen::Credits:
+	case EGPScreen::Lore:
 		ShowScreen(EGPScreen::Extras);
 		break;
 	case EGPScreen::Paused:

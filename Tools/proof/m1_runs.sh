@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright 2026-2027 Cinqic. All rights reserved.
 # M1 unattended evidence (editor build, offscreen, L_M1Room): the bot parrying, blocking and doing
 # nothing (so it is hit, dies and retries), the parry bot at 30 and 240 FPS, and a capture of the
 # room checked against the five colors. Each run writes a report with the run's counts.

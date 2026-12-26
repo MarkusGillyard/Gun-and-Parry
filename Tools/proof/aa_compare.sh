@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright 2026-2027 Cinqic. All rights reserved.
 # The M0 anti-aliasing test (First Direction section 19): TSR at native resolution against forward
 # shading with 4x MSAA, plus no anti-aliasing as a cost baseline, on L_ColorProof, from the editor
 # build, rendering offscreen. Each run captures a frame (and checks its colors) and records 20 s of

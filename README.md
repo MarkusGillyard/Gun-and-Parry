@@ -1,20 +1,25 @@
 # Gun & Parry
 
 A small, free first-person score-attack shooter in Unreal Engine 5.8.4, made for Linux as a learning
-project. You are a Shadow with azure eyes and finger guns; defending is the strongest way to attack.
+project, set in the Wyseforge. You are a Shadow with azure eyes and finger guns, in a hall where the dead stop to
+fight; defending is the strongest way to attack.
 
-![A parry: the raised forearm flashes azure as the blow lands](Docs/Evidence/Game/parry_0151.png)
+![A parried blow lands in a crimson clash, with more Shadows coming down the hall](Docs/Evidence/Hall/fight.jpg)
 
-| The Boss's low sweep: bounce over it | A Green Eye's shot |
+| The Court | The Gallery |
 |---|---|
-| ![A row of crimson fins cutting along the floor](Docs/Evidence/Game/boss_sweep_0151.png) | ![A three-pointed crimson needle in flight](Docs/Evidence/Game/shot_green_0151.png) |
+| ![A vaulted hall around a pillar of glowing glass](Docs/Evidence/Hall/court.jpg) | ![A stone tomb, a carpet and a fireplace under a vaulted ceiling](Docs/Evidence/Hall/gallery.jpg) |
+
+The pictures show the next version. The download below still has the earlier black and white hall
+([before and after](Docs/Evidence/Hall/before_after.jpg)).
 
 **[Download the early test build, 0.15.2](https://github.com/MarkusGillyard/Gun-and-Parry/releases/tag/v0.15.2)**
 for 64-bit Linux: unpack it and run `./GunParry.sh`. The opening implies a suicide (not shown) and shows
 smoking; you can skip it.
 
-**Version 0.15.2** (2026-12-24). What is new is in [Docs/RELEASE_NOTES.md](Docs/RELEASE_NOTES.md); what
-still needs a person to judge is in [Docs/Playtest.md](Docs/Playtest.md).
+**The latest release is 0.15.2** (2026-12-24); `main` is ahead of it. What is new in both is in
+[Docs/RELEASE_NOTES.md](Docs/RELEASE_NOTES.md); what still needs a person to judge is in
+[Docs/Playtest.md](Docs/Playtest.md).
 
 Developed by Markus Gillyard. Published by Cinqic.
 
@@ -45,18 +50,20 @@ licenses in [Docs/LICENSES.md](Docs/LICENSES.md), and what has and has not been 
 | `Source/GunParry/GPCore/` | Pure C++ rules and data (no engine headers): palette, Appendix A defaults, scoring, wave table. Tested by `Tests/Core`. |
 | `Source/GunParry/` | The game module: one folder per area (Player, Combat, Shadows, Director, Run, Data, Save, UI, Look, Debug, Tests). |
 | `Data/` | Text data: `Waves.csv` (the wave table) and `Palette.json` (the five colors). |
-| `Tools/editor/` | Editor Python that builds the binary assets from text, and the HLSL of the color and outline passes. |
-| `Tools/blender/`, `Tools/art/`, `Tools/audio/` | Scripts that make the models and clips, the effects and menu art, and the sounds and music. |
+| `Tools/editor/` | Editor Python that builds the binary assets from text, and the HLSL of the hall's surfaces, the tone map and the five-color pass. |
+| `Tools/blender/`, `Tools/art/`, `Tools/audio/` | Scripts that make the Undercroft, the models and clips, the effects and menu art, and the sounds and music. |
 | `Tools/ue.sh` | Engine commands on FLOWBOX (Linux). `Tools/ue.ps1` is a Windows twin, for the one-time Windows build. |
 | `Tools/make_release.sh` | Wraps a package with `VERSION.txt` and `SHA256SUMS`. |
 | `Tools/proof/` | The five-color pixel check (`check_colors.py`) and a virtual Xbox 360 pad through uinput (`virtual_pad.py`; needs a real window, as offscreen runs see no controllers). |
-| `Content/GunParry/` | Binary assets (Git LFS). Rebuilt by `Tools/editor/build_m0_assets.py`, except `DA_Tuning`, which Markus tunes by hand. |
+| `Content/GunParry/` | Binary assets (Git LFS). Rebuilt by the scripts in `Tools/editor/`, except `DA_Tuning`, which Markus tunes by hand. |
+| `SourceArt/` | What those assets are imported from: sounds, music projects, fonts and drawn art. |
+| `Docs/` | Decisions, release notes, checks and their evidence, the playtest checklist and licenses. |
 
 ## Playing
 
 `Tools/ue.sh run_game` (or `GunParry.sh` in a package). First launch shows the content note and the
-opening; then the title: Play, Records, Settings, Extras (opening, onboarding, stats and
-achievements, credits), Quit. Records and achievements stay on this computer; the game is offline only.
+opening; then the title: Play, Records, Settings, Extras (opening, The Bleak, onboarding, stats
+and achievements, credits), Quit. Records and achievements stay on this computer; the game is offline only.
 
 | | Keyboard & mouse | Controller |
 |---|---|---|
@@ -77,9 +84,10 @@ Tools/ue.sh run_tests
 Tools/ue.sh editor
 Tools/ue.sh run_game
 Tools/ue.sh editor_py Tools/editor/import_waves.py
-Tools/ue.sh editor_py Tools/editor/build_game.py   # sounds, Shadow material, the Undercroft
-Tools/blender/run_blender.sh Tools/blender/build_undercroft.py   # the stonework (13 s), then import and lay it:
-Tools/ue.sh editor_py Tools/editor/build_undercroft.py meshes materials level
+Tools/ue.sh editor_py Tools/editor/build_game.py                 # sounds, Shadow material, the Undercroft's layout
+python3 -I Tools/art/get_cc0.py                                  # the hall's CC0 surfaces and models, once
+Tools/blender/make_undercroft.sh 64                              # shape, light and check the hall (2 min), then lay it:
+Tools/ue.sh editor_py Tools/editor/build_undercroft.py textures materials meshes level
 Tools/blender/run_blender.sh Tools/blender/build_shadow.py       # the Shadow and its clips, then:
 Tools/ue.sh editor_py Tools/editor/import_shadow.py
 Tools/blender/run_blender.sh Tools/blender/build_shots.py        # the Shadows' shots, then:
@@ -108,7 +116,9 @@ Automation switches for evidence runs (all start with `-GP`): `Bot=play|parry|bl
 `Frames=<folder>` with `FramesAt=` and `FramesCount=` (a film, frame by frame),
 `AutoStart`, `QuitAfter=<s>`, `Report=<file>`, `FrameStats=<csv>`, `Shot=<png>`, `ShotUI`,
 `Screen=<name>`, `MaxFPS=<n>`, `Quality=0-3`, `Brightness=`, `RenderScale=`, `RetryEvery=<s>`,
-`Retries=<n>`, `StartWave=<n>`, `RageAlways`, `HideHands`, `Motion=<file>`, `EveryWay`,
+`Retries=<n>`, `StartWave=<n>`, `RageAlways`, `HideHands`, `Motion=<file>`, `EveryWay`, `NoseToWall=<yaw>`,
+`ShotDelay=<s>`, `ShotOnWindUp`, `ShotOnHurt`, `ShotOnDry`, `Timeout=<s>`, `EffectsDemo`, `DebugOverlay`,
+`FiveColor` (the old black and white look), `Natural` (the hall's look on the test maps), `RawTonemap`, `NoOutline`,
 `Views=<file>` (a capture from each listed camera) and `Menu=<steps>` (drives the menus and the mouse;
 see `GPAutomation.h`). `GP_SOUND=1 SDL_AUDIODRIVER=disk SDL_AUDIO_DISK_OUTPUT_FILE=<raw>` records the
 game's own sound output. Bot and `Menu` runs keep their own

@@ -2,7 +2,8 @@
 
 For Markus, at your own pace. These are the things the machine checks can't cover. Play the release
 build in `release/<newest>/GunParry-<version>-linux-x86_64/` (run `GunParry.sh`), not the editor, so
-what you feel is what the build does. Write down whatever you notice, even "felt off" with no
+what you feel is what the build does. Points marked *next version* are not in 0.15.2 yet: run
+`Tools/ue.sh run_game` for those. Write down whatever you notice, even "felt off" with no
 reason. That is useful on its own.
 
 **Optional: let the game take notes.** (Needs 0.15.2 or newer.) Settings → Playtest Notes, off
@@ -36,8 +37,10 @@ launch.
 - [ ] **Running (0.12.0):** watch a Green Eye back away and one circle you. Do the legs look right?
   Do the feet feel planted?
 - [ ] **Misses (0.12.0):** shoot a wall. Are the dash, the ink blot and the tick good, or too much?
-- [ ] **The Undercroft (0.13.0):** does it feel like a place? Do you ever lose a Shadow against the
-  stone, or bump into something you could not see? Do the four Gallery columns get in the way?
+- [ ] **The rebuilt hall (next version):** does it feel old, mysterious and all one place? Too bright, too dark, too
+  busy? Do you ever lose a Shadow, a shot or an eye against it, or bump into something you could not see? Do the
+  floor lines help you find your way? Do the four Gallery columns get in the way?
+- [ ] **The Bleak (Extras, next version):** is the page true to the Wyseforge, and in the right voice?
 - [ ] **Menus (0.13.0):** try them with the mouse, then the pad. Is the ink wipe into a run quick
   enough? Is anything hard to read?
 - [ ] **HUD (0.13.0):** are the ink strokes, the point pop-ups and the wave banner useful, or too much?
@@ -45,8 +48,6 @@ launch.
   quieter, gone?
 - [ ] **The Shadows:** still robotic anywhere? Name the move (running, the lunge, getting shot,
   dying) and I will rework that clip.
-
-
 - [ ] **Parry window:** too tight, too loose, or right? (`DA_Tuning`: `ParryWindow`.)
 - [ ] **Wind-ups:** can you read every Red Eye lunge and Green Eye shot in time, including off
   screen (the threat markers)?

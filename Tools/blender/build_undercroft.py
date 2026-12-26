@@ -30,13 +30,18 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import shadow_anim  # noqa: E402
 from undercroft_kit import *  # noqa: E402,F401,F403
+import undercroft_hall as hall  # noqa: E402
+import undercroft_light as light  # noqa: E402
+import undercroft_machine as machine  # noqa: E402
+import undercroft_vault as vault  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 OUT = os.path.join(REPO, "SourceArt", "Undercroft")
+WORK = os.path.join(os.environ.get("GP_STORAGE", "/media/cinqic/Cinqic Storage/GunParry"), "undercroft-work")  # the FBX files: rebuilt by this script, never committed
 SHADOW = os.path.join(REPO, "SourceArt", "Shadow", "SK_Shadow.fbx")
 
 H, COURT, DOOR, T = 2000.0, 800.0, 250.0, 40.0
-TOP = 900.0          # how high the walls go before the dark has them
+TOP = 830.0          # the walls run on behind the vault, which closes the hall lower (undercroft_vault.py)
 LOW = 352.0          # below this the stone casts shadows; above it is only seen
 SPRING, RISE = 392.0, 215.0  # every door's arch: clear of the highest bounce
 PIT = (-600.0, -1850.0, 600.0, -1150.0)
@@ -76,6 +81,10 @@ def wall_face(low, high, f, width, rng, openings=(), base=0.0, plinth=True, stri
     if string:
         moulding(low, f, 0, width, STRING, rng, tone, openings)
     courses(high, f, 0, width, LOW, TOP, rng, course=58.0, lengths=(80, 150), openings=openings, base=tone, grey=0.18)
+    # Below each sill the wall goes on: the courses stop at the opening's full height.
+    for o in openings:
+        if o.sill > 2 and not 50 < o.sill < 60:
+            slab(high if o.sill > 300 else low, f, o.c - o.half - 3, o.c + o.half + 3, 0 if o.sill < 300 else LOW, o.sill, -0.4, rng, tone, sides=0)
     for o in openings:
         if o.ring > 0:
             arch_face(high if o.spring > 300 else low, f, o, rng, TOP if o.spring > 300 else 330.0, tone=tone)
@@ -97,6 +106,7 @@ def candle(m, flames, x, y, z, height, rng, r=2.6):
     turned(m, x, y, [(r * 1.5, z), (r * 1.6, z + 1.0), (r * 1.05, z + 2.2), (r, z + height * 0.55), (r * 1.12, z + height * 0.6),
                      (r * 0.98, z + height * 0.68), (r * 1.06, z + height), (0, z + height - 0.6)], 7, rng, 1.0, CARVED, lined=False)
     flame(flames, x, y, z + height, rng)
+    hall.candle_light(x, y, z + height)
 
 
 def flame(m, x, y, z, rng, size=1.0):
@@ -125,83 +135,122 @@ def candles(m, flames, centre, spread_x, spread_y, count, rng, z=0.0, tall=(8, 3
 
 
 def outer_walls(bodies):
-    rib_mesh, flames, props = mesh("Ribs"), mesh("Flames"), mesh("Niches")
-    # What stands in each bay's niche, by wall and bay (positions along the wall: -1650, -867, 0, 867, 1650).
+    flames, wax, iron, wood = mesh("Flames"), mesh("Wax"), mesh("Iron"), mesh("Wood")
+    fires, halos, glass, beams = mesh("Fires"), mesh("Halos"), mesh("Glass"), mesh("Beams")
+    # What stands in each bay, by wall: (position along it, what).
     plan = {
-        "N": ["candles", "figure", "candles", "empty", "empty"],
-        "S": ["rose", "candles", "figure", "empty", "candles"],
-        "E": ["candles", "empty", "figure", "candles", "stair"],
-        "W": ["candles", "figure", "empty", "candles", "candles"],
+        "N": [(-1650, "candles"), (-867, "statue"), (0, "hearth"), (867, "door"), (1650, "empty")],
+        "S": [(-1650, "rose"), (-867, "bookcase"), (0, "statue"), (867, "door"), (1650, "candles")],
+        "E": [(-1650, "candles"), (-1040, "door"), (-520, "hearth"), (0, "statue"), (520, "bookcase"), (1040, "cabinet"), (1650, "stair")],
+        "W": [(-1650, "candles"), (-867, "statue"), (0, "hearth"), (867, "throne"), (1650, "candles")],
     }
-    at = [-1650.0, -867.0, 0.0, 867.0, 1650.0]
     for side, (n, u) in {"N": (-Y, X), "S": (Y, X), "E": (-X, Y), "W": (X, Y)}.items():
         rng = rng_for("outer" + side)
         low, high = mesh("Outer%s_Low" % side), mesh("Outer%s_High" % side)
         f = Frame(-n * H - u * H, u, n)
         openings = []
-        for c, what in zip(at, plan[side]):
+        for c, what in plan[side]:
             x = c + H
             if what == "rose":
                 # A wide dark apse behind the candle shrine, so its flames have something to burn against.
-                arch, _ = niche(low, f, x, rng, half=186, sill=57, spring=200, rise=104, back=0.05)
-                openings.append(arch)
+                openings.append(niche(low, f, x, rng, half=186, sill=57, spring=200, rise=104, back=0.3)[0])
                 continue
             if what == "stair":
                 # The Stair climbs to a dark door above the string course.
-                door = Arch(x + 25, 85, 445 + 165, 100, sill=445, ring=26, point=0.5)
+                door = Arch(x + 25, 85, 545, 70, sill=445, ring=22, point=0.5)
                 back = Frame(f.at(0, 0, -70), f.u, f.n)
-                back_z = 445
-                p = [back.at(x - 70, back_z), back.at(x + 120, back_z), back.at(x + 120, 730), back.at(x - 70, 730)]
+                p = [back.at(x - 70, 445), back.at(x + 120, 445), back.at(x + 120, 625), back.at(x - 70, 625)]
                 high.face(p, f.n, [(5, 5)] * 4, (FAR, FAR), 1.0, 0.5, 0, INK)
                 arch_soffit(high, f, door, -70.0, 0.0, rng, stones=9, tone=1.0)
+                slab(high, Frame(f.at(x - 62, 445, -70), f.u, f.v, f.n), 0, 174, 0, 72, 0, rng, sides=0)
+                machine.door(f, x + 25)
                 openings.append(door)
                 continue
-            arch, floor = niche(low, f, x, rng)
-            openings.append(arch)
-            if what == "candles":
-                spread = (52.0, 12.0) if abs(u[0]) > 0.5 else (12.0, 52.0)
-                candles(props, flames, floor, spread[0], spread[1], rng.randint(6, 9), rng, z=floor[2])
-            elif what == "figure":
-                verts, polys, normals = bodies["mourner"]
-                solid(props, verts, polys, normals, floor - Z * 2, math.atan2(n[1], n[0]) - math.pi / 2, 1.0, 0.95)
-        rings = [o for o in openings]
-        wall_face(low, high, f, 2 * H, rng, openings=rings)
-        # Shafts between the bays, carrying the ribs.
-        for c in (-1300.0, -433.0, 433.0, 1300.0):
+            if abs(c) < 1300:
+                openings.append(hall.window(high, iron, glass, beams, f, x, rng))
+            if what == "hearth":
+                openings.append(hall.hearth(low, wood, iron, wax, flames, fires, halos, f, x, rng, niche, candle))
+                hall.put("kite_shield", f.at(x, 268, 21), n, scale=0.86, lean=hall.spin("x", 9))
+                for lean in (-1, 1):
+                    hall.put("antique_estoc", f.at(x + lean * 62, 226, 25), n, scale=1.05, lean=hall.spin("y", lean * -52))
+            elif what == "bookcase":
+                openings.append(hall.bookcase(low, wood, mesh("Books"), f, x, rng, niche, mesh("Panels")))
+            elif what == "door":
+                openings.append(niche(low, f, x, rng, half=104, sill=1, spring=196, rise=104, depth=34, back=0.2)[0])
+                hall.put("large_castle_door", f.at(x + 4, 1, -16), n, scale=(1.06, 1.0, 1.03), tris=9000)
+            elif what == "cabinet":
+                openings.append(niche(low, f, x, rng, half=104, sill=1, spring=224, rise=76, depth=112, back=0.4)[0])
+                hall.put("GothicCabinet_01", f.at(x, 1, -62), n, scale=1.0, tris=9000)
+                glow_at = f.at(x + 70, 210, -20)
+                hall.glow(glow_at, hall.FLAME, 24)
+            elif what == "throne":
+                openings.append(niche(low, f, x, rng, half=96, sill=1, spring=230, rise=84, depth=104, back=0.45)[0])
+                hall.put("WoodenChair_01", f.at(x, 1, -58), n, scale=1.08, tris=11000)
+                for s in (-1, 1):
+                    q = f.at(x + s * 66, 1, -46)
+                    hall.put("treasure_chest", f.at(x + 64, 1, -58), n, scale=0.62, tris=9000) if s > 0 else None
+                    spread = (14.0, 24.0) if abs(u[0]) > 0.5 else (24.0, 14.0)
+                    if s < 0:
+                        candles(wax, flames, q, spread[0], spread[1], 7, rng, z=q[2], tall=(8, 46))
+            elif what == "statue":
+                arch, floor = niche(low, f, x, rng, half=106, sill=38, spring=232, rise=88, depth=170, back=0.5)
+                openings.append(arch)
+                hall.put("gothic_statue", f.at(x + 4, 41, -52), n, scale=1.34, tris=15000)
+                spread = (86.0, 6.0) if abs(u[0]) > 0.5 else (6.0, 86.0)
+                candles(wax, flames, f.at(x, 38, -11), spread[0], spread[1], 9, rng, z=38, tall=(5, 17))
+            else:
+                arch, floor = niche(low, f, x, rng, back=0.45)
+                openings.append(arch)
+                if what == "candles":
+                    spread = (52.0, 12.0) if abs(u[0]) > 0.5 else (12.0, 52.0)
+                    candles(wax, flames, floor, spread[0], spread[1], rng.randint(8, 12), rng, z=floor[2])
+        wall_face(low, high, f, 2 * H, rng, openings=list(openings))
+        # Shafts between the bays, carrying the vault.
+        for c in (-1300, -780, -260, 260, 780, 1300) if side == "E" else (-1300.0, -433.0, 433.0, 1300.0):
             p = f.at(c + H, 0, 7.0)
             shaft(low, p[0], p[1], 13.0, 9.0, SPRING, rng)
+        for c in (-1218, 1218) if side == "E" else (-1212, -512, 512, 1212):
+            hall.torch(iron, fires, halos, f, c + H, rng)
         if side == "S":
-            rose(high, mesh("Flames"), f, -1650.0 + H, 470.0, rng)
+            rose(high, mesh("Glass"), f, -1650.0 + H, 470.0, rng)
 
 
 def rose(m, glow, f, c, z, rng, r=112.0):
     """A wheel of tracery with light behind it, over the candle shrine."""
     segs = 48
     ring = lambda radius, d: [f.at(c + math.cos(math.tau * i / segs) * radius, z + math.sin(math.tau * i / segs) * radius, d) for i in range(segs)]
-    disc = ring(r, 3.0)
-    glow.face(disc, f.n, [(0.5, 0.5)] * segs, (1, 1), 0.8, 0.3, 0.0, GLOW)
+    disc = ring(r, 6.4)
+    at = [(0.5 + math.cos(math.tau * i / segs) * r / 100, 0.5 + math.sin(math.tau * i / segs) * r / 100) for i in range(segs)]
+    for i in range(segs):
+        j = (i + 1) % segs
+        glow.face([f.at(c, z, 6.4), disc[i], disc[j]], f.n, [(0.5, 0.5), at[i], at[j]], (0.0, 0.0), 0.8, 0.3, 0.0, GLOW)
+    hall.LIGHTS.append({"kind": "area", "at": tuple(f.at(c, z, 30)), "way": tuple(unit(f.n * 0.8 - Z * 0.6)), "size": (190, 190), "color": (0.62, 0.72, 1.0), "power": 330})
 
     def band(r0, r1, d, tone=1.0, style=DRESSED):
-        a, b, back = ring(r0, d), ring(r1, d), ring(r0, 2.0)
+        a, b, back = ring(r0, d), ring(r1, d), ring(r0, 6.0)
         for i in range(segs):
             j = (i + 1) % segs
             m.face([a[i], a[j], b[j], b[i]], f.n, [(0, 0), (0.3, 0), (0.3, 0.2), (0, 0.2)], (FAR if i % 4 else 0.3, FAR), tone, rng.random(), 0.2, style)
             m.face([a[i], a[j], back[j], back[i]], f.n * 0.1 - (a[i] - f.at(c, z, d)), [(5, 5)] * 4, (FAR, FAR), tone, 0.5, 0, INK)
-    band(r - 6, r + 26, 9.0)
-    band(r * 0.60, r * 0.60 + 7, 6.0, 1.0, INK)
-    band(r * 0.17, r * 0.17 + 9, 6.0, 1.0, INK)
+    band(r - 6, r + 26, 12.0)
+    rim, wall = ring(r + 26, 12.0), ring(r + 26, 0.0)
+    for i in range(segs):
+        j = (i + 1) % segs
+        m.face([rim[i], rim[j], wall[j], wall[i]], unit(rim[i] + rim[j] - 2 * f.at(c, z, 12.0)), [(5, 5), (5.1, 5), (5.1, 5.1), (5, 5.1)], (FAR, FAR), 1.0, 0.5, 0.2, CARVED)
+    band(r * 0.60, r * 0.60 + 7, 9.0, 1.0, CARVED)
+    band(r * 0.17, r * 0.17 + 9, 9.0, 1.0, CARVED)
     for k in range(12):
         t = math.tau * k / 12
         d, s = f.u * math.cos(t) + Z * math.sin(t), -f.u * math.sin(t) + Z * math.cos(t)
-        o = f.at(c, z, 6.0)
-        m.face([o + d * r * 0.2 - s * 3, o + d * (r - 3) - s * 3, o + d * (r - 3) + s * 3, o + d * r * 0.2 + s * 3], f.n, [(5, 5)] * 4, (FAR, FAR), 1.0, 0.5, 0, INK)
+        o = f.at(c, z, 9.0)
+        m.face([o + d * r * 0.2 - s * 3, o + d * (r - 3) - s * 3, o + d * (r - 3) + s * 3, o + d * r * 0.2 + s * 3], f.n, [(5, 5)] * 4, (FAR, FAR), 1.0, 0.5, 0, CARVED)
         # A small arch between each pair of spokes: a leaf-shaped cusp in ink.
         t2 = t + math.tau / 24
         d, s = f.u * math.cos(t2) + Z * math.sin(t2), -f.u * math.sin(t2) + Z * math.cos(t2)
         for a, b in (((0.70, 0.0), (0.97, 0.21)), ((0.70, 0.0), (0.97, -0.21))):
             p, q = o + d * r * a[0], o + d * r * b[0] + s * r * b[1]
             w = unit(np.cross(q - p, f.n)) * 2.4
-            m.face([p - w, q - w, q + w, p + w], f.n, [(5, 5)] * 4, (FAR, FAR), 1.0, 0.5, 0, INK)
+            m.face([p - w, q - w, q + w, p + w], f.n, [(5, 5)] * 4, (FAR, FAR), 1.0, 0.5, 0, CARVED)
 
 
 def court():
@@ -214,9 +263,12 @@ def court():
         width = 2 * COURT
         for f, depth in ((inner, 11.0), (outer, 11.0)):
             blind = []
-            for c in (COURT - 455, COURT + 455):
+            stand = 455 if f is inner else 560  # outside, clear of the shafts that carry the ring's vault
+            for c in (COURT - stand, COURT + stand):
                 arch, floor = niche(low, f, c, rng, half=58, spring=205, rise=84, depth=depth, back=0.3)
                 blind.append(arch)
+                if f is inner:  # a slab of dark glass in the blind arch
+                    machine.panel(mesh("Panels"), mesh("Iron"), f, c - 34, c + 34, 74, 214, -5, machine.SEA if (c < COURT) == (abs(n[0]) > 0.5) else machine.AMBER, rng, 2.4, power=9.0)
             wall_face(low, high, f, width, rng, openings=[door(COURT)] + blind)
         arch_soffit(low, inner, door(COURT), -T, 0.0, rng, stones=13, course=48)
         for side in (-1, 1):
@@ -224,6 +276,8 @@ def court():
             for f, d in ((inner, 8.0), (outer, 8.0)):
                 p = f.at(COURT + side * (DOOR + 19), 0, d)
                 shaft(low, p[0], p[1], 9.0, 9.0, SPRING, rng)
+                hall.torch(mesh("Iron"), mesh("Fires"), mesh("Halos"), f, COURT + side * 322, rng, 222)
+            hall.banner(mesh("Cloth_Sun" if (side > 0) == (abs(n[0]) > 0.5) else "Cloth_Night"), mesh("Iron"), inner, COURT + side * 588, 548, 176, 96, rng)
             # The wall shafts the ring's ribs stand on.
             p = outer.at(COURT + side * 433, 0, 7.0)
             if side * 433 != 0:
@@ -268,34 +322,19 @@ def rooms():
             turned(high, x, y, [(30, z) for z in (SPRING, 460, 530, 600, 700, 800, TOP)], 12, rng)
 
 
-def ribs():
-    """The vaults: ribs over the ring, crossed ribs in the rooms, a fan over the Lamp Court."""
-    m = mesh("Ribs")
-    rng = rng_for("ribs")
-    z = SPRING
-    for c in (-433.0, 433.0):
-        rib(m, arch_path((c, 847, z), (c, 1993, z), 330), X, 26, 30, rng)
-        rib(m, arch_path((c, -847, z), (c, -1993, z), 330), X, 26, 30, rng)
-        rib(m, arch_path((-847, c, z), (-1993, c, z), 330), Y, 26, 30, rng)
-        rib(m, arch_path((1318, c * 0.6, z), (1993, c, z), 250), Y, 26, 30, rng)
+def vaults():
+    vault.build(mesh("Vault"), mesh("Ribs"), rng_for("vault"))
+    m, rng = mesh("Ribs"), rng_for("corbels")
     for sx in (-1, 1):
         for sy in (-1, 1):
-            a, b = vec(sx * 872, sy * 872, z), vec(sx * 1290, sy * 1290, z)
-            rib(m, arch_path(a, b, 210), unit(vec(-sy, sx, 0)), 26, 30, rng)
-            # The corner room's cross: from the pier to the far corner, and between the two doors.
-            rib(m, arch_path((sx * 1310, sy * 1310, z), (sx * 1990, sy * 1990, z), 330), unit(vec(-sy, sx, 0)), 26, 30, rng)
-            rib(m, arch_path((sx * 1990, sy * 1310, z), (sx * 1310, sy * 1990, z), 330), unit(vec(sy, sx, 0)), 26, 30, rng)
-    # The Lamp Court's fan: from the pillar to the corners and to both sides of every door.
-    fan = mesh("Fan")
-    ends = [(sx * 736, sy * 736) for sx in (-1, 1) for sy in (-1, 1)]
+            vault.corbel(m, sx * 1984, sy * 1984, rng)
     for s in (-1, 1):
-        ends += [(s * 269, 792), (s * 269, -792), (792, s * 269), (-792, s * 269)]
-    for x, y in ends:
-        d = unit(vec(x, y, 0))
-        rib(fan, arch_path(d * 82 + Z * 470, (x, y, z), 360, n=24), unit(vec(-y, x, 0)), 24, 32, rng)
+        for y in (260, 780):
+            vault.corbel(m, 1330, s * y, rng, r=20)
+            vault.corbel(m, 1270, s * y, rng, r=20)
 
 
-def clustered(m, high, x, y, size, rng, top=470.0, fan=0):
+def clustered(m, x, y, size, rng, top=470.0):
     """A pillar of eight shafts around an eight-sided core."""
     r = size / 2
     turned(m, x, y, [(r * 1.22, 0), (r * 1.22, 30), (r * 1.14, 38), (r * 1.14, 44), (r * 1.04, 54)], 8, rng, smooth=False, turn=math.pi / 8)
@@ -304,12 +343,6 @@ def clustered(m, high, x, y, size, rng, top=470.0, fan=0):
         a = math.tau * k / 8 + math.pi / 8
         shaft(m, x + math.cos(a) * r * 0.98, y + math.sin(a) * r * 0.98, r * 0.15, 54, top - 36, rng, segs=7)
     turned(m, x, y, [(r * 0.96, top - 40), (r * 1.14, top - 34), (r * 1.08, top - 28), (r * 1.34, top - 6), (r * 1.4, top - 5), (r * 1.4, top + 6)], 8, rng, smooth=False, turn=math.pi / 8)
-    turned(high, x, y, [(r * 0.8, z) for z in (top + 6, 560, 640, 760, TOP)], 8, rng, smooth=False, turn=math.pi / 8)
-    for k in range(fan):
-        a = math.tau * k / fan + math.pi / 8
-        d = vec(math.cos(a), math.sin(a), 0)
-        path = [vec(x, y, 0) + d * (r * 0.8 + 250 * (1 - math.cos(t))) + Z * (top + 290 * math.sin(t)) for t in (math.pi / 2 * i / 12 for i in range(13))]
-        rib(high, path, vec(-d[1], d[0], 0), 18, 24, rng)
 
 
 def gallery():
@@ -327,26 +360,6 @@ def gallery():
             arch_face(high, f, arch, rng, TOP, stones=13)
     for arch in bays:
         arch_soffit(high, Frame((1320, -1300, 0), Y, X), arch, -T, 0.0, rng, stones=13, jambs=False)
-    # The two ends: a pointed door from wall to wall.
-    for y, n in ((-1300.0, -Y), (1300.0, Y)):
-        f = Frame((840, y, 0), X, n)
-        arch = Arch(230, 226, 300, 172, ring=26, point=0.25)
-        courses(high, f, 0, 460, 300, TOP, rng, course=54, openings=[arch])
-        arch_face(high, f, arch, rng, TOP, stones=11)
-        arch_soffit(high, f, arch, -T, 0.0, rng, stones=11, jambs=False)
-    # The low vault: plain, dim webs between ribs.
-    n = 18
-    curve = [(840 + 230 + x, 316 + z) for x, z in arch_points(230, 172, n, 0.25)]
-    for y0, y1 in zip([-1300] + columns, columns + [1300]):
-        for (x0, z0), (x1, z1) in zip(curve, curve[1:]):
-            nrm = unit(vec(z1 - z0, 0, -(x1 - x0)))
-            nrm = nrm if nrm[2] <= 0 else -nrm
-            parts = cuts(y0, y1, (90, 140), rng)
-            for a, b in zip(parts, parts[1:]):
-                w, h = (b - a) / 100, math.hypot(x1 - x0, z1 - z0) / 100
-                high.face([vec(x0, a, z0), vec(x0, b, z0), vec(x1, b, z1), vec(x1, a, z1)], nrm, [(0, 0), (w, 0), (w, h), (0, h)], (w, h), 0.55, rng.random(), rng.random())
-    for y in columns:
-        rib(high, [vec(x, y, z) for x, z in [(840 + 230 + x, 300 + z) for x, z in arch_points(226, 172, 18, 0.25)]], Y, 24, 26, rng)
 
 
 def floors():
@@ -541,7 +554,7 @@ def bell():
     turned(m, x, y, [(0, 206), (13, 212), (17, 224), (12, 237), (4, 244), (4, 470)], 10, rng, 0.8, METAL, lined=False)
     box(m, x - 13, y - 112, 494, x + 13, y + 112, 520, rng, 0.9, 0.9)
     for s in (-1, 1):
-        chain(m, x, y + s * 88, 516, TOP, rng, link=24, thick=2.6)
+        chain(m, x, y + s * 88, 516, vault.ceiling(x, y + s * 88) + 6, rng, link=24, thick=2.6)
     turned(m, x, y, [(12, 486), (12, 498)], 8, rng, 0.8, METAL, lined=False)
 
 
@@ -562,7 +575,7 @@ def stair():
             slab(m, tread, 0, 54, a, b, 0, rng, tone_of(rng, 0.08), sides=0)
         for y, n in ((y0, -Y), (y1, Y)):
             side = Frame((x, y, 0), X, n)
-            courses(m, side, 0, 500 - k * 50, z0, z1, rng, course=45, lengths=(60, 110), out=(0, 1.0))
+            courses(m, side, 0, 500 - k * 50, z0, z1, rng, course=45, lengths=(60, 110), out=(0, 1.0), proud=0)
     landing = Frame((1950, 0, 445), X, Z, Y)
     slab(m, landing, 0, 60, y0, y1, 0, rng, sides=0)
     # A blind arch under the high end, facing the ring.
@@ -571,6 +584,7 @@ def stair():
 
 def shrine():
     m, flames, rng = mesh("Shrine"), mesh("Flames"), rng_for("shrine")
+    wax = mesh("Wax")
     x0, y0, x1, y1 = -1850.0, -1850.0, -1450.0, -1700.0
     for o, u, n, w in (((x0, y1, 0), X, Y, 400), ((x0, y0, 0), X, -Y, 400), ((x0, y0, 0), Y, -X, 150), ((x1, y0, 0), Y, X, 150)):
         f = Frame(o, u, n)
@@ -584,11 +598,11 @@ def shrine():
     box(m, x0 + 10, y0 + 6, 90, x1 - 10, y0 + 46, 108, rng)
     for i in range(7):
         x = -1820 + i * 55
-        candle(m, flames, x, -1775, 90, 66 + 8 * math.sin(i * 1.9), rng, 5.2)
-    candles(m, flames, (-1650, -1828), 170, 14, 14, rng, z=108, tall=(12, 44))
-    candles(m, flames, (-1650, -1728), 175, 16, 13, rng, z=90, tall=(5, 20))
-    candles(m, flames, (-1880, -1720), 14, 90, 8, rng, z=0, tall=(8, 40))
-    candles(m, flames, (-1422, -1790), 14, 60, 6, rng, z=0, tall=(8, 36))
+        candle(wax, flames, x, -1775, 90, 66 + 8 * math.sin(i * 1.9), rng, 5.2)
+    candles(wax, flames, (-1650, -1828), 170, 14, 14, rng, z=108, tall=(12, 44))
+    candles(wax, flames, (-1650, -1728), 175, 16, 13, rng, z=90, tall=(5, 20))
+    candles(wax, flames, (-1880, -1720), 14, 90, 8, rng, z=0, tall=(8, 40))
+    candles(wax, flames, (-1422, -1790), 14, 60, 6, rng, z=0, tall=(8, 36))
 
 
 def statue(bodies):
@@ -641,22 +655,61 @@ def scatter():
 
 
 def lanterns():
-    m, flames, rng = mesh("Lanterns"), mesh("Flames"), rng_for("lanterns")
-    spots = [(sx * 430, sy * 430, 455) for sx in (-1, 1) for sy in (-1, 1)]
-    spots += [(-1420, s * 640, 440) for s in (-1, 1)] + [(s * 640, 1420, 440) for s in (-1, 1)] + [(1660, s * 640, 440) for s in (-1, 1)] + [(s * 860, -1500, 440) for s in (-1, 1)]
-    for x, y, z in spots:
-        r = 17.0
-        turned(m, x, y, [(0, z - 6), (4, z - 4), (r, z), (r + 2, z + 2), (r, z + 4)], 6, rng, 0.8, METAL, smooth=False, lined=False)
+    """What hangs from the vault: a great ring of candles round the Court's pillar, wheels over the ring and
+    the rooms, and lanterns under the Gallery's low vault."""
+    iron, wax, flames, halos, rng = mesh("Iron"), mesh("Wax"), mesh("Flames"), mesh("Halos"), rng_for("lanterns")
+    hall.hoop(iron, wax, flames, halos, candle, 0, 0, 548, 330, 32, rng, chains=8, spokes=False)
+    for x, y, z in [(-1420, s * 760, 452) for s in (-1, 1)] + [(s * 760, 1420, 452) for s in (-1, 1)] + [(s * 860, -1500, 452) for s in (-1, 1)] + \
+            [(1660, s * 800, 452) for s in (-1, 1)] + [(-1420, 0, 470), (0, -1500, 470), (0, 1330, 470), (1650, 1620, 560), (-1650, -1420, 470), (1480, -1440, 480), (1660, 0, 470), (-1400, 1400, 480)]:
+        hall.hoop(iron, wax, flames, halos, candle, x, y, z, 62, 8, rng, chains=4)
+    for y in (-1040, -520, 0, 520, 1040):
+        x, z, r = 1070, 352, 15.0
+        turned(iron, x, y, [(0, z - 6), (4, z - 4), (r, z), (r + 2, z + 2), (r, z + 4)], 6, rng, 1.0, METAL, smooth=False, lined=False)
         for k in range(6):
             t = math.tau * k / 6
             px, py = x + math.cos(t) * r, y + math.sin(t) * r
-            box(m, px - 1.3, py - 1.3, z + 3, px + 1.3, py + 1.3, z + 40, rng, 1.0, 0, INK)
-        turned(m, x, y, [(r, z + 38), (r + 4, z + 40), (r + 1, z + 44), (r * 0.4, z + 56), (3, z + 60), (0, z + 66)], 6, rng, 0.8, METAL, smooth=False, lined=False)
-        flame(flames, x, y, z + 6, rng, 2.4)
-        chain(m, x, y, z + 62, TOP - 40, rng, link=16, thick=1.5)
-    # A few chains that hold nothing any more.
-    for x, y, z in ((-1000, 1500, 420), (1520, -900, 430), (-1540, 820, 400), (980, -1700, 440), (300, 1840, 430), (-1850, -520, 410)):
-        chain(m, x, y, z, TOP - 60, rng, link=18, thick=1.8)
+            box(iron, px - 1.1, py - 1.1, z + 3, px + 1.1, py + 1.1, z + 38, rng, 1.0, 0, METAL)
+        turned(iron, x, y, [(r, z + 36), (r + 4, z + 38), (r + 1, z + 42), (r * 0.4, z + 54), (3, z + 58), (0, z + 64)], 6, rng, 1.0, METAL, smooth=False, lined=False)
+        flame(flames, x, y, z + 6, rng, 2.2)
+        hall.sprite(halos, (x, y, z + 20), 170, 170, rng.random())
+        hall.glow((x, y, z + 20), hall.FLAME, 110, 7)
+        chain(iron, x, y, z + 60, vault.ceiling(x, y) + 2, rng, link=12, thick=1.3)
+
+
+def swords():
+    """The Court's pillar stands in a ring of blades: everyone who came before left one."""
+    rng = rng_for("swords")
+    for i in range(16):
+        a = math.tau * (i + 0.5) / 16 + rng.uniform(-0.09, 0.09)
+        r = 113 + rng.uniform(-3, 4)
+        lean = hall.spin("z", rng.uniform(0, 360)) @ hall.spin("x", 180 + rng.uniform(-9, 9))
+        size = rng.uniform(0.9, 1.12)
+        hall.put("antique_estoc", (math.cos(a) * r, math.sin(a) * r, 36 + 118 * size), yaw=a, scale=size, tris=2400, lean=lean)
+
+
+def backing():
+    """Dark stone behind the joints: what a crack between floor and wall shows."""
+    m, rng = mesh("Backing"), rng_for("backing")
+    x0, y0, x1, y1 = PIT
+    far = 2400
+    for a, b, c, d in ((-far, -far, far, y0), (-far, y1, far, far), (-far, y0, x0, y1), (x1, y0, far, y1)):
+        slab(m, Frame((0, 0, -4), X, Z, Y), a, c, b, d, 0, rng, 0.3, 0, CARVED, sides=0)
+    # And behind every wall and over the vault, so nothing out there is ever seen through a joint.
+    for n, u in ((X, Y), (-X, Y), (Y, X), (-Y, X)):
+        slab(m, Frame(-n * 2230 - u * 2230, u, n), 0, 4460, -200, 960, 0, rng, 0.3, 0, CARVED, sides=0)
+    m.face([vec(-2230, -2230, 950), vec(2230, -2230, 950), vec(2230, 2230, 950), vec(-2230, 2230, 950)], -Z, [(5, 5)] * 4, (FAR, FAR), 0.3, 0.5, 0, CARVED)
+    slab(m, Frame((-2230, -2230, DEEP - 60), X, Z, Y), 0, 4460, 0, 4460, 0, rng, 0.3, 0, CARVED, sides=0)
+    slab(m, Frame((0, 0, DEEP - 4), X, Z, Y), x0 - 60, x1 + 60, y0 - 60, y1 + 60, 0, rng, 0.3, 0, CARVED, sides=0)
+
+
+def carpets():
+    m, rng = mesh("Carpet"), rng_for("carpets")
+    # A little over the lines of light, which run under them.
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        hall.runner(m, (dx * 172, dy * 172), (dx * 836, dy * 836), 190, rng)
+    hall.runner(m, (0, -1138), (0, -1862), 128, rng, 2.1)
+    hall.runner(m, (-1360, -1150), (-1360, 1150), 170, rng)
+    hall.runner(m, (-760, 1400), (760, 1400), 170, rng)
 
 
 def pools():
@@ -685,30 +738,16 @@ def pools():
             ink.face(p, Z, [(0.5, 0.5), (0.5 + math.cos(t0) / 2, 0.5 + math.sin(t0) / 2), (0.5 + math.cos(t1) / 2, 0.5 + math.sin(t1) / 2)], (1, 1), 1.0, seed, 0, INK)
 
 
-def beams():
-    """Shafts of pale light falling into the Lamp Court along the key light, all above head height."""
-    m, rng = mesh("Beams"), rng_for("beams")
-    pitch, yaw = math.radians(-60), math.radians(35)
-    d = vec(math.cos(pitch) * math.cos(yaw), math.cos(pitch) * math.sin(yaw), math.sin(pitch))
-    side = unit(np.cross(d, Z))
-    top, bottom = 1150.0, 352.0
-    for x, y, w in ((-520, -420, 120), (-260, 120, 80), (-120, -330, 60), (-420, 330, 100), (120, 420, 70), (260, -160, 110), (330, 330, 60)):
-        seed = rng.random()
-        end = vec(x, y, bottom)
-        start = end - d * ((top - bottom) / -d[2])
-        for s in (side, unit(np.cross(d, side))):
-            p = [end - s * w / 2, end + s * w / 2, start + s * w / 2 * 0.8, start - s * w / 2 * 0.8]
-            n = unit(np.cross(p[1] - p[0], p[3] - p[0]))
-            m.face(p, n, [(0, 0), (1, 0), (1, 1), (0, 1)], (1, 1), 1.0, seed, 0, GLOW)
-
-
 def motes():
     """Specks of dust: each is one small square the material turns to the camera and drifts."""
     m, rng = mesh("Motes"), rng_for("motes")
     spots = [(rng.uniform(-760, 760), rng.uniform(-760, 760), rng.uniform(40, 560)) for _ in range(150)]
     spots += [(-1650 + rng.uniform(-300, 300), -1700 + rng.uniform(-200, 300), rng.uniform(60, 420)) for _ in range(40)]
     spots += [(rng.uniform(-1950, 1950), rng.choice((-1, 1)) * rng.uniform(900, 1950), rng.uniform(50, 420)) for _ in range(110)]
-    for x, y, z in spots:
+    # Petals, before the door at the top of the Stair and down its steps.
+    petals = [(rng.uniform(1440, 1985), rng.uniform(1400, 1960), rng.uniform(430, 690)) for _ in range(110)]
+    for x, y, z in spots + petals:
+        petal = (x, y, z) in petals
         seed, c = rng.random(), vec(x, y, z)
         # Degenerate in shape (all four corners at the centre would be dropped): a hair-wide square.
         p = [c + X * a * 0.05 + Z * b * 0.05 for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
@@ -716,9 +755,9 @@ def motes():
         m.verts += p
         m.normals += [Y] * 4
         m.uv[0] += [(0, 0), (1, 0), (1, 1), (0, 1)]
-        m.uv[1] += [(rng.uniform(0.5, 1.3), 0)] * 4
+        m.uv[1] += [(rng.uniform(3.6, 5.8) if petal else rng.uniform(0.5, 1.3), 0)] * 4
         m.uv[2] += [(1.0, seed)] * 4
-        m.uv[3] += [(0.0, GLOW)] * 4
+        m.uv[3] += [(1.0 if petal else 0.0, GLOW)] * 4
         m.faces.append([first, first + 1, first + 2, first + 3])
 
 
@@ -763,6 +802,106 @@ def sculpt(rig, body, pose, keep=None, voxel=0.011, faces=5200):
     return verts, polys, normals
 
 
+def hull(along, between):
+    """How far a shape reaches each way from its middle. along: its points along each direction; between: the
+    directions' cosines with each other."""
+    support = along.max(axis=0)
+    return np.where(between > 0.1, support[None, :] / np.maximum(between, 0.1), np.inf).min(axis=1).clip(0.02)
+
+
+def robed(figure, top=1.50, foot=0.015, flare=0.13, deep=1.0, wide=0.21, fall=1.0, hood=True):
+    """Dresses a figure in a long robe that hangs from the neck and falls in folds, tied at the waist. With a
+    hood, the face is lost in it. `fall`: how closely the cloth follows the body back in, below its widest."""
+    verts, polys, normals = figure
+    v = np.asarray(verts, float)
+    trunk = v[(np.abs(v[:, 0]) < wide) & (v[:, 2] < top + 0.1)]
+    middle = trunk[:, :2].mean(axis=0)
+    around, down = 72, 40
+    angle = np.linspace(0, math.tau, around, endpoint=False)
+    way = np.stack([np.cos(angle), np.sin(angle)], axis=1)
+    reach, radii, heights = np.zeros(around), [], []
+    for k in range(down + 1):
+        t = (k / down) ** 1.35
+        z = top + (foot - top) * t
+        slice_ = trunk[np.abs(trunk[:, 2] - z) < 0.045][:, :2] - middle
+        reach = reach * fall
+        if len(slice_):
+            reach = np.maximum(reach, hull(slice_ @ way.T, way @ way.T) + 0.018)
+        fold = 0.5 * np.sin(angle * 11 + 1.7 * np.sin(angle * 2 + 1) + t * 0.7) + 0.32 * np.sin(angle * 19 + 2.0 + t) + 0.25 * np.sin(angle * 5 + 0.6)
+        r = reach + flare * t ** 1.4 + deep * (0.003 + 0.030 * t ** 0.8) * fold
+        r = r * (1 - 0.09 * math.exp(-((z - 1.03) / 0.075) ** 2) * (1 if hood else 0))
+        radii.append(r - 0.03 if k == 0 else r)
+        heights.append(z)
+    radii, heights = np.array(radii), np.array(heights)
+    sheets = []  # (grid of points, closed round, roughly which way is out)
+    grid = np.stack([np.column_stack([middle + way * r[:, None], np.full(around, z)]) for r, z in zip(radii, heights)])
+    sheets.append((grid, True, np.broadcast_to(np.column_stack([way, np.zeros(around)]), grid.shape)))
+    hem = np.stack([grid[-1], np.broadcast_to(grid[-1].mean(axis=0), grid[-1].shape)])
+    sheets.append((hem, True, np.broadcast_to(np.array((0.0, 0.0, -1.0)), hem.shape)))
+    if hood:
+        # The cord.
+        at = int(np.argmin(np.abs(heights - 1.03)))
+        a = np.linspace(0, math.tau, 9)
+        cord = np.stack([np.column_stack([middle + way * (radii[at] + 0.004 + 0.017 * math.cos(q))[:, None], np.full(around, heights[at] - 0.017 * math.sin(q))]) for q in a])
+        sheets.append((cord, True, np.stack([np.column_stack([way * math.cos(q), np.full(around, -math.sin(q))]) for q in a])))
+        # The hood: a shell round the head, open at the front (the figure faces +Y here).
+        head = v[(v[:, 2] > top + 0.06) & (np.abs(v[:, 0]) < 0.2)]
+        c = (head.min(axis=0) + head.max(axis=0)) / 2
+        k = np.arange(500) + 0.5
+        high, spin_ = 1 - 2 * k / 500, k * math.pi * (3 - math.sqrt(5))
+        ways = np.stack([np.cos(spin_) * np.sqrt(1 - high ** 2), np.sin(spin_) * np.sqrt(1 - high ** 2), high], axis=1)
+        support = ((head - c) @ ways.T).max(axis=0)
+        rise, turn = np.radians(np.linspace(88, -72, 20)), np.linspace(-1, 1, 41)
+        shell, out = [], []
+        for e in rise:
+            open_ = math.radians(116 + 60 * min(1.0, max(0.0, (math.degrees(e) - 18) / 40)))
+            low = max(0.0, -math.degrees(e) - 14) / 58
+            row, rowd = [], []
+            for q in turn:
+                b = q * open_
+                d = np.array((math.sin(b) * math.cos(e), -math.cos(b) * math.cos(e), math.sin(e)))
+                near = ways @ d
+                size = float((support[near > 0.2] / near[near > 0.2]).min()) + 0.030 + 0.05 * low + 0.006 * math.sin(b * 7) * low
+                p = c + d * size
+                p[1] += 0.045 * max(0.0, abs(q) - 0.55) / 0.45 * math.cos(e)  # the brim stands forward
+                row.append(p)
+                rowd.append(d)
+            shell.append(row)
+            out.append(rowd)
+        shell, out = np.array(shell), np.array(out)
+        inner = shell - out * 0.016
+        sheets += [(shell, False, out), (inner, False, -out)]
+        ahead = np.array((0.0, 1.0, 0.0))
+        for side in (0, -1):
+            brim = np.stack([shell[:, side], inner[:, side]])
+            sheets.append((brim, False, np.broadcast_to(ahead, brim.shape)))
+    # What the cloth hides of the body goes.
+    d = v[:, :2] - middle
+    turnto = (np.arctan2(d[:, 1], d[:, 0]) % math.tau) / math.tau * around
+    row = np.searchsorted(-heights, -v[:, 2]).clip(0, down)
+    under = (v[:, 2] < top - 0.02) & (np.hypot(d[:, 0], d[:, 1]) < radii[row, turnto.astype(int) % around] - 0.004)
+    polys = [tuple(q) for q in polys if not all(under[list(q)])]
+    points, n_all, count = [v], [np.asarray(normals, float)], len(v)
+    for g, closed, out in sheets:
+        rows, cols = g.shape[:2]
+        if closed:
+            a = np.roll(g, -1, axis=1) - np.roll(g, 1, axis=1)
+        else:
+            a = np.gradient(g, axis=1)
+        n = np.cross(np.gradient(g, axis=0), a)
+        size = np.linalg.norm(n, axis=2, keepdims=True)
+        n = np.where(size > 1e-9, n / np.maximum(size, 1e-9), out)
+        n = np.where((n * out).sum(axis=2, keepdims=True) < 0, -n, n)
+        for k in range(rows - 1):
+            for i in range(cols if closed else cols - 1):
+                j = (i + 1) % cols
+                polys.append((count + k * cols + i, count + k * cols + j, count + (k + 1) * cols + j, count + (k + 1) * cols + i))
+        points.append(g.reshape(-1, 3))
+        n_all.append(n.reshape(-1, 3))
+        count += rows * cols
+    return np.concatenate(points), polys, np.concatenate(n_all)
+
+
 def stone_people():
     bpy.ops.import_scene.fbx(filepath=SHADOW)
     rig = next(o for o in bpy.data.objects if o.type == "ARMATURE")
@@ -783,12 +922,13 @@ def stone_people():
     v, polys, n = sculpt(rig, body, p, keep=lambda q: q.x < elbow.x + 0.02 and q.z < elbow.z - 0.02, voxel=0.006, faces=2600)
     c = np.array((wrist.x, -wrist.y, wrist.z))
     lay = lambda a: np.stack([-a[:, 2], a[:, 1], a[:, 0]], axis=1)
+    out["statue"] = robed(out["statue"])
     out["hand"] = (lay(v - c), polys, lay(n) * np.array((1, 1, 1)))
     # Lying in state: hands folded on the chest.
     p = A.Pose(rig)
     for side, inward in (("l", A.RIGHT), ("r", A.LEFT)):
         p.swing("upperarm_" + side, A.FWD, 20).swing("lowerarm_" + side, inward, 104).swing("lowerarm_" + side, A.FWD, 8).hand(side, "relaxed", 0.6)
-    out["effigy"] = sculpt(rig, body, p, faces=4200)
+    out["effigy"] = robed(sculpt(rig, body, p, faces=4200), flare=0.02, deep=0.4, wide=0.30, fall=0.985, hood=False)
     # The figures in the niches: heads bowed, hands together.
     p = A.Pose(rig)
     p.swing("neck_01", A.FWD, 20).swing("head", A.FWD, 26).swing("spine_03", A.FWD, 6)
@@ -800,7 +940,200 @@ def stone_people():
     return out
 
 
+# ---- Finishing ----
+
+MATERIALS = {"Flames": "Flame", "Fires": "Fire", "Halos": "Halo", "Glass": "Glass", "Beams": "Beam", "Motes": "Mote", "Pools": "InkPool",
+             "Iron": "Iron", "Drain": "Iron", "Bell": "Bronze", "Wood": "Wood", "Books": "Books", "Wax": "Wax", "Vault": "Vault", "Ribs": "Carved", "Statue": "Carved",
+             "Lines": "Line", "Panels": "Panel", "Holos": "Holo", "Cables": "Cable", "Cloth_Sun": "Cloth_Sun", "Cloth_Night": "Cloth_Night", "Carpet": "Carpet"}
+GLOWING = {"Flame", "Fire", "Halo", "Glass", "Beam", "Mote", "InkPool", "Line", "Panel", "Holo"}
+SMOOTH = {"Cables", "Vault", "Ribs", "Iron", "Wax", "Books", "Wood", "Statue", "Cloth_Sun", "Cloth_Night", "Bell"}  # already fine enough
+
+
+def material_of(name):
+    return MATERIALS.get(name) or ("Floor" if "Floor" in name else "Stone")
+
+
+def albedo(name):
+    kind = material_of(name) if not name.startswith("P_") else "Prop"
+    return {"Iron": (0.05, 0.045, 0.04), "Wood": (0.10, 0.055, 0.03), "Books": (0.10, 0.06, 0.04), "Bronze": (0.14, 0.09, 0.05), "Wax": (0.6, 0.5, 0.36),
+            "Cloth_Sun": (0.24, 0.13, 0.04), "Cloth_Night": (0.05, 0.08, 0.11), "Carpet": (0.13, 0.07, 0.04), "Prop": (0.14, 0.11, 0.08)}.get(kind, (0.36, 0.30, 0.23))
+
+
+def finish(samples):
+    parts, report, total = [], {}, 0
+    for name, m in sorted(meshes.items()):
+        v, n, uv, faces = m.arrays(0 if name in SMOOTH or material_of(name) in GLOWING else 52.0)
+        parts.append({"name": name, "V": v, "N": n, "UV": uv, "F": faces, "material": material_of(name), "soft": name in ("Statue", "Books")})
+    for kind, v, n, uv, faces in hall.prop_arrays():
+        parts.append({"name": "P_" + kind, "V": v, "N": n, "UV": uv, "F": faces, "material": "Prop_" + kind, "soft": True})
+    lit = [p for p in parts if p["material"] not in GLOWING]
+    for p in lit:
+        centre = np.empty_like(p["V"])
+        for face in p["F"]:
+            centre[face] = p["V"][face].mean(axis=0)
+        p["C"] = centre
+    hall.gather_candles()
+    for o in list(bpy.data.objects):
+        bpy.data.objects.remove(o)
+    print(f"light: {light.device()}, {len(hall.LIGHTS)} lights", flush=True)
+    light.add_scene([(p["name"], p["V"], p["F"]) for p in lit], albedo)
+    light.add_lights(hall.LIGHTS)
+    light.light_vertices(lit, samples)
+    # What no light reaches, nobody sees: the walls above the vault, the backs of things. It is left out.
+    gone = 0
+    for p in lit:
+        bright = p["L"].sum(axis=1) > 2e-4
+        keep = [f for f in p["F"] if bright[f].any()] if p["material"] in ("Stone", "Floor", "Vault") and p["name"] != "Backing" else p["F"]
+        gone += len(p["F"]) - len(keep)
+        used = np.unique(np.concatenate([np.asarray(f) for f in keep]))
+        new = np.zeros(len(p["V"]), int)
+        new[used] = np.arange(len(used))
+        p["F"] = [new[np.asarray(f)].tolist() for f in keep]
+        for key in ("V", "N", "UV", "L", "G"):
+            p[key] = p[key][used]
+    print(f"light: {gone} faces nobody can see left out", flush=True)
+    os.makedirs(WORK, exist_ok=True)
+    for p in parts:
+        uv = p["UV"]
+        if "L" in p:
+            uv = np.concatenate([uv, p["G"], p["L"]], axis=1)
+        tris = sum(len(f) - 2 for f in p["F"])
+        total += tris
+        np.savez(os.path.join(WORK, p["name"] + ".npz"), v=p["V"], n=p["N"], uv=uv, sizes=np.array([len(f) for f in p["F"]]), loops=np.concatenate([np.asarray(f) for f in p["F"]]))
+        report["SM_UC_" + p["name"]] = {"material": p["material"], "triangles": tris}
+    with open(os.path.join(OUT, "undercroft.json"), "w") as handle:
+        json.dump(report, handle, indent=1)
+    print(f"build_undercroft: {len(parts)} meshes, {total} triangles", flush=True)
+
+
+def check(samples=260):
+    """Two promises about the finished hall. Nobody can look out of it: from eye height all over the arena, no
+    direction misses the stone. And nothing floats: every piece touches another, all the way to the floor."""
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    with open(os.path.join(OUT, "undercroft.json"), encoding="utf-8") as handle:
+        report = json.load(handle)
+    verts, faces, names, count = [], [], [], 0
+    for name, info in sorted(report.items()):
+        if info["material"] in GLOWING - {"Glass"}:
+            continue
+        d = np.load(os.path.join(WORK, name[6:] + ".npz"))
+        verts.append(d["v"])
+        loops = d["loops"] + count
+        faces += [tuple(f) for f in np.split(loops, np.cumsum(d["sizes"])[:-1])]
+        names += [name[6:]] * len(d["sizes"])
+        count += len(d["v"])
+    v = np.concatenate(verts)
+    tree = BVHTree.FromPolygons(v.tolist(), faces)
+    golden = math.pi * (3 - math.sqrt(5))
+    ways = [Vector((math.cos(golden * i) * math.sqrt(1 - z * z), math.sin(golden * i) * math.sqrt(1 - z * z), z)) for i in range(samples) for z in (1 - 2 * (i + 0.5) / samples,)]
+    out, places, eyes = {}, 0, []
+    for x in range(-1950, 1951, 130):
+        for y in range(-1950, 1951, 130):
+            for z in (165.0, 330.0):
+                eye = Vector((x, y, z))
+                hits = [tree.ray_cast(eye, w) for w in ways]
+                near = [h[3] for h in hits if h[0] is not None]
+                behind = sum(1 for w, h in zip(ways, hits) if h[0] is not None and h[1].dot(w) < 0)  # game space is left-handed, so the tree sees every face from behind
+                if len(near) < samples * 0.6 or min(near) < 12 or behind > samples * 0.2:
+                    continue  # inside a wall or a pillar
+                eyes.append(eye)
+                places += 1
+                for w, h in zip(ways, hits):
+                    if h[0] is None:
+                        key = (round((x + w.x * 600) / 200) * 200, round((y + w.y * 600) / 200) * 200, "up" if w.z > 0.2 else "level" if w.z > -0.2 else "down")
+                        out.setdefault(key, []).append((x, y, z, round(w.x, 2), round(w.y, 2), round(w.z, 2)))
+    lost = sum(len(q) for q in out.values())
+    print(f"check: {places} places, {places * samples} directions, {lost} see out of the hall", flush=True)
+    for key, some in sorted(out.items(), key=lambda q: -len(q[1]))[:12]:
+        print("check:   ", key, len(some), some[0], flush=True)
+    # Pieces: everything within a hand's width counts as touching.
+    cell = 6.0
+    points, owner = [], []
+    for k, f in enumerate(faces):
+        q = v[list(f)]
+        spread = max(1, math.ceil(np.ptp(q, axis=0).max() / (cell * 0.8)))
+        if len(f) == 4 and spread > 1:
+            s, t = np.meshgrid(np.linspace(0, 1, spread + 1), np.linspace(0, 1, spread + 1))
+            s, t = s.ravel()[:, None], t.ravel()[:, None]
+            q = (q[0] * (1 - s) + q[1] * s) * (1 - t) + (q[3] * (1 - s) + q[2] * s) * t
+        elif spread > 1:
+            q = np.concatenate([q[0] + (q[i] - q[0]) * a + (q[i + 1] - q[i]) * a * b for i in range(1, len(q) - 1) for a in np.linspace(0, 1, spread + 1) for b in np.linspace(0, 1, spread + 1)]).reshape(-1, 3)
+        points.append(q)
+        owner.append(np.full(len(q), k))
+    cells = np.floor(np.concatenate(points) / cell).astype(np.int64) + 1000
+    ids = cells[:, 0] * 4000000 + cells[:, 1] * 2000 + cells[:, 2]
+    unique, first = np.unique(ids, return_index=True)
+    label = np.arange(len(unique))
+    links = []
+    for dx in (0, 1):
+        for dy in (-1, 0, 1):
+            for dz in (-1, 0, 1):
+                step = dx * 4000000 + dy * 2000 + dz
+                if step <= 0:
+                    continue
+                at = np.searchsorted(unique, unique + step)
+                ok = (at < len(unique)) & (unique[np.minimum(at, len(unique) - 1)] == unique + step)
+                links.append((np.flatnonzero(ok), at[ok]))
+    a, b = np.concatenate([q[0] for q in links]), np.concatenate([q[1] for q in links])
+    while True:
+        low = np.minimum(label[a], label[b])
+        new = label.copy()
+        np.minimum.at(new, label[a], low)
+        np.minimum.at(new, label[b], low)
+        new = new[new]
+        while not np.array_equal(new, new[new]):
+            new = new[new]
+        new = np.minimum(new, new[label])
+        if np.array_equal(new, label):
+            break
+        label = new
+    groups, sizes = np.unique(label, return_counts=True)
+    main_ = groups[np.argmax(sizes)]
+    owner = np.concatenate(owner)
+    loose, buried = [], 0
+    for g, n in zip(groups, sizes):
+        if g == main_:
+            continue
+        cellsof = unique[label == g]
+        spots = (np.stack([cellsof // 4000000, cellsof % 4000000 // 2000, cellsof % 2000], axis=1) - 1000 + 0.5) * cell
+
+        def seen(spot):
+            for eye in eyes[::3]:
+                way = Vector(spot.tolist()) - eye
+                far = way.length
+                hit = tree.ray_cast(eye, way.normalized())
+                if hit[0] is None or hit[3] > far - 7:
+                    return True
+            return False
+        if any(seen(q) for q in spots[:: max(1, len(spots) // 6)]):
+            loose.append((g, n))
+        else:
+            buried += 1  # a leftover inside a wall or under a robe: nobody can see it
+    print(f"check: {len(loose)} pieces touch nothing ({buried} more are out of sight inside others)", flush=True)
+    for g, n in sorted(loose, key=lambda q: -q[1])[:15]:
+        at = (np.stack([unique[label == g] // 4000000, unique[label == g] % 4000000 // 2000, unique[label == g] % 2000], axis=1).mean(axis=0) - 1000) * cell
+        print("check:   ", names[owner[first[np.flatnonzero(label == g)[0]]]], n, at.round().tolist(), flush=True)
+    if lost or loose:
+        print("check: FAILED", flush=True)
+
+
+def export(share, shares):
+    with open(os.path.join(OUT, "undercroft.json"), encoding="utf-8") as handle:
+        report = json.load(handle)
+    order = sorted(report, key=lambda k: -report[k]["triangles"])
+    for name in order[share::shares]:
+        d = np.load(os.path.join(WORK, name[6:] + ".npz"))
+        write_fbx(os.path.join(WORK, name + ".fbx"), name, d["v"], d["n"], d["uv"], np.split(d["loops"], np.cumsum(d["sizes"])[:-1]))
+
+
 def main():
+    args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    machine.mesh_of, machine.rng_of = mesh, rng_for
+    if args and args[0] == "export":
+        return export(int(args[1]), int(args[2]))
+    if args and args[0] == "check":
+        return check()
     os.makedirs(OUT, exist_ok=True)
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o)
@@ -808,10 +1141,10 @@ def main():
     outer_walls(bodies)
     court()
     rooms()
-    ribs()
-    clustered(mesh("Pillars"), mesh("Fan"), 0, 0, 200, rng_for("pillar0"))
-    clustered(mesh("Pillars"), mesh("Ribs"), -1050, 0, 160, rng_for("pillar1"), fan=8)
-    clustered(mesh("Pillars"), mesh("Ribs"), 0, 1050, 160, rng_for("pillar2"), fan=8)
+    vaults()
+    clustered(mesh("Pillars"), 0, 0, 200, rng_for("pillar0"))
+    clustered(mesh("Pillars"), -1050, 0, 160, rng_for("pillar1"))
+    clustered(mesh("Pillars"), 0, 1050, 160, rng_for("pillar2"))
     gallery()
     floors()
     pit_and_bridge()
@@ -820,8 +1153,10 @@ def main():
     tomb(-1650, 0, -1450, 300, bodies, rng)
     tomb(-300, 1550, 0, 1700, bodies, rng)
     tomb(0, 1550, 300, 1700, bodies, rng)
-    low_wall(-500, 400, -200, 470, rng)
-    low_wall(250, -470, 550, -400, rng)
+    # The Court's two low walls are heavy carved chests, filling exactly the blocks that were there.
+    for x0, y0 in ((-500, 400), (250, -470)):
+        for k, way in ((0, Y), (1, -Y)):
+            hall.put("GothicCommode_01", (x0 + 75 + 150 * k, y0 + 35, 0), way, scale=(1.24, 1.2, 1.075), tris=5000)
     font(-1100, -1100, -950, -950, rng)
     bell()
     stair()
@@ -829,21 +1164,13 @@ def main():
     statue(bodies)
     scatter()
     lanterns()
+    swords()
+    carpets()
     pools()
-    beams()
     motes()
-    # What each mesh is made of and whether it casts a shadow (Tools/editor/build_undercroft.py reads this).
-    materials = {"Flames": "Flame", "Pools": "InkPool", "Beams": "Beam", "Motes": "Mote"}
-    instances = {"Ribs": "StoneRibs", "Fan": "StoneRibs"}
-    quiet = {"Ribs", "Fan", "Lanterns", "Drain", "CourtFloor", "Rubble", "PoolRims"} | {n for n in meshes if n.endswith("_High") or n.startswith("Floor")}
-    report, total = {}, 0
-    for name, m in sorted(meshes.items()):
-        m.export(OUT)
-        total += m.triangles()
-        report["SM_UC_" + name] = {"material": materials.get(name) or instances.get(name, "Stone"), "shadow": name not in quiet and name not in materials, "triangles": m.triangles()}
-    with open(os.path.join(OUT, "undercroft.json"), "w") as handle:
-        json.dump(report, handle, indent=1)
-    print(f"build_undercroft: {len(meshes)} meshes, {total} triangles")
+    machine.build()
+    backing()
+    finish(int(args[0]) if args else 192)
 
 
 if __name__ == "__main__":

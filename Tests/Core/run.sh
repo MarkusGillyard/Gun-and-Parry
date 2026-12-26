@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright 2026-2027 Cinqic. All rights reserved.
 # Builds and runs the engine-free core tests (Source/GunParry/GPCore) with the system compiler.
 #   Tests/Core/run.sh
 set -euo pipefail

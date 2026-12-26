@@ -32,13 +32,15 @@ namespace
 		// Settings, Controls, Display: under the cracked bell.
 		{FVector(-1385, 1395, 128), FVector(-1650, 1650, 300), 0.55f, 84.f, 16.f, {}},
 		// Extras: the candle shrine and its rose window.
-		{FVector(-1570, -1240, 138), FVector(-1650, -1850, 262), 0.40f, 84.f, 24.f, {}},
+		{FVector(-1700, -1290, 138), FVector(-1650, -1850, 262), 0.40f, 84.f, 24.f, {}},
 		// Records: over the effigies on the tombs.
 		{FVector(-430, 1400, 218), FVector(-120, 1640, 120), 0.52f, 78.f, 20.f, {}},
 		// Stats: the broken faceless statue.
 		{FVector(1385, -1390, 104), FVector(1680, -1620, 300), 0.55f, 84.f, 16.f, {}},
 		// Credits: the stair to the dark door.
 		{FVector(1385, 1385, 150), FVector(1800, 1690, 330), 0.52f, 84.f, 18.f, {}},
+		// The Bleak: the pillar the whole hall is wired to.
+		{FVector(-560, -420, 150), FVector(0, 0, 330), 0.52f, 84.f, 18.f, {}},
 	};
 
 	int32 StageSpotFor(EGPScreen Screen)
@@ -52,6 +54,7 @@ namespace
 		case EGPScreen::Leaderboard: return 3;
 		case EGPScreen::Stats: return 4;
 		case EGPScreen::Credits: return 5;
+		case EGPScreen::Lore: return 6;
 		default: return 0;
 		}
 	}
