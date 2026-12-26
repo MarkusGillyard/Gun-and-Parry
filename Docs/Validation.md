@@ -915,14 +915,14 @@ row; every fight is a bot's. Pictures: `Docs/Evidence/Weight/`. Logs: `evidence/
 | Rules, engine tests | `Tools/ue.sh run_tests` | 456 checks, 0 failed; 14 of 14 pass. New: the body's lean, sink and foot planting (`GPBody.h`), and that every arm clip and body mesh exists. |
 | The clips | `build_shadow.py` | Every travelling clip plants its feet at exactly the speed the game moves at (650, 440, 600 and 950 cm/s), straying 0. |
 | Clips as the game stores them | source against compressed, 58 clips, every frame, seven joints | Before: up to 1.09 cm off, in 1 cm steps. After: at most 0.01 cm. |
-| Pops | `-GPMotion=`: wave 3 (25 s), the Boss's wave (25 s), every player action in Rage (18 s) | 0 for hands and Shadows in all three. The first tries had 4 to 9, and led to the row above. |
+| Pops | `-GPMotion=`: wave 3 (25 s), the Boss's wave (25 s), the player's actions in Rage (18 s) and out of it (18 s) | 0 for hands and Shadows in all four. The free hand's shape changed after the first three. The first tries had 4 to 9, and led to the row above. |
 | Sliding feet | the same | Red Eyes 13 to 14%, Green Eyes 21 to 26%, the Boss 32 to 53% (it travelled under 2 s). In a run 7 to 9%; setting off is still about 100% for its first 0.2 s. |
 | Frame rate, 1920 x 1080 | wave 5, play bot, 24 s, cap 165 | 3,631 frames, slowest 6.08 ms; GPU median 4.36 ms, p99 5.67 ms (4.29 and 5.92 before). |
 | Frame rate, 3440 x 1440 | the same, 20 s | median 8.74 ms (about 114 frames a second), p99 10.03 ms, slowest 12.03 ms. |
 | Replay | play bot, 3 retries, 15 s apart | 7 waves compared, 0 differ. |
 | Colors | `check_colors.py` on `L_ColorProof`, and `--signals` with `-GPNatural` | 45 of 45, 0 off-palette pixels; 9 of 9. |
 | Sources | `get_mocap.py` into an empty folder | 6 files, 14.0 MB, every checksum matches. |
-| Shipping package | PACKAGE_ROW |
+| Shipping package | `package_linux Shipping` from `f9bb269`, 300 MB unpacked; two fights (wave 5 for 26 s; two retries for 47 s), empty home folder, cap 120. The window came up at 888 x 500, not the 1920 x 1080 asked for, so its GPU time is not comparable | Exit 0 both times. 2,872 frames, median 8.33 ms, p99 8.47 ms, one over 50 ms (64 ms; a screenshot was saved in this run). Replay: 4 waves compared, 0 differ. |
 
 **Needs a person:** whether it feels heavy or only slow; whether the view's lean and dip are comfortable; whether heads
 that move more are still fair to aim at; whether the arms cover too much.
