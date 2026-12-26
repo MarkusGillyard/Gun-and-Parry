@@ -16,7 +16,7 @@ Removed on 2026-11-30 so the game can focus on first person (see `Docs/DECISIONS
 - Aiming identical in both views: the camera's ray found the aim point, and a trace from the chest
   decided the hit.
 
-**Where to find it:** commit `496a275` on `full-game` is the last one with third person. The pieces
+**Where to find it:** commit `496a275` on `full-game`, in the private archive, is the last one with third person. The pieces
 are in:
 - `Source/GunParry/Player/GPCharacter.cpp`: `SetView`, `OnSwitchView`, `OnSwapShoulder`, and the
   camera setup in the constructor.

@@ -1,3 +1,4 @@
+// The hall's machine: dark glass with drifting signs (M_Panel). Copyright 2026-2027 Cinqic. All rights reserved.
 float3 C = S.Hue(Kind.x);
 float Seed = Mark.y;
 // Thick dark glass: it holds a little of the room.

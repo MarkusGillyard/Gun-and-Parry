@@ -6,13 +6,11 @@
 
 A CC0 MakeHuman body made in MPFB (lean, idealised proportions), posed from the T-pose to a relaxed
 stance, the head smoothed into a faceless oval, the hands a little large, decimated to about 10k
-triangles, with slanted almond eyes as their own material slots. The right arm is split off with
-its pivot at the shoulder so the game can swing it for the wind-up telegraph.
+triangles, with slanted almond eyes as their own material slots.
 
 Writes to SourceArt/Shadow/ (not versioned; this script rebuilds it):
   SK_Shadow.fbx            the skinned body on the MPFB game rig; slots 0 Body, 1 EyeLeft, 2 EyeRight
   AN_Shadow_<clip>.fbx     one per clip in shadow_anim.py (the rig only, baked at 30 fps)
-  SM_Shadow_Arm.fbx        a static right arm (origin at the shoulder; no longer used by the game)
   SK_Shadow_Arms.fbx       both arms, skinned to the same skeleton: the first-person hands, whose
                            fingers play the FP* clips
   shadow_front.png, shadow_side.png, shadow_pose_<clip>.png, shadow_report.json
@@ -377,50 +375,6 @@ def assign_slots(body, eyes):
     return body
 
 
-def split_right_arm(body, rig, weights, bone_names):
-    """Separate the right arm (upper arm down to the fingertips) with its pivot at the shoulder."""
-    arm_groups = {"upperarm_r", "lowerarm_r", "hand_r"}
-    bm = bmesh.new()
-    bm.from_mesh(body.data)
-    bm.verts.ensure_lookup_table()
-    names = {g.index: g.name for g in body.vertex_groups}
-    deform = body.data.vertices
-    select = set()
-    for v in deform:
-        if not v.groups:
-            continue
-        # The skeleton's groups only (MPFB also keeps body-region groups at full weight).
-        bones = [g for g in v.groups if names[g.group] in bone_names]
-        if not bones:
-            continue
-        name = names[max(bones, key=lambda g: g.weight).group]
-        if name in arm_groups or (name.endswith("_r") and name.split("_")[0] in ("thumb", "index", "middle", "ring", "pinky", "lowerarm", "upperarm")):
-            select.add(v.index)
-    for f in bm.faces:
-        f.select = all(v.index in select for v in f.verts)
-    for e in bm.edges:
-        e.select = all(v.index in select for v in e.verts)
-    for v in bm.verts:
-        v.select = v.index in select
-    bm.to_mesh(body.data)
-    bm.free()
-    bpy.ops.object.select_all(action="DESELECT")
-    body.select_set(True)
-    bpy.context.view_layer.objects.active = body
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.separate(type="SELECTED")
-    bpy.ops.object.mode_set(mode="OBJECT")
-    from collections import Counter
-    log("right arm vertices", len(select))
-    arm = [o for o in bpy.context.selected_objects if o != body][0]
-    arm.name = "Arm"
-    shoulder, _ = bone_world(rig, "upperarm_r")
-    # Pivot at the shoulder: move the geometry so the origin sits there, then the object there.
-    arm.data.transform(Matrix.Translation(-shoulder))
-    arm.location = shoulder
-    return arm, shoulder
-
-
 ARM_BONES = {"%s_%s" % (b, side) for side in ("l", "r") for b in ("upperarm", "lowerarm", "hand")} | {
     "%s_%02d_%s" % (f, j, side) for side in ("l", "r") for f in shadow_anim.FINGERS for j in (1, 2, 3)}
 
@@ -446,28 +400,6 @@ def skinned_arms(body):
     arms.name = "SK_Shadow_Arms"
     log("first-person arm vertices", len(arms.data.vertices))
     return arms
-
-
-def strip(ob):
-    ob.vertex_groups.clear()
-    for mod in list(ob.modifiers):
-        ob.modifiers.remove(mod)
-    ob.parent = None
-    with with_active(ob):
-        bpy.ops.object.shade_smooth()
-
-
-def export(ob, path):
-    bpy.ops.object.select_all(action="DESELECT")
-    ob.select_set(True)
-    bpy.context.view_layer.objects.active = ob
-    saved = ob.location.copy()
-    ob.location = (0, 0, 0)  # the FBX's origin is the object's pivot
-    bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types={"MESH"}, apply_unit_scale=True,
-                             apply_scale_options="FBX_SCALE_NONE", global_scale=1.0, axis_forward="-Y", axis_up="Z",
-                             bake_space_transform=False, use_mesh_modifiers=True, mesh_smooth_type="FACE",
-                             use_tspace=False, path_mode="STRIP", embed_textures=False, colors_type="NONE", bake_anim=False)
-    ob.location = saved
 
 
 def render(objs, path, view, rig=None):
@@ -499,7 +431,7 @@ def render(objs, path, view, rig=None):
         cam.location, cam.rotation_euler = (5, 0, 0.95), (math.radians(90), 0, math.radians(90))
     scene.camera = cam
     scene.world = scene.world or bpy.data.worlds.new("World")
-    # Only the objects asked for (the first-person arm also sits in the scene).
+    # Only the objects asked for (the first-person arms also sit in the scene).
     hidden = [o for o in scene.objects if o.type == "MESH" and o not in objs and not o.hide_render]
     for o in hidden:
         o.hide_render = True
@@ -570,28 +502,6 @@ def main():
     body = assign_slots(body, eyes)
     bone_names = {b.name for b in rig.data.bones}
 
-    # The first-person arm: split from a copy, so the skinned body stays whole.
-    copy = body.copy()
-    copy.data = body.data.copy()
-    bpy.context.scene.collection.objects.link(copy)
-    # The first-person hand holds the Finger Gun: bake that finger pose into the copy before the
-    # split (deforming keeps vertex indices, so the weights still line up).
-    gun = shadow_anim.Pose(rig).hand("r", "gun")
-    for pb in rig.pose.bones:
-        pb.rotation_mode = "QUATERNION"
-        pb.rotation_quaternion = gun.q.get(pb.name, Quaternion())
-    bpy.context.view_layer.update()
-    pose_mod = copy.modifiers.new("FingerGun", "ARMATURE")
-    pose_mod.object = rig
-    with with_active(copy):
-        bpy.ops.object.modifier_apply(modifier=pose_mod.name)
-    for pb in rig.pose.bones:
-        pb.rotation_quaternion = Quaternion()
-    bpy.context.view_layer.update()
-    arm, shoulder = split_right_arm(copy, rig, weights, bone_names)
-    bpy.data.objects.remove(copy)
-    strip(arm)
-
     # The skinned body: only the skeleton's groups, an armature modifier, parented to the rig.
     for group in list(body.vertex_groups):
         if group.name not in bone_names:
@@ -652,13 +562,11 @@ def main():
     export_skeletal(rig, arms, os.path.join(OUT, "SK_Shadow_Arms.fbx"))
     for name, (action, last) in clips.items():
         export_clip(rig, action, last, os.path.join(OUT, "AN_Shadow_%s.fbx" % name))
-    export(arm, os.path.join(OUT, "SM_Shadow_Arm.fbx"))
 
-    tris = {"body": sum(len(p.vertices) - 2 for p in body.data.polygons), "arm (static, unused)": sum(len(p.vertices) - 2 for p in arm.data.polygons),
-            "arms (first person)": sum(len(p.vertices) - 2 for p in arms.data.polygons)}
+    tris = {"body": sum(len(p.vertices) - 2 for p in body.data.polygons), "arms (first person)": sum(len(p.vertices) - 2 for p in arms.data.polygons)}
     report = {"height_m": HEIGHT_M, "source_triangles": source_tris, "triangles": tris, "bones": len(rig.data.bones),
               "clips": {n: c[1] + 1 for n, c in clips.items()},
-              "foot_speed_cm_s": {n: round(v[0], 1) for n, v in speeds.items()}, "shoulder_m": [round(c, 4) for c in shoulder],
+              "foot_speed_cm_s": {n: round(v[0], 1) for n, v in speeds.items()}, "shoulder_m": [round(c, 4) for c in bone_world(rig, "upperarm_r")[0]],
               "head_centre_m": [round(c, 4) for c in head_centre], "head_radii_m": [round(c, 4) for c in head_radii],
               "slots": [m.name for m in body.data.materials], "seconds": round(time.time() - T0, 1)}
     with open(os.path.join(OUT, "shadow_report.json"), "w") as f:

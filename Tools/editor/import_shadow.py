@@ -6,7 +6,7 @@
 #   Tools/ue.sh editor_py Tools/editor/import_shadow.py Run Death    only these clips
 #
 # SK_Shadow (skinned; slots Body, EyeLeft, EyeRight) with its skeleton, one AnimSequence per
-# AN_Shadow_<clip>.fbx, and SM_Shadow_Arm (static, pivot at the shoulder, for first person) go to
+# AN_Shadow_<clip>.fbx, and SK_Shadow_Arms (both arms, for first person) go to
 # /Game/GunParry/Characters. No materials are imported: the game assigns them at runtime
 # (M_ShadowBody for the body, an M_Eye instance per eye), which also avoids an earlier
 # project's lesson that slots set in the import session do not persist.
@@ -48,23 +48,6 @@ def run(tasks):
             raise RuntimeError("did not import " + task.get_editor_property("filename"))
         loaded.append([unreal.load_asset(p) for p in paths])
     return loaded
-
-
-def import_arm():
-    """The first-person arm stays a static mesh (pivot at the shoulder)."""
-    options = unreal.FbxImportUI()
-    options.set_editor_property("import_mesh", True)
-    options.set_editor_property("import_as_skeletal", False)
-    options.set_editor_property("import_materials", False)
-    options.set_editor_property("import_textures", False)
-    options.set_editor_property("import_animations", False)
-    options.set_editor_property("mesh_type_to_import", unreal.FBXImportType.FBXIT_STATIC_MESH)
-    sm = options.get_editor_property("static_mesh_import_data")
-    sm.set_editor_property("combine_meshes", True)
-    sm.set_editor_property("auto_generate_collision", False)
-    sm.set_editor_property("generate_lightmap_u_vs", False)
-    mesh = run([fbx_task("SM_Shadow_Arm", options)])[0][0]
-    log(f"SM_Shadow_Arm: {mesh.get_num_triangles(0)} triangles")
 
 
 def import_body():
@@ -220,7 +203,6 @@ def flag_body_material():
 def import_all():
     build_eye_material()
     flag_body_material()
-    import_arm()
     skeleton = import_body()
     import_arms(skeleton)
     import_clips(skeleton)
