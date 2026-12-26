@@ -53,6 +53,10 @@ namespace
 	constexpr double PlayerRetryAfterDeath = 0.6;  // the results appear; the first fire press after this retries
 	constexpr double PlayerParryChainWindow = 3.0; // the ring rises a semitone per parry within 3 s
 	constexpr float PlayerFovPunchDegrees = 5.f;
+	constexpr float PlayerRageWidenDegrees = 4.f; // Rage runs a quarter faster: the view opens with it
+	constexpr double PlayerTuckBack = 9.0;         // cm the hands draw back with the nose against a wall,
+	constexpr double PlayerTuckDown = 5.0;         // cm they sink ...
+	constexpr double PlayerTuckPitch = -2.0;       // ... and degrees they tip
 	constexpr double PlayerRageSlowMo = 0.25;      // real seconds of slow motion on Rage activation
 
 	void SetPlayerPartColor(UPrimitiveComponent* Part, GP::EPaletteColor Color, float Brightness = 1.f)
@@ -148,6 +152,7 @@ void AGPCharacter::BeginPlay()
 {
 	bEffectsDemo = FParse::Param(FCommandLine::Get(), TEXT("GPEffectsDemo"));
 	bHideHands = FParse::Param(FCommandLine::Get(), TEXT("GPHideHands"));
+	bNoseToWall = FCString::Stristr(FCommandLine::Get(), TEXT("-GPNoseToWall=")) != nullptr;
 	Super::BeginPlay();
 
 	const UGPGameInstance* GameInstance = Cast<UGPGameInstance>(GetGameInstance());
@@ -171,6 +176,7 @@ void AGPCharacter::BeginPlay()
 	Weapon->OnCannonShot.AddUObject(this, &AGPCharacter::OnCannonShot);
 	Weapon->OnRageShot.AddUObject(this, &AGPCharacter::OnRageShot);
 	Weapon->OnReloadStarted.AddLambda([this]() { UGPAudio::Play2D(this, EGPSound::Reload, 1.f, 0.6f); });
+	Weapon->OnDryFire.AddUObject(this, &AGPCharacter::OnDryFire);
 	Defend->Setup(Tuning);
 	Defend->OnAttackResolved.AddUObject(this, &AGPCharacter::OnAttackResolved);
 	Defend->OnCounterDue.AddUObject(this, &AGPCharacter::OnCounterDue);
@@ -477,6 +483,8 @@ void AGPCharacter::ReceiveAttack(AActor* Attacker, double ContactTime, int32 Dam
 		if (Health->ApplyDamage(Damage, Attacker) > 0)
 		{
 			LastHurtRealTime = FPlatformTime::Seconds();
+			Hurts[NextHurt] = {LastHurtRealTime, FromLocation};
+			NextHurt = (NextHurt + 1) % HurtsKept;
 			UGPAudio::Play2D(this, EGPSound::Hurt);
 			// The blow knocks the view and the arms: a jolt from the side it came from.
 			const float Side = FVector::DotProduct((FromLocation - GetActorLocation()).GetSafeNormal2D(), GetActorRightVector()) >= 0.f ? -1.f : 1.f;
@@ -674,13 +682,15 @@ void AGPCharacter::OnFingerShot(const FGPShotResult& Result)
 	HandShot(false);
 	// The Finger Gun's kick: the hand snaps up about 8 degrees and back 2.5 cm, with a little
 	// random sideways flick so no two shots look the same, and the view nudges up half a degree.
-	RecoilPitch.Kick(790.0 * FMath::FRandRange(0.9f, 1.1f));
-	RecoilBack.Kick(-250.0);
+	// Shot after shot it climbs a little harder, until the trigger rests.
+	const double Climb = ShotStreak.Shot(GetWorld()->GetTimeSeconds());
+	RecoilPitch.Kick(790.0 * Climb * FMath::FRandRange(0.9f, 1.1f));
+	RecoilBack.Kick(-250.0 * Climb);
 	LastImpulseFrame = GFrameCounter;
 	RecoilYaw.Kick(FMath::FRandRange(-150.0, 150.0));
 	if (bCameraKick)
 	{
-		CamPitch.Kick(57.0);
+		CamPitch.Kick(57.0 * Climb);
 		CamYaw.Kick(FMath::FRandRange(-12.0, 12.0));
 	}
 	Rumble(0.25f, 0.05f, true, false); // the large motors, so the parry pulse (small motors) feels different
@@ -698,6 +708,17 @@ void AGPCharacter::OnFingerShot(const FGPShotResult& Result)
 			Director->NoteFingerHit();
 		}
 	}
+}
+
+void AGPCharacter::OnDryFire()
+{
+	// The thumb falls on nothing: a click, a small twitch and no kick, so an empty gun never feels like a
+	// lost press. The HUD says why (AGPHUD::DrawGameHud).
+	LastDryRealTime = FPlatformTime::Seconds();
+	UGPAudio::Play2D(this, EGPSound::DryFire, FMath::FRandRange(0.95f, 1.05f));
+	HandShot(false);
+	RecoilPitch.Kick(-110.0);
+	LastImpulseFrame = GFrameCounter;
 }
 
 FVector AGPCharacter::Fingertip(bool bLeft) const
@@ -852,6 +873,12 @@ void AGPCharacter::ResetForRetry(const FTransform& Start)
 	bRageOn = false;
 	DeathRealTime = -1.0;
 	RetryHeldSince = -1.0;
+	for (FHurt& Hurt : Hurts)
+	{
+		Hurt = FHurt();
+	}
+	LastDryRealTime = -1e9;
+	RageWiden = 0.f;
 	ParryChain = 0;
 	UntouchableUntil = -1.0;
 	BotHandledContact = -1.0;
@@ -921,6 +948,22 @@ void AGPCharacter::Tick(float DeltaTime)
 			Effects->Play(EGPEffect::MuzzleStar, Ahead - Right * 80.f, GP::EPaletteColor::Chalk, 140.f);
 			Effects->Play(EGPEffect::ParryRing, Ahead + Right * 80.f, GP::EPaletteColor::Azure, 140.f);
 			Effects->Streak(Ahead + Right * 240.f + FVector(0, 0, 80), GP::EPaletteColor::Emerald, 0.f);
+		}
+	}
+	if (bNoseToWall && Now > 0.5)
+	{
+		bNoseToWall = false;
+		float Yaw = 0.f;
+		FParse::Value(FCommandLine::Get(), TEXT("-GPNoseToWall="), Yaw);
+		const FVector From = GetActorLocation(), Way = FRotator(0.f, Yaw, 0.f).Vector();
+		FHitResult Wall;
+		if (GetWorld()->LineTraceSingleByObjectType(Wall, From, From + Way * 10000.f, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionQueryParams(SCENE_QUERY_STAT(GPNoseToWall), false, this)))
+		{
+			SetActorLocation(Wall.ImpactPoint + Wall.ImpactNormal * 41.f);
+			if (AController* Turned = GetController())
+			{
+				Turned->SetControlRotation((-Wall.ImpactNormal).Rotation());
+			}
 		}
 	}
 	const bool bBlocking = Defend->IsBlocking();
@@ -1083,6 +1126,17 @@ void AGPCharacter::UpdateBounce(double Now)
 	}
 }
 
+double AGPCharacter::WallAhead() const
+{
+	// Walls only: a Shadow in your face is exactly when the gun must stay up.
+	FHitResult Hit;
+	const FVector Eye = GetActorLocation() + FVector(0.f, 0.f, EyeHeight);
+	const FVector Reach = GetControlRotation().Vector() * 100.f;
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(GPWallAhead), false, this);
+	return GetWorld()->LineTraceSingleByObjectType(Hit, Eye, Eye + Reach, FCollisionObjectQueryParams(ECC_WorldStatic), Params)
+		? GP::Feel::WallTuck(Hit.Distance) : 0.0;
+}
+
 void AGPCharacter::UpdateAimCover()
 {
 	// The crosshair shows when a shot would hit cover (section 13): the camera's aim point is not
@@ -1171,7 +1225,9 @@ void AGPCharacter::UpdateHands(double RealNow, float DeltaTime)
 	// Sway: the arms trail the look a little and catch up, and lean into a strafe.
 	const double Lag = 0.008;
 	SwayYaw.Step(FMath::Clamp(-LookRate.Yaw * Lag, -5.0, 5.0), RealDt, 5.0, 0.55);
-	SwayPitch.Step(FMath::Clamp(-LookRate.Pitch * Lag, -4.0, 4.0), RealDt, 5.0, 0.55);
+	// In the air the hands tip with the body: down on the way up, up on the way down.
+	const double AirTip = bGrounded ? 0.0 : FMath::Clamp(-Velocity.Z * 0.004, -3.0, 3.0);
+	SwayPitch.Step(FMath::Clamp(-LookRate.Pitch * Lag, -4.0, 4.0) + AirTip, RealDt, 5.0, 0.55);
 	SwayRoll.Step(Right * 5.0, RealDt, 4.0, 0.7);
 	// Offsets: pulled back running forward, trailing a strafe, lagging the bounce in the air.
 	const double AirLag = bGrounded ? 0.0 : FMath::Clamp(-Velocity.Z * 0.004, -3.0, 2.5);
@@ -1181,6 +1237,7 @@ void AGPCharacter::UpdateHands(double RealNow, float DeltaTime)
 	// Defend: the forearm rises in about 60 ms with a hint of overshoot, so a parry still reads
 	// instantly but the arm has weight.
 	DefendRaise.Step(bRaised ? 1.0 : 0.0, RealDt, 9.0, 0.7);
+	Tuck.Step(WallAhead(), RealDt, 4.0, 1.0);
 	// Kicks settle back to rest: quick and springy for the hands, quicker for the view.
 	RecoilPitch.Step(0.0, RealDt, 9.0, 0.45);
 	RecoilYaw.Step(0.0, RealDt, 9.0, 0.5);
@@ -1225,11 +1282,15 @@ void AGPCharacter::UpdateHands(double RealNow, float DeltaTime)
 	const float Raise = FMath::Clamp(static_cast<float>(DefendRaise.Value), -0.1f, 1.15f);
 	const FRotator LeftRest(10.f, 9.f, 0.f), LeftUp(55.f, 20.f, 0.f);
 	const FVector LeftRestAt(-14, -22, -24), LeftUpAt(8, -18, -46.5);
-	const FRotator LeftPose = FMath::Lerp(LeftRest, LeftUp, Raise) + FRotator(LeftPitch.Value, LeftYaw.Value, 0.f);
+	// Against a wall both hands draw back and sink, rather than reach into the stone. Defend goes
+	// up all the same.
+	const double Back = FMath::Clamp(Tuck.Value, 0.0, 1.0);
+	const double LeftBackOff = Back * FMath::Clamp(1.0 - Raise, 0.0, 1.0);
+	const FRotator LeftPose = FMath::Lerp(LeftRest, LeftUp, Raise) + FRotator(LeftPitch.Value + PlayerTuckPitch * LeftBackOff, LeftYaw.Value, 0.f);
 	// Each arm pivots at its shoulder joint: shift the mesh so the joint sits at the origin, then
 	// place and turn it.
 	const FVector ArmScale(0.85f);
-	const FTransform LeftPlace(LeftPose.Quaternion() * Reach, FMath::Lerp(LeftRestAt, LeftUpAt, Raise) + FVector(LeftBack.Value, 0.f, 0.f), ArmScale);
+	const FTransform LeftPlace(LeftPose.Quaternion() * Reach, FMath::Lerp(LeftRestAt, LeftUpAt, Raise) + FVector(LeftBack.Value - PlayerTuckBack * LeftBackOff, 0.f, -PlayerTuckDown * LeftBackOff), ArmScale);
 	LeftForearm->SetRelativeTransform(FTransform(-LeftShoulder) * LeftPlace);
 
 	// The right hand: the Finger Gun's recoil, and the reload (raised to the face to blow on the
@@ -1237,8 +1298,8 @@ void AGPCharacter::UpdateHands(double RealNow, float DeltaTime)
 	const double ReloadT = Weapon->GetReloadFraction();
 	const double Lift = GP::Feel::ReloadLift(ReloadT);
 	const double Blow = GP::Feel::ReloadBlow(ReloadT);
-	const FRotator RightPose(10.f + RecoilPitch.Value + 55.0 * Lift + 3.0 * Blow, -9.f + RecoilYaw.Value - 22.0 * Lift, 0.f);
-	const FTransform RightPlace(RightPose.Quaternion() * Reach, FVector(-14.0 + RecoilBack.Value - 2.0 * Lift, 22.0 - 10.0 * Lift, -24.0 + 10.0 * Lift), ArmScale);
+	const FRotator RightPose(10.f + RecoilPitch.Value + PlayerTuckPitch * Back * (1.0 - Lift) + 55.0 * Lift + 3.0 * Blow, -9.f + RecoilYaw.Value - 22.0 * Lift, 0.f);
+	const FTransform RightPlace(RightPose.Quaternion() * Reach, FVector(-14.0 + RecoilBack.Value - PlayerTuckBack * Back - 2.0 * Lift, 22.0 - 10.0 * Lift, -24.0 + 10.0 * Lift - PlayerTuckDown * Back), ArmScale);
 	RightHand->SetRelativeTransform(FTransform(-RightShoulder) * RightPlace);
 	UpdateHandClips();
 
@@ -1254,6 +1315,7 @@ void AGPCharacter::UpdateHands(double RealNow, float DeltaTime)
 	RightHand->SetVisibility(bShowHands);
 
 	FovPunch = FMath::Max(0.f, FovPunch - RealDt * PlayerFovPunchDegrees / 0.2f);
+	RageWiden = FMath::FInterpTo(RageWiden, bRageOn && bCameraKick ? PlayerRageWidenDegrees : 0.f, RealDt, 5.f);
 	// Hor+ (section 13): the setting is the FOV at 16:9; ultrawide screens see more at the sides.
 	float Aspect = 16.f / 9.f;
 	if (const UGameViewportClient* ViewportClient = GetWorld()->GetGameViewport())
@@ -1262,7 +1324,7 @@ void AGPCharacter::UpdateHands(double RealNow, float DeltaTime)
 		ViewportClient->GetViewportSize(Size);
 		Aspect = Size.Y > 0.f ? Size.X / Size.Y : Aspect;
 	}
-	const float ViewFov = static_cast<float>(GP::View::HorizontalFov(Fov + FovPunch, Aspect));
+	const float ViewFov = static_cast<float>(GP::View::HorizontalFov(Fov + RageWiden + FovPunch, Aspect));
 	FirstPersonCamera->SetFieldOfView(ViewFov);
 }
 

@@ -110,6 +110,11 @@ void UGPMotionProbe::Tick(float DeltaTime)
 		if (AGPCharacter* Player = World->GetFirstPlayerController() ? Cast<AGPCharacter>(World->GetFirstPlayerController()->GetPawn()) : nullptr)
 		{
 			SampleHands(*Player, RealDt);
+			if (const UCameraComponent* Camera = Player->GetViewCamera())
+			{
+				NarrowestView = FMath::Min(NarrowestView, Camera->FieldOfView);
+				WidestView = FMath::Max(WidestView, Camera->FieldOfView);
+			}
 		}
 		SampleShadows(*World, GameDt);
 	}
@@ -305,6 +310,7 @@ void UGPMotionProbe::WriteReport()
 	Text += FString::Printf(TEXT("pops: hands %d, shadows %d\n"), HandPops, ShadowPops);
 	Text += FString::Printf(TEXT("shadow footsteps played: %d\n"), UGPAudio::GetStepsPlayed());
 	Text += FString::Printf(TEXT("liveliness (95th percentile speed): hands %.0f cm/s, shadows %.0f cm/s (median of tracks)\n"), HandSpeedP95, MedianShadowP95);
+	Text += FString::Printf(TEXT("view: %.1f to %.1f degrees wide\n"), NarrowestView, WidestView);
 	for (int32 Index = 0; Index < 3; ++Index)
 	{
 		const GP::Motion::FFootSlide& Slide = Slides[Index];

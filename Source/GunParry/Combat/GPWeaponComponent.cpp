@@ -48,6 +48,7 @@ void UGPWeaponComponent::ResetAmmo(int32 InMagazine, int32 InReserve)
 	ReloadEnd = 0.0;
 	bBuffered = false;
 	NextShotTime = 0.0;
+	NextDryTime = 0.0;
 }
 
 FVector UGPWeaponComponent::GetChestPoint() const
@@ -77,6 +78,17 @@ void UGPWeaponComponent::PullTrigger()
 	}
 	if (IsReloading())
 	{
+		// Pressed a touch early: it fires the moment the reload is done, as an early bounce does.
+		bBuffered |= ReloadEnd - Now <= ReloadBuffer;
+		return;
+	}
+	if (Magazine <= 0 && Reserve <= 0)
+	{
+		if (Now >= NextDryTime)
+		{
+			NextDryTime = Now + 1.0 / FMath::Max(0.5f, Tuning->HoldFireRate);
+			OnDryFire.Broadcast();
+		}
 		return;
 	}
 	if (Magazine <= 0)

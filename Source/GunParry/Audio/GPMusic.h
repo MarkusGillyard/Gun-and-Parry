@@ -35,8 +35,11 @@ struct FGPMusic
 	UPROPERTY()
 	TArray<TObjectPtr<UAudioComponent>> Layers;
 
-	/** Once a frame, in real time. Volume is the music volume setting (0-1). */
-	void Tick(UObject* Owner, EGPMusicMood Mood, bool bBoss, bool bPaused, float Volume, double RealNow, float RealDelta);
+	/**
+	 * Once a frame, in real time. Volume is the music volume setting (0-1). Slow motion (Rage waking)
+	 * plunges the fight's music under water, and it surfaces with the world; low health dulls it.
+	 */
+	void Tick(UObject* Owner, EGPMusicMood Mood, bool bBoss, bool bPaused, bool bSlowMotion, bool bLowHealth, float Volume, double RealNow, float RealDelta);
 
 	/** Logging for evidence runs: the mood and each layer's current gain. */
 	FString Describe() const;

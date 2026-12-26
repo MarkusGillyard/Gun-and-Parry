@@ -63,6 +63,13 @@ launch.
   - Is 1,300 health too long? Does Rage still end the fight too easily?
 - [ ] **Shots and parry (0.15.1):** do the new shots look right, and can you still judge when to parry them?
   Does the raised fist feel like a block? Does it ever cover something you need to see?
+- [ ] **Lessons from other shooters (next version):**
+  - When you are hit, does the crimson arc tell you where to look? Is it in the way?
+  - Is the empty click clear, and quiet enough?
+  - Can you hear that a Shadow is behind a wall, and does it help?
+  - Is the duller music at low health useful, or just dull? Does the plunge as Rage begins feel good?
+  - Is the wider view in Rage exciting, or does it bother your aim or your stomach?
+  - Walk up to a wall: do the hands draw back smoothly?
 - [ ] **Rage:** does it feel strong? Is 5x reachable?
 - [ ] **Bounce:** is the jump fun on the 500th time?
 - [ ] **Music (0.14.0):** all new, and no one has heard it yet. Does it fit the fight? Too busy under

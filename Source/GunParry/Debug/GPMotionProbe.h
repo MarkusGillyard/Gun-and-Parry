@@ -94,6 +94,8 @@ private:
 	int32 TracksClosed = 0;
 	int64 SamplesClosed = 0;
 	int32 HandPops = 0;
+	float NarrowestView = 360.f; // the field of view: Rage and the parry open it
+	float WidestView = 0.f;
 	int32 ShadowPops = 0;
 	TArray<FFound> Worst;
 	FString Details;   // samples around each pop (capped)

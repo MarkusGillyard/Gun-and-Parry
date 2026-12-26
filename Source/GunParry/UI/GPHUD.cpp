@@ -20,6 +20,7 @@
 #include "UObject/StrongObjectPtr.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "GPCore/GPFeel.h"
 #include "GPCore/GPPalette.h"
 #include "GPCore/GPVersion.h"
 #include "Fonts/FontMeasure.h"
@@ -336,14 +337,24 @@ void AGPHUD::DrawGameHud()
 
 	if (Player->IsAlive())
 	{
-		// Crimson strokes at both sides for a moment when hit (skipped with reduced flashes).
+		// Crimson strokes at the sides for a moment when hit, on the side the blow came from (both, smaller,
+		// from ahead or behind); skipped with reduced flashes.
 		const double SinceHurt = RealNow - Player->GetLastHurtRealTime();
 		if (!bReducedFlashes && SinceHurt < 0.28)
 		{
 			const float In = 1.f - FMath::Square(static_cast<float>(SinceHurt / 0.28));
-			const float Side = 150.f * S * In;
-			Paint(GPHud::EBrush::Edge, 0.f, 0.f, Side, Canvas->ClipY, GPHud::Crimson);
-			Paint(GPHud::EBrush::Edge, Canvas->ClipX - Side, 0.f, Side, Canvas->ClipY, GPHud::Crimson, true);
+			const double Bearing = HurtBearing(Player->GetLastHurt().From);
+			const float Left = 170.f * S * In * static_cast<float>(GP::Feel::HurtSide(Bearing, false));
+			const float Right = 170.f * S * In * static_cast<float>(GP::Feel::HurtSide(Bearing, true));
+			// The brush stops a hair short of its texture's end, or its far edge wraps round into a thin line.
+			if (Left > 6.f * S)
+			{
+				Paint(GPHud::EBrush::Edge, 0.f, 0.f, Left, Canvas->ClipY, GPHud::Crimson, false, 0.01f, 0.99f);
+			}
+			if (Right > 6.f * S)
+			{
+				Paint(GPHud::EBrush::Edge, Canvas->ClipX - Right, 0.f, Right, Canvas->ClipY, GPHud::Crimson, true, 0.01f, 0.99f);
+			}
 		}
 		// Crosshair: azure dot and ring; white for 0.1 s after a parry; grey when the shot would hit cover.
 		const bool bFlash = RealNow - Player->GetLastParryRealTime() < 0.1;
@@ -391,8 +402,14 @@ void AGPHUD::DrawGameHud()
 				DrawLine(X0, Y0, X1, Y1, Tick, Width);
 			}
 		}
+		DrawHurts(*Player);
 		DrawThreats();
 		DrawScorePops(Cx, Cy);
+		// The trigger with nothing left: why it only clicked, where the eyes are.
+		if (RealNow - Player->GetLastDryRealTime() < 0.7 && Player->GetWeapon()->GetMagazine() + Player->GetWeapon()->GetReserve() == 0)
+		{
+			Plate(TEXT("OUT OF AMMO"), Cx, Cy + 122.f * S, 26.f * S, GPHud::Chalk, GPHud::EFace::Sans);
+		}
 		if (Profile && Profile->Settings.bCaptions)
 		{
 			DrawCaptions();
@@ -593,6 +610,59 @@ void AGPHUD::DrawWaveBanner()
 	if (In > 0.75f && Out < 0.35f)
 	{
 		Type(FString::Printf(TEXT("WAVE %d"), Wave), Canvas->ClipX * 0.5f - 16.f * S, Y + 16.f * S, 58.f * S, GPHud::Chalk, GPHud::EFace::Display, 0.5f, 60.f);
+	}
+}
+
+double AGPHUD::HurtBearing(const FVector& From) const
+{
+	const APlayerController* Controller = GetOwningPlayerController();
+	const APawn* Pawn = GetOwningPawn();
+	if (!Controller || !Pawn)
+	{
+		return 0.0;
+	}
+	const FVector To = From - Pawn->GetActorLocation();
+	return GP::Feel::Bearing(Controller->GetControlRotation().Yaw, To.X, To.Y);
+}
+
+void AGPHUD::DrawHurts(const AGPCharacter& Player)
+{
+	// Who hit you: a crimson arc around the crosshair toward where each blow came from. It turns with
+	// the view, so following it finds the Shadow, and closes up as it goes. Information, not a flash:
+	// it shows with reduced flashes too.
+	constexpr double Life = 1.0;
+	constexpr int32 Pieces = 10;
+	const float S = UiScale();
+	const FVector2D C(Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f);
+	const double RealNow = FPlatformTime::Seconds();
+	for (int32 Index = 0; Index < AGPCharacter::HurtsKept; ++Index)
+	{
+		const AGPCharacter::FHurt& Hurt = Player.GetHurt(Index);
+		const double T = (RealNow - Hurt.RealTime) / Life;
+		if (T < 0.0 || T >= 1.0)
+		{
+			continue;
+		}
+		const double Middle = FMath::DegreesToRadians(HurtBearing(Hurt.From));
+		// Lands wide and a little out, settles at once, holds, then closes to nothing.
+		const double Land = FMath::Square(FMath::Max(0.0, 1.0 - T * 8.0));
+		const double Half = FMath::DegreesToRadians(32.0) * (1.0 - GP::Feel::Ease((T - 0.6) / 0.4));
+		const float Radius = (98.f + 18.f * static_cast<float>(Land)) * S;
+		const auto Point = [&](int32 Piece)
+		{
+			const double A = Middle - Half + 2.0 * Half * Piece / Pieces;
+			return C + FVector2D(FMath::Sin(A), -FMath::Cos(A)) * Radius;
+		};
+		for (const bool bInk : {true, false})
+		{
+			for (int32 Piece = 0; Piece < Pieces; ++Piece)
+			{
+				// A brush stroke: thick in the middle, thin at both ends.
+				const float Thick = (3.f + 9.f * FMath::Sin(PI * (Piece + 0.5f) / Pieces)) * S;
+				const FVector2D A = Point(Piece), B = Point(Piece + 1);
+				DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor(bInk ? GPHud::Ink : GPHud::Crimson), Thick + (bInk ? 4.f * S : 0.f));
+			}
+		}
 	}
 }
 

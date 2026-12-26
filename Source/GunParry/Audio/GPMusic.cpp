@@ -4,6 +4,7 @@
 
 #include "Audio/GPAudio.h"
 #include "Components/AudioComponent.h"
+#include "GPCore/GPFeel.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundWave.h"
 
@@ -60,7 +61,7 @@ void FGPMusic::RestartRun(double RealNow)
 	bRunPlaying = true;
 }
 
-void FGPMusic::Tick(UObject* Owner, EGPMusicMood Mood, bool bBoss, bool bPaused, float Volume, double RealNow, float RealDelta)
+void FGPMusic::Tick(UObject* Owner, EGPMusicMood Mood, bool bBoss, bool bPaused, bool bSlowMotion, bool bLowHealth, float Volume, double RealNow, float RealDelta)
 {
 	if (!bStarted)
 	{
@@ -115,8 +116,8 @@ void FGPMusic::Tick(UObject* Owner, EGPMusicMood Mood, bool bBoss, bool bPaused,
 	}
 	const float WantDuck = RealNow - UGPAudio::GetLastDangerTime() < MusicDuckTime ? MusicDuck : 1.f;
 	Duck = FMath::FInterpTo(Duck, WantDuck, RealDelta, 12.f);
-	const float WantCutoff = Applied == EGPMusicMood::Dead ? 700.f : bPaused ? 1800.f : 20000.f;
-	Cutoff = FMath::Exp(FMath::FInterpTo(FMath::Loge(Cutoff), FMath::Loge(WantCutoff), RealDelta, 4.f));
+	const float WantCutoff = static_cast<float>(GP::Feel::MusicCutoff(Applied == EGPMusicMood::Dead, bPaused, bSlowMotion, bLowHealth));
+	Cutoff = FMath::Exp(FMath::FInterpTo(FMath::Loge(Cutoff), FMath::Loge(WantCutoff), RealDelta, bSlowMotion ? 16.f : 4.f));
 
 	for (int32 Index = 0; Index < LayerCount; ++Index)
 	{

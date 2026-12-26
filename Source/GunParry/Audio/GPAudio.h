@@ -56,6 +56,7 @@ enum class EGPSound : uint8
 	SweepBoss,   // 1: the Boss winds up the low sweep: a slab rolling faster along the floor
 	GuardBoss,   //    the Boss raises its guard ...
 	Guarded,     //    ... and a shot dies on it: a dry clack
+	DryFire,     // the trigger with nothing left: a knuckle's dry click
 	Ambience,    // the Undercroft's air, looping quietly under everything
 	Count
 };
@@ -79,6 +80,8 @@ public:
 	static void StartAmbience(const UObject* WorldContext);
 
 	static const TCHAR* AssetName(EGPSound Sound);
+	/** True for a sound that stone between it and the player muffles. Never a warning: those must be heard. */
+	static bool IsMuffledByStone(EGPSound Sound);
 	/** How many Shadow footsteps have played (for the motion check's report). */
 	static int32 GetStepsPlayed();
 
