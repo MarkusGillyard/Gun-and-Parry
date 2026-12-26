@@ -26,6 +26,7 @@ enum class EGPScreen : uint8
 	Leaderboard, // "RECORDS": the bests on this computer (the game is offline only)
 	Stats,       // records and achievements
 	Credits,
+	Lore,        // "THE BLEAK": where the Undercroft is, in a few lines
 };
 
 /** One line of an information page (Leaderboard, Stats, Credits): a label and a value. */
@@ -81,7 +82,7 @@ public:
 	FString GetMenuTitle() const;
 	/** The text of an information page (Leaderboard, Stats, Credits); empty on other screens. */
 	TArray<FGPPageLine> GetPageLines() const;
-	static bool IsPage(EGPScreen Screen) { return Screen == EGPScreen::Leaderboard || Screen == EGPScreen::Stats || Screen == EGPScreen::Credits; }
+	static bool IsPage(EGPScreen Screen) { return Screen == EGPScreen::Leaderboard || Screen == EGPScreen::Stats || Screen == EGPScreen::Credits || Screen == EGPScreen::Lore; }
 	/** Opening progress: the card being shown and how far through it (0-1). */
 	int32 GetOpeningCard() const;
 	float GetOpeningCardAlpha() const;

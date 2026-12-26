@@ -861,3 +861,21 @@ Editor build, 1600 x 900 unless noted; every fight is a bot's.
 
 **Needs a person:** all of the sound (nobody has heard it), whether the arc helps or distracts, and whether the
 wider view in Rage is comfortable.
+
+## The hall in the Bleak (2026-12-26, branch `hall-of-the-round`, not released)
+
+Editor build; every fight is a bot's. The engine tests, frame rate and motion rows were measured just before the last small vault fix (hidden lids above the ceiling). Pictures and logs: `evidence/hall-20261225/` on the storage drive.
+
+| Check | How | Result |
+|---|---|---|
+| Closed and connected | `Tools/blender/make_undercroft.sh 64`, which ends in `check` | From 1,818 places, 472,680 directions: 0 see out of the hall; 0 pieces touch nothing. |
+| Rules, engine tests | `Tools/ue.sh run_tests` | 446 checks, 0 failed; 13 of 13 pass. |
+| Frame rate, 1920 x 1080 | wave 5, play bot, 28 s, cap 165 | 4,290 frames, slowest 6.07 ms; GPU median 4.16 ms, p99 5.63 ms. |
+| Frame rate, 3440 x 1440 | the same, 20 s | median 8.27 ms (about 120 frames a second), p99 9.57 ms, slowest 10.34 ms. |
+| Motion | the same fight | 0 pops for hands and Shadows. |
+| Paths | the same fights | Shadows reached and fought the bot in both; collision and navigation are the old greybox, unchanged. |
+| Five colors, test map | `check_colors.py` on `L_ColorProof` | 45 of 45 swatches, 0 off-palette pixels of 2,073,600. |
+| Menus | captures of the title, Extras, Stats and The Bleak | Read clearly; each looks at its corner of the new hall. |
+
+**Not checked:** a packaged build and its size, and the replay comparison (no retries in these runs).
+**Needs a person:** the mood, the brightness, whether a Shadow is ever lost against the stone, and The Bleak's text.

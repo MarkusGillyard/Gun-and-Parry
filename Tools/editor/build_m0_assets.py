@@ -156,6 +156,17 @@ def build_snap(mpc):
     finish(material)
 
 
+def build_grade(mpc):
+    """The hall's last pass: natural colour, with the three signal colours set exactly (Grade.hlsl)."""
+    material = post_process_material("M_PP_Grade", 10)
+    node = custom_node(material, read("Grade.hlsl"), ["Scene", "Crimson", "Azure", "Emerald", "On"], -300, 0, "Grade")
+    connect(scene_texture(material, unreal.SceneTextureId.PPI_POST_PROCESS_INPUT0, -800, -200), node, "Scene", "Color")
+    for index, (name, mpc_name) in enumerate([(n, n) for n in ("Crimson", "Azure", "Emerald")] + [("On", "ColorPassOn")]):
+        connect(collection_param(material, mpc, mpc_name, -800, -100 + index * 80), node, name)
+    MEL.connect_material_property(node, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    finish(material)
+
+
 def build_outline(mpc, name, use_normals):
     material = post_process_material(name, 0)
     code = read("Outline.hlsl").replace("GP_USE_NORMALS", "1" if use_normals else "0")
@@ -300,6 +311,7 @@ def main():
     build_outline(mpc, "M_PP_Outline", True)
     build_outline(mpc, "M_PP_OutlineDepth", False)
     build_snap(mpc)
+    build_grade(mpc)
     unlit = build_swatch(mpc, "M_Swatch_Unlit", True)
     lit = build_swatch(mpc, "M_Swatch_Lit", False)
     build_tuning()

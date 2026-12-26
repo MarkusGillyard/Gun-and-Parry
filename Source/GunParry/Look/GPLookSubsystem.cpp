@@ -37,7 +37,10 @@ void UGPLookSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		return;
 	}
 	bColorPass = !FParse::Param(FCommandLine::Get(), TEXT("GPRawTonemap"));
-	bOutline = !FParse::Param(FCommandLine::Get(), TEXT("GPNoOutline"));
+	// The hall is painted in natural color and graded; the bare test maps keep the old five-color picture.
+	bFiveColor = FParse::Param(FCommandLine::Get(), TEXT("GPFiveColor"))
+		|| (GameInstance->IsFiveColorMap(UWorld::RemovePIEPrefix(InWorld.GetMapName())) && !FParse::Param(FCommandLine::Get(), TEXT("GPNatural")));
+	bOutline = bFiveColor && !FParse::Param(FCommandLine::Get(), TEXT("GPNoOutline"));
 	bDepthOnly = IsForwardShading();
 
 	FActorSpawnParameters Params;
@@ -78,13 +81,13 @@ void UGPLookSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 			UE_LOG(LogGunParry, Error, TEXT("Look: outline material missing"));
 		}
 	}
-	if (UMaterialInterface* Snap = GameInstance->GetSnapMaterial())
+	if (UMaterialInterface* Snap = bFiveColor ? GameInstance->GetSnapMaterial() : GameInstance->GetGradeMaterial())
 	{
 		S.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, Snap));
 	}
 	else
 	{
-		UE_LOG(LogGunParry, Error, TEXT("Look: color pass material missing; the five colors are NOT guaranteed"));
+		UE_LOG(LogGunParry, Error, TEXT("Look: color pass material missing; the signal colors are NOT guaranteed"));
 	}
 	if (UMaterialParameterCollection* Palette = GameInstance->GetPalette())
 	{
@@ -94,8 +97,8 @@ void UGPLookSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	{
 		SetBrightness(Profile->Settings.Brightness);
 	}
-	UE_LOG(LogGunParry, Log, TEXT("Look: color pass %s, outline %s%s, forward shading %d"),
-		bColorPass ? TEXT("on") : TEXT("off"), bOutline ? TEXT("on") : TEXT("off"),
+	UE_LOG(LogGunParry, Log, TEXT("Look: %s, color pass %s, outline %s%s, forward shading %d"),
+		bFiveColor ? TEXT("five colors") : TEXT("natural color"), bColorPass ? TEXT("on") : TEXT("off"), bOutline ? TEXT("on") : TEXT("off"),
 		bDepthOnly ? TEXT(" (depth only)") : TEXT(""), bDepthOnly ? 1 : 0);
 }
 

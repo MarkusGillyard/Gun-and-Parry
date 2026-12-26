@@ -1,7 +1,7 @@
 # Gun & Parry
 
 A small, free first-person score-attack shooter in Unreal Engine 5.8.4, made for Linux as a learning
-project. You are a Shadow with azure eyes and finger guns; defending is the strongest way to attack.
+project, set in the Wyseforge. You are a Shadow with azure eyes and finger guns; defending is the strongest way to attack.
 
 ![A parry: the raised forearm flashes azure as the blow lands](Docs/Evidence/Game/parry_0151.png)
 
@@ -78,8 +78,9 @@ Tools/ue.sh editor
 Tools/ue.sh run_game
 Tools/ue.sh editor_py Tools/editor/import_waves.py
 Tools/ue.sh editor_py Tools/editor/build_game.py   # sounds, Shadow material, the Undercroft
-Tools/blender/run_blender.sh Tools/blender/build_undercroft.py   # the stonework (13 s), then import and lay it:
-Tools/ue.sh editor_py Tools/editor/build_undercroft.py meshes materials level
+python3 -I Tools/art/get_cc0.py                                  # the hall's CC0 surfaces and models, once
+Tools/blender/make_undercroft.sh 64                              # shape, light and check the hall (2 min), then lay it:
+Tools/ue.sh editor_py Tools/editor/build_undercroft.py textures materials meshes level
 Tools/blender/run_blender.sh Tools/blender/build_shadow.py       # the Shadow and its clips, then:
 Tools/ue.sh editor_py Tools/editor/import_shadow.py
 Tools/blender/run_blender.sh Tools/blender/build_shots.py        # the Shadows' shots, then:

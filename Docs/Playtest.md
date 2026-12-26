@@ -38,6 +38,9 @@ launch.
 - [ ] **Misses (0.12.0):** shoot a wall. Are the dash, the ink blot and the tick good, or too much?
 - [ ] **The Undercroft (0.13.0):** does it feel like a place? Do you ever lose a Shadow against the
   stone, or bump into something you could not see? Do the four Gallery columns get in the way?
+- [ ] **The rebuilt hall:** does it feel old, mysterious and all one place? Too bright, too dark, too busy? Do you
+  ever lose a Shadow, a shot or an eye against it? Do the floor lines help you find your way?
+- [ ] **The Bleak (Extras):** is the page true to the Wyseforge, and in the right voice?
 - [ ] **Menus (0.13.0):** try them with the mouse, then the pad. Is the ink wipe into a run quick
   enough? Is anything hard to read?
 - [ ] **HUD (0.13.0):** are the ink strokes, the point pop-ups and the wave banner useful, or too much?

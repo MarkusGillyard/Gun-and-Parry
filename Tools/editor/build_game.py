@@ -232,23 +232,28 @@ def build_undercroft(dress=None):
     component = key.get_component_by_class(unreal.DirectionalLightComponent)
     component.set_mobility(unreal.ComponentMobility.MOVABLE)
     component.set_intensity(2.5)
-    shaft = actors.spawn_actor_from_class(unreal.PointLight, unreal.Vector(0, 0, 700), unreal.Rotator(0, 0, 0))
-    shaft.set_actor_label("Court_Shaft")
-    c = shaft.get_component_by_class(unreal.PointLightComponent)
-    c.set_mobility(unreal.ComponentMobility.MOVABLE)
-    c.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
-    c.set_intensity(120.0)
-    c.set_attenuation_radius(1600.0)
-    c.set_editor_property("cast_shadows", False)
-    for index, (x, y) in enumerate([(-1650, 1650), (1650, 1650), (-1650, -1650), (1650, -1650), (0, 1650), (0, -1650), (1650, 0), (-1650, 0)]):
-        fill = actors.spawn_actor_from_class(unreal.PointLight, unreal.Vector(x, y, 420), unreal.Rotator(0, 0, 0))
-        fill.set_actor_label(f"Fill_{index}")
-        c = fill.get_component_by_class(unreal.PointLightComponent)
+    if dress:
+        # The dressed hall carries its light in its stones; this one only lets whoever stands in it throw a shadow.
+        key.set_actor_rotation(unreal.Rotator(roll=0, pitch=-76, yaw=35), False)
+        component.set_intensity(0.9)
+    else:
+        shaft = actors.spawn_actor_from_class(unreal.PointLight, unreal.Vector(0, 0, 700), unreal.Rotator(0, 0, 0))
+        shaft.set_actor_label("Court_Shaft")
+        c = shaft.get_component_by_class(unreal.PointLightComponent)
         c.set_mobility(unreal.ComponentMobility.MOVABLE)
         c.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
-        c.set_intensity(45.0)
-        c.set_attenuation_radius(1500.0)
+        c.set_intensity(120.0)
+        c.set_attenuation_radius(1600.0)
         c.set_editor_property("cast_shadows", False)
+        for index, (x, y) in enumerate([(-1650, 1650), (1650, 1650), (-1650, -1650), (1650, -1650), (0, 1650), (0, -1650), (1650, 0), (-1650, 0)]):
+            fill = actors.spawn_actor_from_class(unreal.PointLight, unreal.Vector(x, y, 420), unreal.Rotator(0, 0, 0))
+            fill.set_actor_label(f"Fill_{index}")
+            c = fill.get_component_by_class(unreal.PointLightComponent)
+            c.set_mobility(unreal.ComponentMobility.MOVABLE)
+            c.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
+            c.set_intensity(45.0)
+            c.set_attenuation_radius(1500.0)
+            c.set_editor_property("cast_shadows", False)
 
     # The navigation mesh the Shadows path on: generated at runtime around the player (a navigation
     # invoker on AGPCharacter, 45 m, which covers the whole arena), so no bounds volume is needed.
