@@ -30,6 +30,11 @@ namespace
 	const FVector LookHeadRadii(7.f, 8.8f, 11.27f);
 	constexpr float LookFeet = -92.f; // capsule half-height
 	constexpr float LookFootUnder = 0.35f; // in every travelling clip's loop (shadow_anim.py, GAITS)
+	constexpr float LookShadeReach = 700.f; // how far below the hips a floor still darkens
+	constexpr float LookShadeCard = 280.f;  // the floor shade's card, for a body of size 1
+	constexpr float LookSole = 2.5f;        // the ball joint's height with the foot flat
+	const TCHAR* const LookLeftFoot[] = {TEXT("foot_l"), TEXT("ball_l")};
+	const TCHAR* const LookRightFoot[] = {TEXT("foot_r"), TEXT("ball_r")};
 	const FName LookHeadTag(TEXT("Head"));
 	const FName LookHeadBone(TEXT("head"));
 
@@ -87,7 +92,7 @@ FGPShadowLook FGPShadowLook::Create(AActor* Owner, USceneComponent* Parent, cons
 	static ConstructorHelpers::FObjectFinder<USkeletalMesh> BodyMesh(TEXT("/Game/GunParry/Characters/SK_Shadow.SK_Shadow"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> BodyMaterial(TEXT("/Game/GunParry/Look/M_ShadowBody.M_ShadowBody"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> BodyMaterial(TEXT("/Game/GunParry/Look/M_ShadowSkin.M_ShadowSkin"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Unlit(TEXT("/Game/GunParry/Look/M_Swatch_Unlit.M_Swatch_Unlit"));
 
 	FGPShadowLook Look;
@@ -119,6 +124,16 @@ FGPShadowLook FGPShadowLook::Create(AActor* Owner, USceneComponent* Parent, cons
 	Look.Crack = LookPart(Owner, P + TEXT("Crack"), Cube.Object, Look.Body, LookHeadBone);
 	Look.Crack->SetMaterial(0, Unlit.Object);
 	Look.Crack->SetCastShadow(false);
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Plane(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> FloorShade(TEXT("/Game/GunParry/Look/M_FloorShade.M_FloorShade"));
+	Look.Shade = LookPart(Owner, P + TEXT("Shade"), Plane.Object, Parent);
+	Look.Shade->SetMaterial(0, FloorShade.Object);
+	Look.Shade->SetCastShadow(false);
+	Look.Shade->SetUsingAbsoluteLocation(true);
+	Look.Shade->SetUsingAbsoluteRotation(true);
+	Look.Shade->SetUsingAbsoluteScale(true);
+	Look.Shade->SetVisibility(false);
 	return Look;
 }
 
@@ -322,4 +337,43 @@ void FGPShadowLook::SetVisible(bool bVisible)
 {
 	Body->SetVisibility(bVisible);
 	Crack->SetVisibility(bVisible && bHasCrack);
+	if (!bVisible)
+	{
+		Shade->SetVisibility(false);
+	}
+}
+
+void FGPShadowLook::ShadeFloor(float Strength)
+{
+	const UWorld* World = Body->GetWorld();
+	const FVector Trunk = Body->GetBoneLocation(TEXT("pelvis"));
+	FHitResult Ground;
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(GPFloorShade), false, Body->GetOwner());
+	const bool bFloor = Strength > 0.f && World && World->LineTraceSingleByObjectType(Ground, Trunk, Trunk - FVector(0.f, 0.f, LookShadeReach), FCollisionObjectQueryParams(GPCollision::World), Query);
+	Shade->SetVisibility(bFloor);
+	if (!bFloor)
+	{
+		return;
+	}
+	const float Size = static_cast<float>(Body->GetComponentScale().X);
+	const float Floor = static_cast<float>(Ground.ImpactPoint.Z);
+	int32 Slot = 0;
+	const auto Put = [this, &Slot](double Value) { Shade->SetCustomPrimitiveDataFloat(Slot++, static_cast<float>(Value)); };
+	for (const TCHAR* const* Foot : {LookLeftFoot, LookRightFoot})
+	{
+		// The sole's middle, from the ankle and the ball of the foot; standing, the ball is LookSole up.
+		const FVector Ankle = Body->GetBoneLocation(Foot[0]), Ball = Body->GetBoneLocation(Foot[1]);
+		Put((Ankle.X + Ball.X) * 0.5);
+		Put((Ankle.Y + Ball.Y) * 0.5);
+		Put(Ball.Z - LookSole * Size - Floor);
+	}
+	Put(Trunk.X);
+	Put(Trunk.Y);
+	Put(Trunk.Z - Floor);
+	Put(Floor);
+	Put(Size);
+	Put(Strength);
+	// Just clear of the paving; the carpets lie lower than this.
+	Shade->SetWorldLocationAndRotation(FVector(Trunk.X, Trunk.Y, Floor + 2.5f), FRotator::ZeroRotator);
+	Shade->SetWorldScale3D(FVector(LookShadeCard * Size / 100.f, LookShadeCard * Size / 100.f, 1.f));
 }

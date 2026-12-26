@@ -39,13 +39,13 @@ def log(text):
 
 
 def build_shadow_body():
-    """Unlit ink with a chalk-white rim that follows the silhouette (section 14, concept art)."""
+    """Unlit ink with a chalk-white rim: the black of the enemy shots. (The Shadows themselves wear
+    M_ShadowSkin, Tools/editor/build_skin.py.)"""
     path = f"{LOOK}/M_ShadowBody"
     if ASSETS.does_asset_exist(path):
         ASSETS.delete_asset(path)
     material = TOOLS.create_asset("M_ShadowBody", LOOK, unreal.Material, unreal.MaterialFactoryNew())
     material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
-    material.set_editor_property("used_with_skeletal_mesh", True)  # SK_Shadow
     mpc = unreal.load_asset(f"{LOOK}/MPC_FiveColor")
     fresnel = MEL.create_material_expression(material, unreal.MaterialExpressionFresnel, -700, 200)
     fresnel.set_editor_property("exponent", 3.0)

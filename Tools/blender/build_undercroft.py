@@ -2,6 +2,7 @@
 # Copyright 2026-2027 Cinqic. All rights reserved.
 #
 #   Tools/blender/run_blender.sh Tools/blender/build_undercroft.py      -> SourceArt/Undercroft/*.fbx
+#   ... build_undercroft.py -- air      only the light in the air, for the Shadows (undercroft-work/Air.exr)
 #   Tools/ue.sh editor_py Tools/editor/build_undercroft.py
 #
 # The layout is the greybox's (Tools/editor/build_game.py), which stays underneath as the invisible
@@ -959,7 +960,7 @@ def albedo(name):
             "Cloth_Sun": (0.24, 0.13, 0.04), "Cloth_Night": (0.05, 0.08, 0.11), "Carpet": (0.13, 0.07, 0.04), "Prop": (0.14, 0.11, 0.08)}.get(kind, (0.36, 0.30, 0.23))
 
 
-def finish(samples):
+def finish(samples, air_only=False):
     parts, report, total = [], {}, 0
     for name, m in sorted(meshes.items()):
         v, n, uv, faces = m.arrays(0 if name in SMOOTH or material_of(name) in GLOWING else 52.0)
@@ -978,6 +979,10 @@ def finish(samples):
     print(f"light: {light.device()}, {len(hall.LIGHTS)} lights", flush=True)
     light.add_scene([(p["name"], p["V"], p["F"]) for p in lit], albedo)
     light.add_lights(hall.LIGHTS)
+    os.makedirs(WORK, exist_ok=True)
+    light.light_air(os.path.join(WORK, "Air.exr"))
+    if air_only:
+        return
     light.light_vertices(lit, samples)
     # What no light reaches, nobody sees: the walls above the vault, the backs of things. It is left out.
     gone = 0
@@ -992,7 +997,6 @@ def finish(samples):
         for key in ("V", "N", "UV", "L", "G"):
             p[key] = p[key][used]
     print(f"light: {gone} faces nobody can see left out", flush=True)
-    os.makedirs(WORK, exist_ok=True)
     for p in parts:
         uv = p["UV"]
         if "L" in p:
@@ -1170,7 +1174,7 @@ def main():
     motes()
     machine.build()
     backing()
-    finish(int(args[0]) if args else 192)
+    finish(int(args[0]) if args and args[0].isdigit() else 192, args[:1] == ["air"])
 
 
 if __name__ == "__main__":

@@ -46,7 +46,7 @@ class GUNPARRY_API AGPCharacter : public ACharacter
 
 public:
 	/** While a menu shows the Undercroft from elsewhere, the player's body casts no shadow there and its hands are put away. */
-	void SetOffstage(bool bOffstage);
+	void SetOffstage(bool bInOffstage);
 	AGPCharacter();
 
 	virtual void BeginPlay() override;
@@ -185,6 +185,7 @@ private:
 	bool bEffectsDemo = false;   // -GPEffectsDemo: every effect in a row ahead, for a capture
 	double LastEffectsDemo = -1e9;
 	bool bNoseToWall = false;    // -GPNoseToWall=<yaw>: starts face to face with the wall that way, for a capture
+	bool bOffstage = false;      // a menu's stage is on: the player's own body and hands are away
 	bool bHideHands = false;     // -GPHideHands: no first-person hands, for the color proof capture
 	double LastHurtTime = -1e9;
 	bool bWarnedAmmo = false;
@@ -214,11 +215,9 @@ private:
 	int32 RightClip = -1;
 	double LeftShotUntil = -1.0;   // game time a hand's shot clip ends
 	double RightShotUntil = -1.0;
-	/** Azure for the parry flash and Rage; the arms' normal material otherwise. */
-	UPROPERTY(Transient)
-	TObjectPtr<class UMaterialInstanceDynamic> AzureArm;
-	UPROPERTY(Transient)
-	TObjectPtr<class UMaterialInterface> ArmMaterial;
+	/** How much azure burns in each arm: 1 in Rage, more for a parry or a Rage shot, 0 otherwise. */
+	float LeftCharge = 0.f;
+	float RightCharge = 0.f;
 	UPROPERTY(Transient)
 	TObjectPtr<const UGPTuning> Tuning;
 

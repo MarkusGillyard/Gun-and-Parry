@@ -7,8 +7,10 @@
 #include "Data/GPTuning.h"
 #include "Director/GPDirectorSubsystem.h"
 #include "Dom/JsonObject.h"
-#include "Engine/StaticMesh.h"
 #include "Engine/DataTable.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/VolumeTexture.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GPCore/GPBindings.h"
@@ -16,6 +18,7 @@
 #include "GPCore/GPWaveTable.h"
 #include "GPGameInstance.h"
 #include "HAL/FileManager.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
@@ -220,6 +223,33 @@ bool FGPClipsAndSounds::RunTest(const FString& Parameters)
 		if (const USoundWave* Wave = LoadObject<USoundWave>(nullptr, *FString::Printf(TEXT("/Game/GunParry/Audio/%s.%s"), *Name, *Name)))
 		{
 			TestTrue(FString::Printf(TEXT("%s ends on the strike (%.2f s, %.2f s)"), *Name, Wave->Duration, Cue.Value), FMath::IsNearlyEqual(static_cast<float>(Wave->Duration), Cue.Value, 0.03f));
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGPSkin, "GunParry.Look.TheShadowsWearTheirSkin", TestFlags)
+bool FGPSkin::RunTest(const FString& Parameters)
+{
+	// Without any one of these a Shadow turns up in the engine's grey, or in the dark.
+	UMaterial* Skin = LoadObject<UMaterial>(nullptr, TEXT("/Game/GunParry/Look/M_ShadowSkin.M_ShadowSkin"));
+	TestTrue(TEXT("the skin may be worn by a moving body"), Skin && Skin->bUsedWithSkeletalMesh);
+	UMaterial* Floor = LoadObject<UMaterial>(nullptr, TEXT("/Game/GunParry/Look/M_FloorShade.M_FloorShade"));
+	TestTrue(TEXT("the floor's shade lets the floor through"), Floor && Floor->BlendMode == BLEND_Translucent);
+	// Six ways of light at five heights, 80 places square (Tools/blender/undercroft_light.py, AIR_*).
+	const UVolumeTexture* Air = LoadObject<UVolumeTexture>(nullptr, TEXT("/Game/GunParry/Look/T_HallAir.T_HallAir"));
+	if (TestNotNull(TEXT("the light in the hall's air"), Air))
+	{
+		TestEqual(TEXT("its width"), static_cast<int32>(Air->Source.GetSizeX()), 80);
+		TestEqual(TEXT("its depth"), static_cast<int32>(Air->Source.GetSizeY()), 80);
+		TestEqual(TEXT("its slices"), static_cast<int32>(Air->Source.GetNumSlices()), 30);
+	}
+	for (const TCHAR* Name : {TEXT("SK_Shadow"), TEXT("SK_Shadow_Arms")})
+	{
+		const USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, *FString::Printf(TEXT("/Game/GunParry/Characters/%s.%s"), Name, Name));
+		for (const TCHAR* Bone : {TEXT("pelvis"), TEXT("foot_l"), TEXT("ball_l"), TEXT("foot_r"), TEXT("ball_r")})
+		{
+			TestTrue(FString::Printf(TEXT("%s has %s, which the floor's shade follows"), Name, Bone), Mesh && Mesh->GetRefSkeleton().FindBoneIndex(Bone) != INDEX_NONE);
 		}
 	}
 	return true;

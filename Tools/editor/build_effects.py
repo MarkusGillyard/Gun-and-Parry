@@ -76,10 +76,8 @@ def build_material(texture):
     for color in m0.NAMES:
         m0.connect(m0.collection_param(material, mpc, color, -800, y), pick, color)
         y += 70
-    multiply = m0.MEL.create_material_expression(material, unreal.MaterialExpressionMultiply, -150, -100)
-    m0.connect(pick, multiply, "A")
-    m0.connect(m0.primitive_scalar(material, "Brightness", 1, -400, 100), multiply, "B")
-    m0.MEL.connect_material_property(multiply, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    glow = m0.signal_glow(material, pick, m0.primitive_scalar(material, "Brightness", 1, -400, 100), -150, -100)
+    m0.MEL.connect_material_property(glow, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
     m0.finish(material)
 
 

@@ -18,6 +18,17 @@ repository.
   Wyseforge.
 - The way you move, fight and find your way is unchanged; every wall and step is where it was.
 
+### Shadows that belong in the hall
+
+- **Shadows and your hands have skin:** wet black ink over sinew. Fire, moonlight and the glass now fall on them.
+  They were flat black shapes with a pale edge.
+- **They stand on the floor,** with a soft dark under each foot.
+- **Azure burns inside your arm.** It breaks through the hand in thin veins when you parry, and through both in
+  Shadow Rage. The arms used to turn plain blue.
+- **Signal colours stay true.** In the new hall, eyes and shots had bleached to pink and parry marks to cyan.
+  They are exact again at every brightness setting tested.
+- Health, damage, speeds and timing are unchanged.
+
 ### Lessons from other shooters
 
 - **You can see where a hit came from.** A crimson arc around the crosshair points at whoever hit you and turns

@@ -3,12 +3,13 @@
 #
 #   Tools/blender/run_blender.sh Tools/blender/build_shadow.py
 #   Tools/ue.sh editor_py Tools/editor/import_shadow.py              everything
+#   Tools/ue.sh editor_py Tools/editor/import_shadow.py body         only the body and the arms
 #   Tools/ue.sh editor_py Tools/editor/import_shadow.py Run Death    only these clips
 #
 # SK_Shadow (skinned; slots Body, EyeLeft, EyeRight) with its skeleton, one AnimSequence per
 # AN_Shadow_<clip>.fbx, and SK_Shadow_Arms (both arms, for first person) go to
 # /Game/GunParry/Characters. No materials are imported: the game assigns them at runtime
-# (M_ShadowBody for the body, an M_Eye instance per eye), which also avoids an earlier
+# (M_ShadowSkin for the body, an M_Eye instance per eye), which also avoids an earlier
 # project's lesson that slots set in the import session do not persist.
 import os
 import sys
@@ -136,7 +137,8 @@ def import_clips(skeleton, only=()):
 
 
 def build_eye_material():
-    """Unlit; emissive = Color x Brightness (the game sets Color per eye from the palette).
+    """Unlit; Color at its own brightness (the game sets Color per eye from the palette): any brighter and
+    the tonemapper bleaches it, crimson to pink (SignalGlow.hlsl). Brightness is for the chalk core only.
 
     Pattern (section 17's patterned eye cores, for colour-blind players): 0 plain, 1 a chalk dot at
     the core, 2 an ink ring. Drawn from how squarely the eye faces the camera, so it needs no UVs.
@@ -162,7 +164,7 @@ def build_eye_material():
     fresnel.set_editor_property("base_reflect_fraction", 0.0)
     node = MEL.create_material_expression(material, unreal.MaterialExpressionCustom, -300, 0)
     node.set_editor_property("code", (
-        "float3 Lit = Color.rgb * Brightness;\n"
+        "float3 Lit = Color.rgb;\n"
         "int P = (int)round(Pattern);\n"
         "if (P == 1 && Edge < 0.30) return Chalk.rgb * Brightness;\n"
         "if (P == 2 && Edge > 0.22 && Edge < 0.42) return Ink.rgb;\n"
@@ -189,20 +191,8 @@ def build_eye_material():
     log("M_Eye saved")
 
 
-def flag_body_material():
-    """M_ShadowBody (Tools/editor/build_game.py) must allow skeletal meshes, or SK_Shadow renders in
-    the engine's default material."""
-    material = unreal.load_asset(f"{LOOK}/M_ShadowBody")
-    if not material.get_editor_property("used_with_skeletal_mesh"):
-        material.set_editor_property("used_with_skeletal_mesh", True)
-        MEL.recompile_material(material)
-        ASSETS.save_loaded_asset(material, only_if_is_dirty=False)
-        log("M_ShadowBody now allows skeletal meshes")
-
-
 def import_all():
     build_eye_material()
-    flag_body_material()
     skeleton = import_body()
     import_arms(skeleton)
     import_clips(skeleton)
@@ -213,7 +203,9 @@ def import_all():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:]:
+    if sys.argv[1:] == ["body"]:
+        import_arms(import_body())
+    elif sys.argv[1:]:
         import_clips(unreal.load_asset(f"{DEST}/SK_Shadow").get_editor_property("skeleton"), set(sys.argv[1:]))
     else:
         import_all()
