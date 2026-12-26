@@ -897,6 +897,8 @@ Editor build except the package row; every fight is a bot's. Pictures: `Docs/Evi
 | Frame rate, 3440 x 1440 | the same, 20 s | median 8.54 ms (about 117 frames a second), p99 10.34 ms, slowest 11.84 ms. |
 | Motion | the same fight | 0 pops for hands and Shadows. |
 | Replay | wave 1, play bot, 3 retries, 15 s apart | 7 waves compared, 0 differ. |
+| Shipping package | `package_linux Shipping` from `e96a242`, 299 MB unpacked; two fights from wave 5 (26 s and 20 s), empty home folder, 1920 x 1080, cap 120 | Exit 0, reached waves 7 and 6. 5,039 frames, none over 50 ms. Memory 1,576 to 1,678 MB at the end, 1,754 MB at most. |
+| Replay | the package, 4 retries, 15 s apart | 10 waves compared, 0 differ; 7,082 frames, none over 50 ms. |
 | The Shadow's head | `build_shadow.py`, from 4,000 sides | No fold or hole. The old one had a fold that showed as a white speck on every face. |
 
 Not photographed: the Boss from close by (it wears the same body and skin) and Green Eyes from close by.
