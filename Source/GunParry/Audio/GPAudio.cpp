@@ -3,6 +3,7 @@
 #include "Audio/GPAudio.h"
 
 #include "Components/AudioComponent.h"
+#include "GPCollision.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
@@ -12,6 +13,7 @@ namespace
 {
 	TStrongObjectPtr<USoundBase> GLoaded[static_cast<int32>(EGPSound::Count)];
 	TStrongObjectPtr<USoundAttenuation> GAttenuation;
+	TStrongObjectPtr<USoundAttenuation> GStoneAttenuation; // as far, but muffled by stone in the way
 	TStrongObjectPtr<USoundAttenuation> GNearAttenuation; // footsteps: heard close by only
 	double GLastStep = -1e9;
 	int32 GStepsPlayed = 0;
@@ -71,6 +73,16 @@ namespace
 		return Sound;
 	}
 
+	void AudioMuffle(FSoundAttenuationSettings& Settings)
+	{
+		// The Stone trace meets the stonework alone, so neither the player nor a Shadow muffles anything.
+		Settings.bEnableOcclusion = true;
+		Settings.OcclusionTraceChannel = GPCollision::Stone;
+		Settings.OcclusionLowPassFilterFrequency = 1100.f;
+		Settings.OcclusionVolumeAttenuation = 0.75f;
+		Settings.OcclusionInterpolationTime = 0.1f;
+	}
+
 	bool AudioIsDanger(EGPSound Sound)
 	{
 		return Sound == EGPSound::WindUpRed || Sound == EGPSound::WindUpGreen || Sound == EGPSound::WindUpBoss || Sound == EGPSound::KnockBoss
@@ -117,9 +129,16 @@ const TCHAR* UGPAudio::AssetName(EGPSound Sound)
 	case EGPSound::MenuConfirm: return TEXT("S_MenuConfirm");
 	case EGPSound::MenuBack: return TEXT("S_MenuBack");
 	case EGPSound::WaveBell: return TEXT("S_WaveBell");
+	case EGPSound::DryFire: return TEXT("S_DryFire");
 	case EGPSound::Ambience: return TEXT("S_Ambience");
 	default: return TEXT("");
 	}
+}
+
+bool UGPAudio::IsMuffledByStone(EGPSound Sound)
+{
+	// Where a Shadow is, told by ear: a step or a shot from behind a pillar sounds like it.
+	return Sound == EGPSound::Step || Sound == EGPSound::EnemyShot || Sound == EGPSound::InkBurst;
 }
 
 void UGPAudio::Preload(UObject* WorldContext)
@@ -138,6 +157,10 @@ void UGPAudio::Preload(UObject* WorldContext)
 	GNearAttenuation->Attenuation.bAttenuate = true;
 	GNearAttenuation->Attenuation.bSpatialize = !GMono;
 	GNearAttenuation->Attenuation.FalloffDistance = 1800.f;
+	AudioMuffle(GNearAttenuation->Attenuation);
+	GStoneAttenuation.Reset(NewObject<USoundAttenuation>());
+	GStoneAttenuation->Attenuation = GAttenuation->Attenuation;
+	AudioMuffle(GStoneAttenuation->Attenuation);
 	for (int32 Index = 0; Index < static_cast<int32>(EGPSound::Count); ++Index)
 	{
 		const FString Name = AssetName(static_cast<EGPSound>(Index));
@@ -169,6 +192,10 @@ void UGPAudio::SetOptions(float EffectsVolume, bool bPewPew, bool bMono)
 	if (GAttenuation)
 	{
 		GAttenuation->Attenuation.bSpatialize = !GMono;
+	}
+	if (GStoneAttenuation)
+	{
+		GStoneAttenuation->Attenuation.bSpatialize = !GMono;
 	}
 	if (GNearAttenuation)
 	{
@@ -235,6 +262,7 @@ void UGPAudio::PlayAt(const UObject* WorldContext, EGPSound Sound, const FVector
 	}
 	if (USoundBase* Asset = Get(AudioSwap(Sound)); Asset && GEffectsVolume > 0.f)
 	{
-		UGameplayStatics::PlaySoundAtLocation(WorldContext, Asset, Location, GEffectsVolume * Volume, Pitch, 0.f, bStep ? GNearAttenuation.Get() : GAttenuation.Get());
+		USoundAttenuation* Attenuation = bStep ? GNearAttenuation.Get() : IsMuffledByStone(Sound) ? GStoneAttenuation.Get() : GAttenuation.Get();
+		UGameplayStatics::PlaySoundAtLocation(WorldContext, Asset, Location, GEffectsVolume * Volume, Pitch, 0.f, Attenuation);
 	}
 }

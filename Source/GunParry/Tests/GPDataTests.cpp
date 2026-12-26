@@ -3,11 +3,14 @@
 
 #include "Animation/AnimSequence.h"
 #include "Audio/GPAudio.h"
+#include "Combat/GPWeaponComponent.h"
 #include "Data/GPTuning.h"
 #include "Director/GPDirectorSubsystem.h"
 #include "Dom/JsonObject.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/DataTable.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "GPCore/GPBindings.h"
 #include "GPCore/GPPalette.h"
 #include "GPCore/GPWaveTable.h"
@@ -219,6 +222,78 @@ bool FGPClipsAndSounds::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("%s ends on the strike (%.2f s, %.2f s)"), *Name, Wave->Duration, Cue.Value), FMath::IsNearlyEqual(static_cast<float>(Wave->Duration), Cue.Value, 0.03f));
 		}
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGPTrigger, "GunParry.Combat.AnEmptyOrEarlyTriggerIsNeverLost", TestFlags)
+bool FGPTrigger::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	const UGPTuning* Tuning = GetDefault<UGPTuning>();
+	AActor* Owner = World->SpawnActor<AActor>();
+	UGPWeaponComponent* Weapon = NewObject<UGPWeaponComponent>(Owner);
+	Weapon->RegisterComponentWithWorld(World);
+	Weapon->Setup(Tuning, nullptr);
+	int32 Shots = 0, Clicks = 0;
+	Weapon->OnFingerShot.AddLambda([&Shots](const FGPShotResult&) { ++Shots; });
+	Weapon->OnDryFire.AddLambda([&Clicks]() { ++Clicks; });
+	const auto At = [&](double Time) { World->TimeSeconds = Time; Weapon->TickComponent(0.f, LEVELTICK_All, nullptr); };
+
+	// Nothing at all left: every pull clicks, no faster than the gun could fire, and nothing is reloaded.
+	Weapon->ResetAmmo(0, 0);
+	At(1.0);
+	Weapon->PullTrigger();
+	Weapon->PullTrigger();
+	TestEqual(TEXT("one click for two pulls at once"), Clicks, 1);
+	At(1.5);
+	Weapon->PullTrigger();
+	TestEqual(TEXT("a click for a later pull"), Clicks, 2);
+	TestTrue(TEXT("no shot and no reload"), Shots == 0 && !Weapon->IsReloading());
+
+	// A pull early in a reload does nothing; one near its end fires as it ends.
+	const double Reload = Tuning->ReloadTime;
+	Weapon->ResetAmmo(0, 10);
+	At(2.0);
+	Weapon->PullTrigger();
+	TestTrue(TEXT("an empty magazine reloads"), Weapon->IsReloading() && Clicks == 2);
+	At(2.0 + Reload * 0.3);
+	Weapon->PullTrigger();
+	At(2.0 + Reload + 0.01);
+	TestTrue(TEXT("a pull early in the reload is not kept"), !Weapon->IsReloading() && Shots == 0 && Weapon->GetMagazine() == 10);
+	Weapon->ResetAmmo(0, 10);
+	At(4.0);
+	Weapon->PullTrigger();
+	At(4.0 + Reload - UGPWeaponComponent::ReloadBuffer * 0.5);
+	Weapon->PullTrigger();
+	TestEqual(TEXT("it waits for the reload"), Shots, 0);
+	At(4.0 + Reload + 0.01);
+	TestTrue(TEXT("and fires as it ends, once"), Shots == 1 && Weapon->GetMagazine() == 9);
+	At(5.5);
+	TestEqual(TEXT("only once"), Shots, 1);
+
+	// Defend drops a waiting shot: letting go of a block never fires one by surprise.
+	Weapon->ResetAmmo(0, 10);
+	At(6.0);
+	Weapon->PullTrigger();
+	At(6.0 + Reload - 0.05);
+	Weapon->PullTrigger();
+	Weapon->SetBlocked(true);
+	At(6.0 + Reload + 0.1);
+	Weapon->SetBlocked(false);
+	At(6.0 + Reload + 0.2);
+	TestEqual(TEXT("a block drops the waiting shot"), Shots, 1);
+	World->DestroyWorld(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGPMuffled, "GunParry.Audio.StoneNeverMufflesAWarning", TestFlags)
+bool FGPMuffled::RunTest(const FString& Parameters)
+{
+	for (const EGPSound Warning : {EGPSound::WindUpRed, EGPSound::WindUpGreen, EGPSound::WindUpBoss, EGPSound::KnockBoss, EGPSound::LungeBoss, EGPSound::HeldBoss, EGPSound::SweepBoss, EGPSound::GuardBoss})
+	{
+		TestFalse(UGPAudio::AssetName(Warning), UGPAudio::IsMuffledByStone(Warning));
+	}
+	TestTrue(TEXT("steps are"), UGPAudio::IsMuffledByStone(EGPSound::Step));
 	return true;
 }
 

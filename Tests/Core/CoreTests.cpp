@@ -765,6 +765,36 @@ namespace
 		Check(SpeedPercentile(Swing, 0.5) > 50.0 && SpeedPercentile(Swing, 1.0) <= 2.0 * Pi * 2.0 * 10.0 + 1e-6, "speed percentiles stay within the motion's peak");
 	}
 
+	void TestFeelLessons()
+	{
+		using namespace GP::Feel;
+		// Where a blow came from (Unreal's axes: yaw 0 looks along X, 90 along Y).
+		Check(Near(Bearing(0.0, 1.0, 0.0), 0.0) && Near(Bearing(0.0, 0.0, 1.0), 90.0) && Near(Bearing(0.0, 0.0, -1.0), -90.0), "a blow from the right is at +90, from the left at -90");
+		Check(Near(std::abs(Bearing(0.0, -1.0, 0.0)), 180.0) && Near(Bearing(90.0, 0.0, 5.0), 0.0), "behind is 180, and the view turns the bearing");
+		Check(Near(Bearing(350.0, 1.0, 0.0), 10.0) && Near(Bearing(-725.0, 1.0, 0.0), 5.0), "any winding of the view gives the short way round");
+		Check(Near(Bearing(33.0, 0.0, 0.0), 0.0), "a blow from nowhere points ahead");
+		Check(Near(HurtSide(90.0, true), 1.0) && Near(HurtSide(90.0, false), 0.0) && Near(HurtSide(-90.0, false), 1.0), "a blow from the side lights that side alone");
+		Check(Near(HurtSide(0.0, true), HurtSide(0.0, false)) && Near(HurtSide(180.0, true), HurtSide(180.0, false)) && HurtSide(0.0, true) > 0.5, "ahead and behind light both alike");
+		// Climb: up to a third more over six quick shots, gone after a pause.
+		FStreak Streak;
+		double LastKick = 0.0;
+		bool bClimbs = true;
+		for (int Shot = 0; Shot < 6; ++Shot)
+		{
+			const double Kick = Streak.Shot(10.0 + Shot / 6.0);
+			bClimbs = bClimbs && Kick > LastKick;
+			LastKick = Kick;
+		}
+		Check(bClimbs && Near(LastKick, 1.35), "quick shots climb to 1.35");
+		Check(Near(Streak.Shot(10.0 + 6.0 / 6.0), 1.35), "and no further");
+		Check(Near(Streak.Shot(12.0), 1.0), "a pause starts over");
+		// Hands and walls.
+		Check(Near(WallTuck(100.0), 0.0) && Near(WallTuck(85.0), 0.0) && Near(WallTuck(45.0), 1.0) && Near(WallTuck(0.0), 1.0) && WallTuck(60.0) > WallTuck(70.0), "the hands draw back only close to a wall");
+		// The music: death over the pause over slow motion over low health.
+		Check(Near(MusicCutoff(false, false, false, false), 20000.0) && Near(MusicCutoff(true, true, true, true), 700.0)
+			&& Near(MusicCutoff(false, true, true, true), 1800.0) && MusicCutoff(false, false, true, true) < MusicCutoff(false, false, false, true), "the music is muffled for the most pressing reason");
+	}
+
 	void TestGait(const std::string& Root)
 	{
 		using namespace GP::Gait;
@@ -1260,6 +1290,7 @@ int main(int ArgCount, char** Args)
 	TestPadPrompts();
 	TestFeel();
 	TestMotion();
+	TestFeelLessons();
 	TestGait(Root);
 	TestAttacks();
 	TestGuard();

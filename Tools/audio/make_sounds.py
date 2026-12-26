@@ -31,7 +31,7 @@ LOUDNESS = {
     "S_WindUpRed": -12, "S_WindUpGreen": -13, "S_WindUpBoss": -12, "S_KnockBoss": -13, "S_LungeBoss": -12, "S_HeldBoss": -14, "S_SweepBoss": -12, "S_GuardBoss": -14, "S_Guarded": -16,
     "S_ParryRing": -13, "S_Cannon": -12, "S_FingerShot": -15, "S_PewShot": -15, "S_PewCannon": -13,
     "S_Block": -16, "S_InkBurst": -16, "S_Reward": -19, "S_Bounce": -19, "S_Hurt": -15,
-    "S_Reload": -21, "S_RageOn": -12, "S_RageOff": -16, "S_EnemyShot": -17,
+    "S_Reload": -21, "S_DryFire": -22, "S_RageOn": -12, "S_RageOff": -16, "S_EnemyShot": -17,
     "S_LowAmmo": -18, "S_LowHealth": -16, "S_RageReady": -16,
     "S_Hit": -16, "S_Kill": -14, "S_Step": -27, "S_Land": -20,
     "S_MenuMove": -34, "S_MenuConfirm": -24, "S_MenuBack": -29, "S_WaveBell": -25,
@@ -487,9 +487,19 @@ def menus_and_place():
     write("S_Guarded", mix((clack, 1.0, 0), (dust, 0.7, 0)))
 
 
+def dry_fire(rng):
+    # The trigger with nothing left: the thumb's knuckle drops on nothing. Two small dry clicks close
+    # together, no body and no echo, so it can never be taken for a shot.
+    c = n(0.05)
+    snap = mul(biquad(noise(rng, c), "bp", 2600, 1.6), env(c, 0.0005, 0.006))
+    knuckle = mul(sweep_sine(c, 520, 380), env(c, 0.0005, 0.009))
+    write("S_DryFire", pad(mix((snap, 1.0, 0), (knuckle, 0.6, 0), (snap, 0.45, 0.028)), 0.12))
+
+
 def main():
     rng = random.Random(1130)  # seeded: the same files every time
     sounds(rng)
+    dry_fire(rng)  # after the others, so theirs stay as they were
 
 
 if __name__ == "__main__":

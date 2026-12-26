@@ -554,7 +554,8 @@ void AGPPlayerController::UpdateMusic(float DeltaTime)
 		}
 	}
 	const UGPProfile* Profile = ControllerProfile(this);
-	Music.Tick(this, Mood, bBoss, Screen != EGPScreen::Playing && Mood != EGPMusicMood::Menu, Profile ? Profile->Settings.MusicVolume : 1.f, RealNow, RealDelta);
+	const AGPCharacter* Body = Cast<AGPCharacter>(GetPawn());
+	Music.Tick(this, Mood, bBoss, Screen != EGPScreen::Playing && Mood != EGPMusicMood::Menu, Body && Body->IsRageWaking(), Body && Body->IsLowOnHealth(), Profile ? Profile->Settings.MusicVolume : 1.f, RealNow, RealDelta);
 	if (RealNow - LastMusicLog >= 10.0)
 	{
 		LastMusicLog = RealNow;

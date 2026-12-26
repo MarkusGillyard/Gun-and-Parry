@@ -12,6 +12,8 @@
  *   -GPShot=<file.png>      capture the frame once the scene is ready; also writes <file>.json with
  *                           the screen position of every actor tagged "Swatch|<color>|<kind>|<level>"
  *   -GPShotOnWindUp         take the capture instead when a Shadow within 8 m is 80% through a wind-up
+ *   -GPShotOnHurt           ... or a moment after the player takes a hit
+ *   -GPShotOnDry            ... or a moment after the trigger is pulled with no ammo at all
  *   -GPShotUI               include the HUD in the capture (default: overlay hidden)
  *   -GPShotDelay=<s>        seconds to wait after the scene is ready (default 2)
  *   -GPViews=<file>         with -GPShot: look through a list of cameras instead of the player's eyes, one
@@ -74,6 +76,8 @@ private:
 	/** -GPShotOnBoss=lunge|held|sweep|shot|guard|slugs: the shot waits for the Boss to be doing that. */
 	FString ShotOnBoss;
 	bool bShotOnWindUp = false;
+	bool bShotOnHurt = false;
+	bool bShotOnDry = false;
 	double ShotDelay = 2.0;
 	FString StatsPath;
 	FString ReportPath;

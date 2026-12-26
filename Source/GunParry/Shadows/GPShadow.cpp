@@ -903,7 +903,7 @@ void AGPShadow::UpdateFootsteps()
 			++Steps;
 			const float Vary = 0.04f * static_cast<float>(Steps % 3) - 0.04f;
 			const float Pitch = (Kind == EGPShadowKind::Boss ? 0.72f : Kind == EGPShadowKind::GreenEye ? 1.08f : 1.f) + Vary;
-			UGPAudio::PlayAt(this, EGPSound::Step, GetActorLocation() - FVector(0, 0, 85), Pitch, Kind == EGPShadowKind::Boss ? 0.95f : 0.6f);
+			UGPAudio::PlayAt(this, EGPSound::Step, GetActorLocation() - FVector(0, 0, 60), Pitch, Kind == EGPShadowKind::Boss ? 0.95f : 0.6f);
 		}
 	}
 	LastStepPhase = Phase;

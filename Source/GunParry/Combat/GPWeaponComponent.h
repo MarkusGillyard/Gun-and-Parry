@@ -40,19 +40,24 @@ class GUNPARRY_API UGPWeaponComponent : public UActorComponent
 	GENERATED_BODY()
 
 public:
+	static constexpr double ReloadBuffer = 0.2;
+
 	UGPWeaponComponent();
 
 	void Setup(const UGPTuning* InTuning, UCameraComponent* InCamera);
 	void ResetAmmo(int32 InMagazine, int32 InReserve);
 
-	/** A trigger pull. Fires now, or as soon as the fire rate allows (one press buffered). */
+	/**
+	 * A trigger pull. Fires now, or as soon as the fire rate allows (one press buffered). A pull in the
+	 * last ReloadBuffer seconds of a reload fires as it ends; one with no ammo at all clicks.
+	 */
 	void PullTrigger();
 	void StartReload();
 	/** Fires the Hand Cannon at Target's head, for a parry counter. Returns what it hit. */
 	FGPShotResult FireCannonAt(AActor* Target);
 	void AddAmmo(int32 Amount);
 	/** No firing while blocking (section 7). */
-	void SetBlocked(bool bInBlocked) { bBlocked = bInBlocked; }
+	void SetBlocked(bool bInBlocked) { bBlocked = bInBlocked; bBuffered &= !bInBlocked; }
 	/** True when the fire rate allows a shot now (hold-to-fire pulls only then, so nothing buffers). */
 	bool IsReadyToFire() const;
 	/** Aim assist's airborne magnetism (section 17): the next shots bend to this point until cleared. */
@@ -78,6 +83,8 @@ public:
 	FGPOnShot OnCannonShot;
 	FGPOnShot OnRageShot;
 	FSimpleMulticastDelegate OnReloadStarted;
+	/** A trigger pull with nothing left to fire or reload. */
+	FSimpleMulticastDelegate OnDryFire;
 
 	/** The shared upper-chest point every shot is traced from, in both views (section 13). */
 	FVector GetChestPoint() const;
@@ -96,6 +103,7 @@ private:
 	int32 Magazine = 0;
 	int32 Reserve = 0;
 	double NextShotTime = 0.0;
+	double NextDryTime = 0.0;
 	bool bBuffered = false;
 	bool bMagnet = false;
 	FVector MagnetPoint = FVector::ZeroVector;

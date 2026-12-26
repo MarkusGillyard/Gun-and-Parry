@@ -115,6 +115,60 @@ namespace GP::Feel
 	}
 
 	/**
+	 * Where a blow came from, seen from the player: degrees from straight ahead, positive to the
+	 * right, behind at 180. ViewYaw and the direction (to the attacker) are in the world, X and Y
+	 * as Unreal has them (yaw grows from X toward Y).
+	 */
+	inline double Bearing(double ViewYaw, double DirX, double DirY)
+	{
+		if (std::abs(DirX) < 1e-9 && std::abs(DirY) < 1e-9)
+		{
+			return 0.0;
+		}
+		const double Angle = std::fmod(std::atan2(DirY, DirX) * 180.0 / Pi - ViewYaw, 360.0);
+		return Angle > 180.0 ? Angle - 360.0 : Angle <= -180.0 ? Angle + 360.0 : Angle;
+	}
+
+	/** How much of the hurt flash one side of the screen shows (0..1): all of it on the side the blow came from, some on both from ahead or behind. */
+	inline double HurtSide(double BearingDegrees, bool bRight)
+	{
+		const double Side = std::sin(BearingDegrees * Pi / 180.0) * (bRight ? 1.0 : -1.0);
+		return std::clamp(0.6 + 0.6 * Side, 0.0, 1.0);
+	}
+
+	/**
+	 * Shots in quick succession climb: each one kicks the hand a little harder than the last, up to
+	 * a third more, and a pause of PauseTime starts over. The hand and view only; never the aim.
+	 */
+	struct FStreak
+	{
+		static constexpr double PauseTime = 0.35;
+		static constexpr double Most = 0.35;
+
+		double Last = -1e9;
+		int Count = 0;
+
+		double Shot(double Now)
+		{
+			Count = Now - Last <= PauseTime ? std::min(Count + 1, 5) : 0;
+			Last = Now;
+			return 1.0 + Most * Count / 5.0;
+		}
+	};
+
+	/** How far the hands draw back from a wall Distance cm ahead of the eye: 0 clear of it, 1 with the nose against it. */
+	inline double WallTuck(double Distance)
+	{
+		return Ease((85.0 - Distance) / 40.0);
+	}
+
+	/** How muffled the fight's music is: the low-pass filter's frequency, the most pressing reason first. */
+	inline double MusicCutoff(bool bDead, bool bPaused, bool bSlowMotion, bool bLowHealth)
+	{
+		return bDead ? 700.0 : bPaused ? 1800.0 : bSlowMotion ? 450.0 : bLowHealth ? 3200.0 : 20000.0;
+	}
+
+	/**
 	 * How hard a landing feels (0..1.5) from the downward speed at touchdown, cm/s. A step off a
 	 * kerb is nothing; a full bounce (about 760 cm/s) is 1.
 	 */

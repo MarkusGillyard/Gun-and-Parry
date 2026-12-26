@@ -44,6 +44,14 @@ No motion capture is in the game yet.
 - The Boss's attack list (range, weight, cooldown and phase for each attack, `GPCore/GPAttacks.h`)
   follows an idea in the Open Soulslike Framework (https://github.com/lifecoder1988/open-soulslike-framework,
   MIT). No code or asset of it is in the game or the repository.
+- Shooter projects studied on 2026-12-25. Everything they prompted was written from scratch; no code, asset or
+  sound of theirs is in the game or the repository.
+  - **FPSCore** (whoisEllie, MIT): the click of an empty gun, recoil that grows over consecutive shots, a view that
+    opens with speed, a press remembered until it can be used.
+  - **Visual Sandbox** (Silas Santos, CC BY 4.0): a separate sound mix for slow motion, a hurt overlay, sound
+    falloff set per kind of sound. Its folder of Epic's own content was not used.
+  - **Free FPS Template & Tutorial** (Infima Games, CC BY 4.0): hands that draw back near a wall and tip as the body
+    rises and falls.
 
 ## Planned (to be recorded here when they are added)
 
