@@ -24,6 +24,7 @@
 #include "Run/GPRunSubsystem.h"
 #include "AIController.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Player/GPCharacter.h"
 #include "Player/GPPlayerController.h"
 #include "Save/GPProfile.h"
 #include "GPCore/GPAchievements.h"
@@ -70,6 +71,8 @@ void UGPAutomation::Initialize(FSubsystemCollectionBase& Collection)
 	FParse::Value(Cmd, TEXT("-GPShot="), ShotPath);
 	bShotUI = FParse::Param(Cmd, TEXT("GPShotUI"));
 	bShotOnWindUp = FParse::Param(Cmd, TEXT("GPShotOnWindUp"));
+	bShotOnHurt = FParse::Param(Cmd, TEXT("GPShotOnHurt"));
+	bShotOnDry = FParse::Param(Cmd, TEXT("GPShotOnDry"));
 	FParse::Value(Cmd, TEXT("-GPShotOnBoss="), ShotOnBoss);
 	FParse::Value(Cmd, TEXT("-GPShotDelay="), ShotDelay);
 	FString ViewFile, ViewText;
@@ -257,6 +260,13 @@ void UGPAutomation::Tick(float DeltaTime)
 				bWindUpMoment = true;
 			}
 		}
+	}
+	if ((bShotOnHurt || bShotOnDry) && !bShotRequested)
+	{
+		const APlayerController* Controller = World->GetFirstPlayerController();
+		const AGPCharacter* Player = Controller ? Cast<AGPCharacter>(Controller->GetPawn()) : nullptr;
+		const double Since = Player ? Now - (bShotOnHurt ? Player->GetLastHurtRealTime() : Player->GetLastDryRealTime()) : 0.0;
+		bWindUpMoment = Player && Player->IsAlive() && Since > 0.1 && Since < 0.25;
 	}
 	if (!ShotOnBoss.IsEmpty() && !bShotRequested)
 	{

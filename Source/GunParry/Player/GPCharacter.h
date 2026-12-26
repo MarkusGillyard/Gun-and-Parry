@@ -72,6 +72,21 @@ public:
 	const FString& GetDeathLesson() const { return DeathLesson; }
 	double GetLastParryRealTime() const { return LastParryRealTime; }
 	double GetLastHurtRealTime() const { return LastHurtRealTime; }
+	/** The last few blows taken, for the HUD to point at: when (real time) and where they came from. */
+	struct FHurt
+	{
+		double RealTime = -1e9;
+		FVector From = FVector::ZeroVector;
+	};
+	static constexpr int32 HurtsKept = 3;
+	const FHurt& GetHurt(int32 Index) const { return Hurts[Index]; }
+	const FHurt& GetLastHurt() const { return Hurts[(NextHurt + HurtsKept - 1) % HurtsKept]; }
+	/** Real time of the last trigger pull with no ammo at all. */
+	double GetLastDryRealTime() const { return LastDryRealTime; }
+	/** From the low-health warning until health is well clear of it. */
+	bool IsLowOnHealth() const { return bWarnedHealth && IsAlive(); }
+	/** The quarter second of slow motion as Rage begins. */
+	bool IsRageWaking() const { return RageSlowEndReal > 0.0; }
 	bool IsShotBlockedByCover() const { return bAimBlocked; }
 	/** The last shot that hit a Shadow, for the HUD's hit marker: real time, and whether it killed. */
 	double GetLastHitRealTime() const { return LastHitRealTime; }
@@ -108,6 +123,7 @@ private:
 	void OnCannonShot(const FGPShotResult& Result);
 	void OnRageShot(const FGPShotResult& Result);
 	void OnDied(AActor* Killer);
+	void OnDryFire();
 
 	void UpdateBounce(double Now);
 	void UpdateRage(double Now, double RealNow);
@@ -135,6 +151,8 @@ private:
 	void ShotEffects(const struct FGPShotResult& Shot, bool bCannon, bool bLeft);
 	/** The end of the pointing finger, in the world. */
 	FVector Fingertip(bool bLeft) const;
+	/** How near a wall the hands are, 0..1, so they draw back instead of reaching into it. */
+	double WallAhead() const;
 	void UpdateAimCover();
 	void UpdateBot(double Now);
 	/** Stick aim assist (section 17): slowdown near a Shadow, a pull while moving, airborne magnetism. */
@@ -166,6 +184,7 @@ private:
 	double LastParryTime = -1e9;
 	bool bEffectsDemo = false;   // -GPEffectsDemo: every effect in a row ahead, for a capture
 	double LastEffectsDemo = -1e9;
+	bool bNoseToWall = false;    // -GPNoseToWall=<yaw>: starts face to face with the wall that way, for a capture
 	bool bHideHands = false;     // -GPHideHands: no first-person hands, for the color proof capture
 	double LastHurtTime = -1e9;
 	bool bWarnedAmmo = false;
@@ -228,6 +247,10 @@ private:
 	double HitStopEndReal = 0.0;
 	double LastParryRealTime = -1e9;
 	double LastHurtRealTime = -1e9;
+	FHurt Hurts[HurtsKept];
+	int32 NextHurt = 0;
+	double LastDryRealTime = -1e9;
+	float RageWiden = 0.f; // degrees the view has opened for Rage
 	int32 ParryChain = 0;
 	double ForearmFlashUntil = 0.0;
 	float FovPunch = 0.f;
@@ -243,7 +266,9 @@ private:
 	GP::Feel::FSpring RecoilPitch, RecoilYaw, RecoilBack;     // the right hand's kick
 	GP::Feel::FSpring LeftPitch, LeftYaw, LeftBack;           // the left hand's kick (parry whip, Rage, block)
 	GP::Feel::FSpring CamPitch, CamYaw, CamRoll, CamZ;        // the view's kick, bob and landing dip
+	GP::Feel::FSpring Tuck;                                   // 0 clear of any wall, 1 with the nose against one
 	GP::Feel::FStride Stride;
+	GP::Feel::FStreak ShotStreak;
 	FRotator LastControlRotation = FRotator::ZeroRotator;
 	bool bHaveControlRotation = false;
 	float FallSpeed = 0.f;      // fastest downward speed in this fall, cm/s

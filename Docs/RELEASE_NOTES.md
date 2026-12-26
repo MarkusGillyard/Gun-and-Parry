@@ -6,6 +6,23 @@ This file ships beside every release package. `VERSION.txt` next to it names the
 `SHA256SUMS` lists a checksum for every file. Full evidence is in `Docs/Validation.md` in the
 repository.
 
+## Next version: lessons from other shooters (not released yet)
+
+- **You can see where a hit came from.** A crimson arc around the crosshair points at whoever hit you and turns
+  with your view. The screen edge now flares on that side; it used to flare on both, whatever happened.
+- **An empty gun says so.** Pulling the trigger with no ammunition at all clicks, twitches the hand and shows
+  OUT OF AMMO. It used to do nothing.
+- **A shot pressed in the last fifth of a second of a reload fires as the reload ends.** It used to be lost.
+- **A shot waiting to fire is dropped when you Defend,** so letting go of a block never fires by surprise.
+- **Walls muffle footsteps, enemy shots and deaths,** so you can hear that a Shadow is behind stone. Attack
+  warnings are never muffled.
+- **The music goes under water as Rage begins** and surfaces with the world. It stays duller while your health
+  is low.
+- **Your hands draw back from a wall** instead of going into it.
+- **Rage opens the view by 4 degrees,** and quick shots kick a little harder one after another. Camera Kick off
+  removes the first and the view's part of the second. Your aim never moves.
+- Damage, speeds, the parry window and every Shadow are unchanged.
+
 ## 0.15.2: this run's counts, and playtest notes (2026-12-24)
 
 - **Kills and parries on the pause and results screens are this run's.** They counted every run since the

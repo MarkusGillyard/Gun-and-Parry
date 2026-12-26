@@ -43,6 +43,10 @@ private:
 	void DrawOverlay();
 	void DrawGameHud();
 	void DrawThreats();
+	/** Arcs toward where the last blows came from. */
+	void DrawHurts(const class AGPCharacter& Player);
+	/** Degrees from the middle of the view to where a blow came from, positive to the right. */
+	double HurtBearing(const FVector& From) const;
 	void DrawCaptions();
 	void DrawWaveBanner();
 	void NoteScore(int64 Score, double RealNow);

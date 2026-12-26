@@ -841,3 +841,23 @@ release itself, unpacked in a new folder with an empty home folder (Shipping, 19
 notes on): a 30 s bot fight that beat the Boss and reached wave 7, exit 0, 3,358 frames, none over 50 ms,
 memory 1,528 MB and steady, 0 pops. The notes agree with the game's totals (9 kills, 0 hits). Published on
 GitHub as the pre-release `v0.15.2`; the public download has the same checksum. Only one computer has run it.
+
+## Lessons from other shooters (2026-12-25, branch `reference-lessons`, not released)
+
+Editor build, 1600 x 900 unless noted; every fight is a bot's.
+
+| Check | How | Result |
+|---|---|---|
+| Rules, engine tests | `Tests/Core/run.sh`, `Tools/ue.sh run_tests` | 446 checks, 0 failed; 13 of 13 pass. New: the trigger when empty, early in a reload, late in one and across a block; no warning is ever muffled. |
+| Hit direction | 133 filmed frames of a bot taking hits | A hit from the right flared the right edge alone, with the arc on the right; one from ahead flared both and put the arc on top. |
+| Out of ammunition | a capture as the trigger clicked | The words show under the crosshair, the counter reads 0 / 0. |
+| Hands and walls | nose to a wall, before and after (`-GPNoseToWall=<yaw>`) | The fingertips reach 45 to 51 cm and the wall can be 40 cm away: the pointing finger was inside the stone. Now both hands stay clear. |
+| Muffled by stone | 119 steps, shots and deaths, each compared with a trace against the solid walls | 116 agree. In the other 3 (deaths) a wall was in the way and the sound was not muffled. None was muffled in the open. |
+| Music | the filter logged ten times a second | 3,200 Hz at low health; 496 Hz as Rage begins, open again about 2 s later. |
+| Rage's view | the motion check, which now reports it | 95.0 to 103.8 degrees: 4 for Rage, 5 for a parry. |
+| Motion | two fights, one with a Boss and Rage | 0 pops for hands and Shadows. |
+| Replay | 4 waves after retries | 0 differ. |
+| Frame rate | wave 5, 1920 x 1080, sound on, 28 s | 4,621 frames, slowest 6.12 ms at the 165 cap; GPU p99 5.23 ms. |
+
+**Needs a person:** all of the sound (nobody has heard it), whether the arc helps or distracts, and whether the
+wider view in Rage is comfortable.
