@@ -19,7 +19,9 @@
  *                          that were playing, and how lively each was overall; and how far each
  *                          travelling Shadow's feet slid over the floor while they were down
  *   -GPFrames=<folder>     save consecutive frames as frame_000.png ... from -GPFramesAt=<s> (after
- *                          the world starts, default 12) for -GPFramesCount=<n> (default 90);
+ *                          the world starts, default 12) for -GPFramesCount=<n> (default 90),
+ *                          or from -GPFramesGameAt=<s> of game time (with -usefixedtimestep -fps=30 every frame is
+ *                          a thirtieth of a second, however long saving it takes);
  *                          Tools/proof/frames_sheet.py turns them into a contact sheet and a GIF
  *   -GPEveryWay            (not in Shipping) Shadows walk every way round instead of hunting, so
  *                          the sidesteps and the turned hips get checked too
@@ -77,6 +79,7 @@ private:
 	FString ReportPath;
 	FString FramesDir;
 	double FramesAt = 12.0;
+	double FramesGameAt = -1.0;
 	int32 FramesWanted = 90;
 	int32 FramesSaved = 0;
 	bool bFramePending = false;

@@ -4,7 +4,9 @@
 #   Tools/blender/run_blender.sh Tools/blender/build_shadow.py
 #   Tools/ue.sh editor_py Tools/editor/import_shadow.py              everything
 #   Tools/ue.sh editor_py Tools/editor/import_shadow.py body         only the body and the arms
+#   Tools/ue.sh editor_py Tools/editor/import_shadow.py trunk        only the first-person trunk
 #   Tools/ue.sh editor_py Tools/editor/import_shadow.py Run Death    only these clips
+#   Tools/ue.sh editor_py Tools/editor/import_shadow.py clips trunk  every clip, and the trunk
 #
 # SK_Shadow (skinned; slots Body, EyeLeft, EyeRight) with its skeleton, one AnimSequence per
 # AN_Shadow_<clip>.fbx, and SK_Shadow_Arms (both arms, for first person) go to
@@ -76,9 +78,9 @@ def import_body():
     return skeleton
 
 
-def import_arms(skeleton):
-    """SK_Shadow_Arms: both arms skinned to SK_Shadow's own skeleton, so every clip plays on them.
-    The first-person hands (two components, each hiding the other arm)."""
+def import_part(skeleton, name):
+    """SK_Shadow_Arms (the first-person arms; two components, each hiding the other arm) or SK_Shadow_Trunk (the
+    body below them), skinned to SK_Shadow's own skeleton, so every clip plays on them."""
     options = unreal.FbxImportUI()
     options.set_editor_property("import_mesh", True)
     options.set_editor_property("import_as_skeletal", True)
@@ -91,11 +93,30 @@ def import_arms(skeleton):
     sk = options.get_editor_property("skeletal_mesh_import_data")
     sk.set_editor_property("import_morph_targets", False)
     sk.set_editor_property("update_skeleton_reference_pose", False)
-    assets = run([fbx_task("SK_Shadow_Arms", options)])[0]
+    assets = run([fbx_task(name, options)])[0]
     mesh = next(a for a in assets if isinstance(a, unreal.SkeletalMesh))
     if mesh.get_editor_property("skeleton") != skeleton:
-        raise RuntimeError("SK_Shadow_Arms did not take SK_Shadow's skeleton")
-    log(f"SK_Shadow_Arms: on {skeleton.get_name()}")
+        raise RuntimeError(name + " did not take SK_Shadow's skeleton")
+    log(f"{name}: on {skeleton.get_name()}")
+
+
+def fine_compression():
+    """The engine's own animation compression, a hundred times finer. The skeleton is in metres under a scale of
+    100, so its usual tolerance (0.01, meant as centimetres) let every joint stray by up to a centimetre: slow
+    movements climbed in steps. Made once and kept: BCS_Shadow."""
+    path = f"{DEST}/BCS_Shadow"
+    if not ASSETS.does_asset_exist(path):
+        if not ASSETS.duplicate_asset("/ACLPlugin/ACLAnimBoneCompressionSettings", path):
+            raise RuntimeError("could not make " + path)
+    settings = unreal.load_asset(path)
+    for codec in settings.get_editor_property("codecs"):
+        codec.set_editor_property("ErrorThreshold", 0.0001)               # 0.01 cm
+        codec.set_editor_property("DefaultVirtualVertexDistance", 0.5)  # measured half a metre out from a joint
+        codec.set_editor_property("SafeVirtualVertexDistance", 1.0)
+        log(f"BCS_Shadow: {codec.get_class().get_name()}, tolerance {codec.get_editor_property('ErrorThreshold'):.4f} m")
+    if not ASSETS.save_loaded_asset(settings, only_if_is_dirty=False):
+        raise RuntimeError("could not save " + path)
+    return settings
 
 
 def import_clips(skeleton, only=()):
@@ -125,11 +146,15 @@ def import_clips(skeleton, only=()):
             ASSETS.delete_asset(f"{DEST}/{file[:-4]}")
         tasks.append(fbx_task(file[:-4], options))
     unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks(tasks)
+    fine = fine_compression()
     for task in tasks:
         # The task lists only the mesh that rode along in the file; the clip sits at its own name.
         seq = unreal.load_asset(f"{DEST}/{task.get_editor_property('destination_name')}")
         if not isinstance(seq, unreal.AnimSequence):
             raise RuntimeError("did not import " + task.get_editor_property("filename"))
+        seq.set_editor_property("bone_compression_settings", fine)
+        if not ASSETS.save_loaded_asset(seq, only_if_is_dirty=False):
+            raise RuntimeError("could not save " + seq.get_name())
         log(f"{seq.get_name()}: {seq.get_editor_property('sequence_length'):.3f} s, skeleton {seq.get_editor_property('skeleton').get_name()}")
     if only and len(tasks) != len(only):
         raise RuntimeError(f"asked for {sorted(only)}, found {len(tasks)} of them in {SRC}")
@@ -194,7 +219,8 @@ def build_eye_material():
 def import_all():
     build_eye_material()
     skeleton = import_body()
-    import_arms(skeleton)
+    import_part(skeleton, "SK_Shadow_Arms")
+    import_part(skeleton, "SK_Shadow_Trunk")
     import_clips(skeleton)
     # The static body (before the Shadow was skinned) is gone.
     if ASSETS.does_asset_exist(f"{DEST}/SM_Shadow_Body"):
@@ -203,9 +229,17 @@ def import_all():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["body"]:
-        import_arms(import_body())
-    elif sys.argv[1:]:
-        import_clips(unreal.load_asset(f"{DEST}/SK_Shadow").get_editor_property("skeleton"), set(sys.argv[1:]))
+    wanted = set(sys.argv[1:])
+    if wanted == {"body"}:
+        made = import_body()
+        import_part(made, "SK_Shadow_Arms")
+        import_part(made, "SK_Shadow_Trunk")
+    elif wanted:
+        made = unreal.load_asset(f"{DEST}/SK_Shadow").get_editor_property("skeleton")
+        if "trunk" in wanted:
+            import_part(made, "SK_Shadow_Trunk")
+        clips = wanted - {"trunk", "clips"}
+        if clips or "clips" in wanted:
+            import_clips(made, clips)
     else:
         import_all()

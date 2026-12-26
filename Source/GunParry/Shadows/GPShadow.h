@@ -153,6 +153,7 @@ private:
 	UPROPERTY()
 	FGPShadowLook Look;
 	uint64 LastImpulseFrame = 0;
+	bool bHeld = false; // the world stood still last frame (hit-stop)
 	EGPClip ActionClip = EGPClip::Idle;
 	double DeathTime = 0.0;
 	FVector DeathStart = FVector::ZeroVector;

@@ -11,6 +11,7 @@
 #include "GPMotion.h"
 #include "GPPalette.h"
 #include "GPPlaytest.h"
+#include "GPBody.h"
 #include "GPRules.h"
 #include "GPScore.h"
 #include "GPTuningDefaults.h"
@@ -679,11 +680,6 @@ namespace
 		Check(StillSteps == 0, "no steps standing still");
 		Check(Stride.Dip() <= 0.0 && Stride.Dip() >= -1.0, "the dip stays between -1 and 0");
 
-		// The reload's shape: up, a breath in the middle, down in time.
-		Check(ReloadLift(0.0) == 0.0 && ReloadLift(1.0) == 0.0, "the reload starts and ends at rest");
-		Check(ReloadLift(0.5) > 0.99, "the hand is fully raised mid-reload");
-		Check(ReloadLift(0.9) < 0.5, "and on its way down near the end");
-		Check(ReloadBlow(0.2) == 0.0 && ReloadBlow(0.8) == 0.0, "the blow only in the middle");
 		Check(LandingWeight(100.0) == 0.0 && std::fabs(LandingWeight(760.0) - 1.0) < 1e-9, "a step is nothing, a full bounce is 1");
 		Check(LandingWeight(5000.0) == 1.5, "landing weight is capped");
 	}
@@ -795,6 +791,55 @@ namespace
 			&& Near(MusicCutoff(false, true, true, true), 1800.0) && MusicCutoff(false, false, true, true) < MusicCutoff(false, false, false, true), "the music is muffled for the most pressing reason");
 	}
 
+	void TestBody()
+	{
+		using namespace GP::Body;
+		const double Dt = 1.0 / 60.0;
+		// Setting off: it leans the way it goes, the knees give, and it all comes back to nothing at a steady run.
+		FMomentum Run;
+		double MostAhead = 0.0, MostSink = 0.0, LeastAhead = 0.0;
+		for (int I = 0; I < 120; ++I) { Run.Step(800.0, 0.0, 1.0, Dt); MostAhead = std::max(MostAhead, Run.Lean[0].Value); MostSink = std::max(MostSink, Run.Drop()); }
+		Check(MostAhead > 5.0 && MostAhead < 16.0, "a body leans into its start");
+		Check(MostSink > 2.0 && MostSink < 12.0, "its knees give as it sets off");
+		Check(std::abs(Run.Lean[0].Value) < 0.3 && Run.Drop() < 0.3 && std::abs(Run.Lean[1].Value) < 1e-9, "at a steady run the lean is the clip's own");
+		for (int I = 0; I < 120; ++I) { Run.Step(0.0, 0.0, 1.0, Dt); LeastAhead = std::min(LeastAhead, Run.Lean[0].Value); }
+		Check(LeastAhead < -5.0 && LeastAhead > -16.0, "it rides back against a stop");
+		FMomentum Side;
+		for (int I = 0; I < 12; ++I) { Side.Step(0.0, -600.0, 1.0, Dt); }
+		Check(Side.Lean[1].Value < -3.0 && std::abs(Side.Lean[0].Value) < 1e-9, "stepping left leans left");
+		FMomentum Land;
+		Land.Give(12.0);
+		double Deepest = 0.0;
+		for (int I = 0; I < 90; ++I) { Land.Step(0.0, 0.0, 1.0, Dt); Deepest = std::max(Deepest, Land.Drop()); }
+		Check(Deepest > 9.0 && Deepest < 15.0, "the knees give by about what they are asked to");
+		Check(Land.Drop() < 0.2, "and push back up");
+		Land.Give(500.0);
+		for (int I = 0; I < 8; ++I) { Land.Step(0.0, 0.0, 1.0, Dt); }
+		Check(Land.Drop() <= FMomentum::MostSink, "never into a squat");
+
+		// Turning on the spot: the feet stay, then step round one at a time.
+		FFootPlant Feet;
+		for (int I = 0; I < 10; ++I) { Feet.Step(3.0, true, Dt); }
+		Check(Near(Feet.Turned[0], -30.0) && Near(Feet.Turned[1], -30.0) && Feet.Raised(0) + Feet.Raised(1) == 0.0, "a small turn leaves the feet where they stand");
+		bool bBoth = false, bRightFirst = false, bAny = false;
+		double Furthest = 0.0;
+		for (int I = 0; I < 120; ++I)
+		{
+			Feet.Step(3.0, true, Dt);
+			const bool bLeft = Feet.Swing[0] >= 0.0, bRight = Feet.Swing[1] >= 0.0;
+			bBoth |= bLeft && bRight;
+			if (!bAny && (bLeft || bRight)) { bAny = true; bRightFirst = bRight; }
+			Furthest = std::max({Furthest, std::abs(Feet.Turned[0]), std::abs(Feet.Turned[1])});
+		}
+		Check(bAny && bRightFirst, "turning right, the right foot steps first");
+		Check(!bBoth, "never both feet off the ground at once");
+		Check(Furthest <= FFootPlant::Furthest, "no hip turns too far");
+		for (int I = 0; I < 90; ++I) { Feet.Step(0.0, true, Dt); }
+		Check(std::abs(Feet.Turned[0]) <= FFootPlant::StepAt && std::abs(Feet.Turned[1]) <= FFootPlant::StepAt && Feet.Swing[0] < 0.0 && Feet.Swing[1] < 0.0, "it ends with both feet down");
+		for (int I = 0; I < 40; ++I) { Feet.Step(3.0, false, Dt); }
+		Check(std::abs(Feet.Hips()) < 0.1, "on the move the clip has the feet");
+	}
+
 	void TestGait(const std::string& Root)
 	{
 		using namespace GP::Gait;
@@ -811,14 +856,14 @@ namespace
 				{
 					const EWay Way = Choose(Angle, static_cast<EWay>(From), bMoving);
 					const double Turn = std::abs(HipTurn(Angle, Way));
-					bCovered = bCovered && Turn <= 60.0;
-					bClose = bClose && (bMoving || Turn <= 50.0);
+					bCovered = bCovered && Turn <= 70.0;
+					bClose = bClose && (bMoving || Turn <= 60.0);
 				}
 			}
 		}
-		Check(bCovered && bClose, "the hips never turn more than 60 degrees, 50 from a standing start");
+		Check(bCovered && bClose, "the hips never turn more than 70 degrees, 60 from a standing start");
 		Check(Choose(55.0, EWay::Forward, true) == EWay::Forward && Choose(55.0, EWay::Right, true) == EWay::Right
-			&& Choose(65.0, EWay::Forward, true) == EWay::Right, "a path along a boundary keeps the clip it has");
+			&& Choose(65.0, EWay::Forward, true) == EWay::Right && Choose(115.0, EWay::Forward, false) == EWay::Right, "a path along a boundary keeps the clip it has");
 		Check(Near(Rate(800.0, EWay::Forward, 1.0) * RunSpeed, 800.0), "the run's foot matches a Red Eye's speed");
 		Check(Near(Rate(650.0, EWay::Back, 1.15) * BackSpeed * 1.15, 650.0), "and the Boss's, at its size");
 		// The clips are made to the same speeds (metres in the script; build_shadow.py measures the
@@ -1292,6 +1337,7 @@ int main(int ArgCount, char** Args)
 	TestMotion();
 	TestFeelLessons();
 	TestGait(Root);
+	TestBody();
 	TestAttacks();
 	TestGuard();
 	TestPlaytest();

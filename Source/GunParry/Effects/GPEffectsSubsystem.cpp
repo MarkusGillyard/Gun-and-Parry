@@ -106,6 +106,17 @@ void UGPEffectsSubsystem::Play(EGPEffect Effect, const FVector& Location, GP::EP
 	Spawn(Effect, Location, Color, Size, Fps, FrameCount);
 }
 
+void UGPEffectsSubsystem::PlayOn(EGPEffect Effect, const USceneComponent* On, FName Bone, const FVector& Location, GP::EPaletteColor Color, float Size, float Fps, int32 FrameCount)
+{
+	const int32 Index = Spawn(Effect, Location, Color, Size, Fps, FrameCount);
+	if (Index != INDEX_NONE && On)
+	{
+		Cards[Index].On = On;
+		Cards[Index].Bone = Bone;
+		Cards[Index].Offset = On->GetSocketTransform(Bone).InverseTransformPosition(Location);
+	}
+}
+
 int32 UGPEffectsSubsystem::Spawn(EGPEffect Effect, const FVector& Location, GP::EPaletteColor Color, float Size, float Fps, int32 FrameCount)
 {
 	if (Cards.Num() == 0 || Visuals.Num() != Cards.Num())
@@ -287,6 +298,10 @@ void UGPEffectsSubsystem::Tick(float DeltaTime)
 		const double Age = Now - C.Start;
 		FVector Motion = FVector::ZeroVector;
 		int32 Frame = static_cast<int32>(Age * C.Fps);
+		if (const USceneComponent* On = C.On.Get())
+		{
+			C.Location = On->GetSocketTransform(C.Bone).TransformPosition(C.Offset);
+		}
 		if (C.bStreak)
 		{
 			// Into the player: a point just below the centre of the view, easing in.

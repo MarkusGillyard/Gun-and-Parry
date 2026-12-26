@@ -16,6 +16,7 @@
 #include "GPCore/GPBindings.h"
 #include "GPCore/GPPalette.h"
 #include "GPCore/GPWaveTable.h"
+#include "Player/GPCharacter.h"
 #include "GPGameInstance.h"
 #include "HAL/FileManager.h"
 #include "Materials/Material.h"
@@ -203,6 +204,15 @@ bool FGPClipsAndSounds::RunTest(const FString& Parameters)
 	{
 		const FString Name = FString::Printf(TEXT("AN_Shadow_%s"), FGPShadowLook::ClipName(static_cast<EGPClip>(Index)));
 		TestNotNull(*Name, LoadObject<UAnimSequence>(nullptr, *FString::Printf(TEXT("/Game/GunParry/Characters/%s.%s"), *Name, *Name)));
+	}
+	for (const TCHAR* Hand : AGPCharacter::GetHandClipNames())
+	{
+		const FString Name = FString::Printf(TEXT("AN_Shadow_%s"), Hand);
+		TestNotNull(*Name, LoadObject<UAnimSequence>(nullptr, *FString::Printf(TEXT("/Game/GunParry/Characters/%s.%s"), *Name, *Name)));
+	}
+	for (const TCHAR* Name : {TEXT("SK_Shadow"), TEXT("SK_Shadow_Arms"), TEXT("SK_Shadow_Trunk")})
+	{
+		TestNotNull(Name, LoadObject<USkeletalMesh>(nullptr, *FString::Printf(TEXT("/Game/GunParry/Characters/%s.%s"), Name, Name)));
 	}
 	for (const TCHAR* Name : {TEXT("SM_Shot_Bolt"), TEXT("SM_Shot_Slug"), TEXT("SM_Shot_Fin")})
 	{

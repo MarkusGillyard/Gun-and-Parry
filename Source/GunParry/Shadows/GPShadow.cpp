@@ -34,6 +34,7 @@
 namespace
 {
 	constexpr float ShadowRiseDepth = 200.f;
+	constexpr float ShadowMeltAt = 0.42f;   // seconds after death: it is on the floor by then
 	constexpr float ShadowRiseTime = 1.f;   // section 9: 1 s of rising ink
 	constexpr double ShadowStuckSeconds = 2.0; // the stuck watchdog's window, out of sight
 	constexpr double ShadowStuckSecondsSeen = 6.0; // on screen: a pop is visible, so it waits longer
@@ -383,6 +384,11 @@ void AGPShadow::UpdateMovement(double Now, APawn* Player)
 void AGPShadow::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	if (bHeld && DeltaTime > 0.001f)
+	{
+		LastImpulseFrame = GFrameCounter; // out of a hit-stop everything moves off again at once: meant, for the motion check
+	}
+	bHeld = DeltaTime < 0.0001f;
 	if (State == EGPShadowState::Dead)
 	{
 		UpdateDeath(DeltaTime);
@@ -401,7 +407,7 @@ void AGPShadow::Tick(float DeltaTime)
 	if (PendingTwinShot >= 0.0 && Now >= PendingTwinShot)
 	{
 		FireShot(PendingTwinShot, Tuning->BossP1SlugSpeed, Tuning->BossP1Damage, 0.5f);
-		StartAction(EGPClip::Shoot, PendingTwinShot);
+		StartAction(EGPClip::ShootBoss, PendingTwinShot);
 		PendingTwinShot = -1.0;
 	}
 	if (bPlayerAlive && State != EGPShadowState::Staggered && State != EGPShadowState::Rising)
@@ -574,7 +580,8 @@ void AGPShadow::FinishWindUp(double EndTime)
 	const bool bBossLunge = Kind == EGPShadowKind::Boss && BossAttack == EGPBossAttack::Lunge;
 	// The strike: Red lunges, Green fires, the Boss does either.
 	StartAction(Kind == EGPShadowKind::RedEye ? EGPClip::LungeRed : bBossLunge ? EGPClip::LungeBoss
-		: Kind == EGPShadowKind::Boss && BossAttack == EGPBossAttack::Sweep ? EGPClip::SweepBoss : EGPClip::Shoot, EndTime);
+		: Kind == EGPShadowKind::Boss && BossAttack == EGPBossAttack::Sweep ? EGPClip::SweepBoss
+		: Kind == EGPShadowKind::Boss ? EGPClip::ShootBoss : EGPClip::Shoot, EndTime);
 	if (bHasSlot)
 	{
 		if (UGPDirectorSubsystem* Director = GetWorld()->GetSubsystem<UGPDirectorSubsystem>())
@@ -745,6 +752,8 @@ void AGPShadow::Flinch(float Duration)
 	}
 	const double Now = GetWorld()->GetTimeSeconds();
 	FlinchEnd = FMath::Max(FlinchEnd, Now + Duration);
+	Look.Jolt(6.f, 0.f); // the clap pushes everyone back on their heels
+	LastImpulseFrame = GFrameCounter;
 	if (State == EGPShadowState::WindingUp)
 	{
 		// The thunderclap cancels a wind-up that has not fired (section 7).
@@ -855,7 +864,9 @@ void AGPShadow::OnDied(AActor* Killer)
 	Look.Jolt(bHeavy ? 26.f : 18.f, Side * (bHeavy ? 14.f : 9.f));
 	LastImpulseFrame = GFrameCounter;
 	bDeathPooled = false;
-	Look.Restart(EGPClip::Death, false);
+	// Three ways to fall: thrown off its feet by the Hand Cannon, else over backwards or folding at the knees, in
+	// turn (its own attack count, not chance: a run replays the same).
+	Look.Restart(bHeavy ? EGPClip::DeathThrown : (AttackSeed + static_cast<uint32>(LastHitAmount)) % 2 == 0 ? EGPClip::Death : EGPClip::DeathFold, false);
 	SetLifeSpan(0.8f);
 }
 
@@ -865,12 +876,12 @@ void AGPShadow::UpdateDeath(float DeltaTime)
 	// Thrown back fast, slowing as it goes (the first quarter second).
 	const float Out = 1.f - FMath::Square(1.f - FMath::Clamp(Since / 0.25f, 0.f, 1.f));
 	SetActorLocation(DeathStart + DeathDirection * (DeathSlide * Out));
-	// From 0.3 s it melts: spreads and flattens into ink, sinking so it never floats.
-	const float Melt = FMath::Clamp((Since - 0.3f) / 0.45f, 0.f, 1.f);
+	// Down by 0.4 s, it melts: spreads and flattens into ink, sinking so it never floats.
+	const float Melt = FMath::Clamp((Since - ShadowMeltAt) / 0.36f, 0.f, 1.f);
 	Look.Body->SetRelativeScale3D(FVector(1.f + 0.25f * Melt, 1.f + 0.25f * Melt, 1.f - 0.85f * Melt * Melt));
 	Look.SetPose(0.f, 0.f, 30.f * Melt, DeltaTime);
 	Look.ShadeFloor(1.f - Melt * Melt);
-	if (!bDeathPooled && Since >= 0.3f)
+	if (!bDeathPooled && Since >= ShadowMeltAt)
 	{
 		// A second, smaller splash low down as the body gives way. Effect cards face the camera, so
 		// close by it would stand up in front of the player like a wall of ink: skipped within
@@ -933,7 +944,7 @@ void AGPShadow::UpdateLook(double Now, float DeltaTime)
 	// One clip at a time, chosen from the state, crossfaded (FGPShadowLook, Tools/blender/shadow_anim.py).
 	// Posture on top: Red Eyes hunch a little; Green Eyes turn side-on while they aim.
 	const bool bAiming = State == EGPShadowState::WindingUp || Now < ActionUntil;
-	const float Hunch = Kind == EGPShadowKind::RedEye ? 12.f : 0.f; // in the spine: the shoulders come down over the feet
+	const float Hunch = Kind == EGPShadowKind::RedEye ? 5.f : 0.f; // in the spine, on top of what it performs
 	const float Side = Kind == EGPShadowKind::GreenEye && bAiming ? 25.f : 0.f;
 	const float Speed = GetVelocity().Size2D();
 	// They always face the player, so the legs go their own way: forward, back or sideways.
@@ -945,7 +956,12 @@ void AGPShadow::UpdateLook(double Now, float DeltaTime)
 	}
 	else if (State == EGPShadowState::Staggered)
 	{
-		Look.Play(EGPClip::Stagger, false);
+		// The whole of it, however long this one reels.
+		Look.Play(EGPClip::Stagger, false, Look.GetLength(EGPClip::Stagger) / FMath::Max(0.1f, static_cast<float>(StateEnd - StateStart)));
+	}
+	else if (State == EGPShadowState::Rising)
+	{
+		Look.Play(EGPClip::Rise, false, Look.GetLength(EGPClip::Rise) / static_cast<float>(ShadowRiseTime));
 	}
 	else if (State == EGPShadowState::Transition)
 	{
@@ -961,21 +977,27 @@ void AGPShadow::UpdateLook(double Now, float DeltaTime)
 	{
 		Look.Play(EGPClip::GuardBoss, false);
 	}
+	else if (Now < FlinchEnd && Speed <= 60.f)
+	{
+		Look.Play(EGPClip::Hurt, false);
+	}
 	else if (Now < ActionUntil)
 	{
 		Look.Play(ActionClip, false, 1.f, ActionClip == EGPClip::Point ? 1.f : 0.f);
 	}
 	else
 	{
-		if (State != EGPShadowState::Rising && Speed > 60.f)
+		if (Speed > 60.f)
 		{
 			Look.PlayTravel(Velocity, false, Size);
 		}
 		else
 		{
-			Look.Play(EGPClip::Idle, true);
+			Look.Play(Kind == EGPShadowKind::Boss ? EGPClip::IdleBoss : EGPClip::Idle, true);
 		}
 	}
+	const bool bOnFeet = !GetCharacterMovement()->IsFalling() && (Speed <= 60.f || FGPShadowLook::IsTravel(Look.Current)) && State != EGPShadowState::Rising;
+	Look.Carry(Velocity, static_cast<float>(GetActorRotation().Yaw), bOnFeet, DeltaTime, Size);
 	Look.SetPose(Hunch, Side, RiseLower, DeltaTime);
 	Look.ShadeFloor(1.f - FMath::Clamp(RiseLower / 120.f, 0.f, 1.f));
 }
