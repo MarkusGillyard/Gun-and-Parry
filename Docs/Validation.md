@@ -861,3 +861,25 @@ Editor build, 1600 x 900 unless noted; every fight is a bot's.
 
 **Needs a person:** all of the sound (nobody has heard it), whether the arc helps or distracts, and whether the
 wider view in Rage is comfortable.
+
+## The hall in the Bleak (2026-12-26, branch `hall-of-the-round`, not released)
+
+Editor build except the two package rows; every fight is a bot's. Every row is the final hall. Before and after: `Docs/Evidence/Hall/`. Pictures and logs: `evidence/hall-20261225/` on the storage drive.
+
+| Check | How | Result |
+|---|---|---|
+| Closed and connected | `Tools/blender/make_undercroft.sh 64`, which ends in `check` | From 1,818 places, 472,680 directions: 0 see out of the hall; 0 pieces touch nothing. |
+| Rules, engine tests | `Tools/ue.sh run_tests` | 446 checks, 0 failed; 13 of 13 pass. |
+| Frame rate, 1920 x 1080 | wave 5, play bot, 24 s, cap 165 | 3,631 frames, slowest 6.07 ms; GPU median 4.32 ms, p99 5.80 ms. |
+| Frame rate, 3440 x 1440 | the same, 16 s | median 8.70 ms (about 115 frames a second), p99 10.31 ms, slowest 12.22 ms. |
+| Motion | the same fight | 0 pops for hands and Shadows. |
+| Paths | the same fights | Shadows reached and fought the bot in both; collision and navigation are the old greybox, unchanged. |
+| Five colors, test map | `check_colors.py` on `L_ColorProof` | 45 of 45 swatches, 0 off-palette pixels of 2,073,600. |
+| Menus | captures of Extras, Credits and The Bleak; the title and Stats one build earlier | Read clearly; each looks at its corner of the new hall. |
+| Shipping package | `package_linux Shipping` from `f485404`, 298 MB unpacked; two 28 s fights from wave 5, empty home folder, 1920 x 1080, cap 120 | Exit 0, both reached wave 7. Slowest frame 10.81 ms on the first launch, 8.34 ms on the second. Memory about 1,600 MB, against 1,528 MB in 0.15.2. |
+| Replay | the package, 4 retries, 15 s apart | 10 waves compared, 0 differ. |
+
+An earlier package run had one frame over 100 ms while it saved a screenshot; without one there were none.
+Not a release: no archive was made, and only one computer has run it.
+
+**Needs a person:** the mood, the brightness, whether a Shadow is ever lost against the stone, and The Bleak's text.

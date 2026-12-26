@@ -170,7 +170,12 @@ void AGPHUD::DrawMenu()
 		const float NameStep = FMath::Min(59.f * S, (Y - 24.f * S - LineY - Rest) / FMath::Max(1, Names));
 		for (const FGPPageLine& Line : Controller->GetPageLines())
 		{
-			if (Line.Right.IsEmpty())
+			if (Screen == EGPScreen::Lore)
+			{
+				Type(Line.Left, X, LineY, 22.f * S, GPHud::Chalk, EFace::Sans, 0.f, 10.f);
+				LineY += (Line.Left.IsEmpty() ? 24.f : 39.f) * S;
+			}
+			else if (Line.Right.IsEmpty())
 			{
 				LineY += Line.bDim ? 0.f : 16.f * S;
 				Type(Line.Left, X, LineY, (Line.bDim ? 14.f : 19.f) * S, Line.bDim ? GPHud::Grey : GPHud::Pale, EFace::Sans, 0.f, Line.bDim ? 20.f : 120.f);

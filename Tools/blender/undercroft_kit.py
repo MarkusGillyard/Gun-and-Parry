@@ -5,8 +5,8 @@
 # Y right, Z up (left-handed), so numbers match Tools/editor/build_game.py. export() converts.
 #
 # Every stone knows its own size: each face carries where a pixel is within its block and how big the
-# block is, so the stone material (Tools/editor/shaders/Stone.hlsl) can draw a wobbly ink line around
-# every block, crack some of them and shade their lower edges, with no textures. Per face:
+# block is, so the stone material (Tools/editor/shaders/Surface.hlsl) can cut a joint round every block,
+# wear its edges, crack some and give each its own piece of the photographed rock. Per face:
 #   UV0  position in the block, metres      UV1  the block's size, metres
 #   UV2  tone (share of chalk), seed        UV3  wear 0-1, style
 import math
@@ -65,30 +65,67 @@ class Mesh:
     def triangles(self):
         return sum(len(f) - 2 for f in self.faces)
 
-    def export(self, folder):
-        v = np.array(self.verts) * np.array((0.01, -0.01, 0.01))
-        mesh = bpy.data.meshes.new(self.name)
-        mesh.from_pydata(v.tolist(), [], self.faces)
-        for index, data in enumerate(self.uv):
-            layer = mesh.uv_layers.new(name=f"UV{index}")
-            flat = np.array(data, dtype=np.float32)
-            flat[:, 1] = 1.0 - flat[:, 1]  # Unreal turns V over on import
-            layer.data.foreach_set("uv", flat.ravel())
-        mesh.update()
-        n = np.array(self.normals) * np.array((1, -1, 1))
-        mesh.normals_split_custom_set(n.tolist())
-        ob = bpy.data.objects.new(self.name, mesh)
-        bpy.context.scene.collection.objects.link(ob)
-        bpy.ops.object.select_all(action="DESELECT")
-        ob.select_set(True)
-        bpy.context.view_layer.objects.active = ob
-        path = f"{folder}/{self.name}.fbx"
-        bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types={"MESH"}, apply_unit_scale=True,
-                                 apply_scale_options="FBX_SCALE_NONE", global_scale=1.0, axis_forward="-Y", axis_up="Z",
-                                 bake_space_transform=False, use_mesh_modifiers=False, mesh_smooth_type="OFF",
-                                 use_tspace=False, path_mode="STRIP", embed_textures=False, colors_type="NONE", bake_anim=False)
-        bpy.data.objects.remove(ob)
-        return path
+    def arrays(self, longest=0.0):
+        """Everything as arrays, in game space. longest > 0 splits four-sided faces until no edge is longer
+        (cm), so the light on a wall or a floor has somewhere to change."""
+        v, n = np.array(self.verts, float).reshape(-1, 3), np.array(self.normals, float).reshape(-1, 3)
+        uv = np.concatenate([np.array(c, float).reshape(-1, 2) for c in self.uv], axis=1)
+        if longest <= 0:
+            return v, n, uv, self.faces
+        data = np.concatenate([v, n, uv], axis=1)
+        out, faces, count = [], [], 0
+        for face in self.faces:
+            c = data[face]
+            if len(face) == 4:
+                e = np.linalg.norm(c[[1, 2, 3, 0], :3] - c[:, :3], axis=1)
+                i, j = max(1, math.ceil(max(e[0], e[2]) / longest - 0.2)), max(1, math.ceil(max(e[1], e[3]) / longest - 0.2))
+                if i * j > 1:
+                    s, t = np.meshgrid(np.linspace(0, 1, i + 1), np.linspace(0, 1, j + 1), indexing="ij")
+                    s, t = s.ravel()[:, None], t.ravel()[:, None]
+                    out.append((c[0] * (1 - s) + c[1] * s) * (1 - t) + (c[3] * (1 - s) + c[2] * s) * t)
+                    for x in range(i):
+                        for y in range(j):
+                            o = count + x * (j + 1) + y
+                            faces.append([o, o + j + 1, o + j + 2, o + 1])
+                    count += (i + 1) * (j + 1)
+                    continue
+            # Anything else is cut into triangles, and those into four, until they are small enough.
+            todo = [c] if len(c) == 3 or np.linalg.norm(c[:, None, :3] - c[None, :, :3], axis=2).max() <= longest * 1.3 else [c[[0, k, k + 1]] for k in range(1, len(c) - 1)]
+            while todo:
+                t = todo.pop()
+                if len(t) == 3 and np.linalg.norm(t[[1, 2, 0], :3] - t[:, :3], axis=1).max() > longest * 1.3:
+                    a, b, d = (t[0] + t[1]) / 2, (t[1] + t[2]) / 2, (t[2] + t[0]) / 2
+                    todo += [np.stack(q) for q in ((t[0], a, d), (a, t[1], b), (d, b, t[2]), (a, b, d))]
+                    continue
+                out.append(t)
+                faces.append(list(range(count, count + len(t))))
+                count += len(t)
+        data = np.concatenate(out)
+        return data[:, :3], data[:, 3:6], data[:, 6:], faces
+
+
+def write_fbx(path, name, v, n, uv, faces):
+    """uv is (vertices, 2 x channels). Game space in, FBX out."""
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata((v * np.array((0.01, -0.01, 0.01))).tolist(), [], faces)
+    loops = np.concatenate([np.asarray(f) for f in faces])
+    for index in range(uv.shape[1] // 2):
+        layer = mesh.uv_layers.new(name=f"UV{index}")
+        flat = uv[loops][:, index * 2:index * 2 + 2].astype(np.float32)
+        flat[:, 1] = 1.0 - flat[:, 1]  # Unreal turns V over on import
+        layer.data.foreach_set("uv", flat.ravel())
+    mesh.update()
+    mesh.normals_split_custom_set((n[loops] * np.array((1, -1, 1))).tolist())
+    ob = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(ob)
+    bpy.ops.object.select_all(action="DESELECT")
+    ob.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types={"MESH"}, apply_unit_scale=True,
+                             apply_scale_options="FBX_SCALE_NONE", global_scale=1.0, axis_forward="-Y", axis_up="Z",
+                             bake_space_transform=False, use_mesh_modifiers=False, mesh_smooth_type="OFF",
+                             use_tspace=False, path_mode="STRIP", embed_textures=False, colors_type="NONE", bake_anim=False)
+    bpy.data.objects.remove(ob)
 
 
 class Frame:
@@ -279,7 +316,7 @@ def arch_face(m, f, arch, rng, top, out=5.0, tone=1.0, stones=11, back=-0.6, bac
             m.face(p, f.n, [(u0, 0), (u1, 0), (u1, h), (u0, h)], (w, h), t, seed, wear)
             # The ring's outer edge, back to the wall.
             q = [p[3], p[2], f.at(outer[i + 1][0], outer[i + 1][1], back), f.at(outer[i][0], outer[i][1], back)]
-            m.face(q, f.u * outer[i][2] + f.v * outer[i][3], [(u0, 0), (u1, 0), (u1, 0.06), (u0, 0.06)], (FAR, FAR), t, seed, 0, INK)
+            m.face(q, f.u * outer[i][2] + f.v * outer[i][3], [(u0, 0), (u1, 0), (u1, 0.06), (u0, 0.06)], (FAR, FAR), t, seed, 0)
 
 
 def arch_soffit(m, f, arch, d0, d1, rng, stones=11, tone=1.0, jambs=True, course=46.0):
@@ -363,10 +400,17 @@ def rib(m, path, side, width, depth, rng, tone=1.0, stone=58.0):
     """A moulded rib swept along a path; `side` is the horizontal direction across it."""
     shape = [(-0.5, 0.0), (-0.5, 0.45), (-0.2, 1.0), (0.2, 1.0), (0.5, 0.45), (0.5, 0.0)]
     path = [np.asarray(p, float) for p in path]
+    steps = [float(np.linalg.norm(b - a)) for a, b in zip(path, path[1:])]
+    # Whole stones: each is as many steps as come closest to the wanted length.
+    which, lengths, total = [], [0.0], 0.0
+    for s in steps:
+        if lengths[-1] > 0 and lengths[-1] + s / 2 > stone:
+            lengths.append(0.0)
+        which.append(len(lengths) - 1)
+        lengths[-1] += s
     seed, run = rng.random(), 0.0
     for i in range(len(path) - 1):
-        a, b = path[i], path[i + 1]
-        step = float(np.linalg.norm(b - a))
+        a, b, step = path[i], path[i + 1], steps[i]
         if step < 1e-3:
             continue
         ta = unit(path[min(i + 1, len(path) - 1)] - path[max(0, i - 1)])
@@ -375,9 +419,9 @@ def rib(m, path, side, width, depth, rng, tone=1.0, stone=58.0):
         da, db = (da if da[2] <= 0 else -da), (db if db[2] <= 0 else -db)
         if abs(ta[2]) > 0.999:
             da = db
-        if run >= stone:
+        if i and which[i] != which[i - 1]:
             seed, run = rng.random(), 0.0
-        length = max(stone, step) / 100.0
+        length = lengths[which[i]] / 100.0
         for (s0, d0), (s1, d1) in zip(shape, shape[1:]):
             p = [a + side * s0 * width + da * d0 * depth, b + side * s0 * width + db * d0 * depth,
                  b + side * s1 * width + db * d1 * depth, a + side * s1 * width + da * d1 * depth]
@@ -419,11 +463,20 @@ def chain(m, x, y, z0, z1, rng, link=15.0, tone=0.8, thick=1.5):
 
 
 def ink_arch(m, f, c, half, z0, z1, out=0.5, tone=1.0):
-    """A small pointed opening drawn in ink: tracery too fine to cut for real."""
-    spring = z0 + (z1 - z0) * 0.55
-    pts = [f.at(c - half, z0, out), f.at(c + half, z0, out)]
-    pts += [f.at(c - x, spring + z, out) for x, z in arch_points(half, z1 - spring, 8, 0.6)]
-    m.face(pts, f.n, [(5, 5)] * len(pts), (FAR, FAR), tone, 0.5, 0, INK)
+    """A small blind arch: a moulded surround standing proud of the face, with darker stone inside it."""
+    rise = 0.45 * (z1 - z0)
+    line = [(c - half, z0)] + [(c + x, z1 - rise + z) for x, z in arch_points(half, rise, 10, 0.6)] + [(c + half, z0)]
+    edge = min(4.0, half * 0.24)
+    inner = [(c + (x - c) * (half - edge) / half, z0 + (z - z0) * (z1 - z0 - edge) / (z1 - z0)) for x, z in line]
+    face, back = out + 2.4, out
+    m.face([f.at(x, z, back) for x, z in inner], f.n, [(x / 100 + 5, z / 100 + 5) for x, z in inner], (FAR, FAR), 0.3 * tone, 0.4, 0.2)
+    for i in range(len(line) - 1):
+        a, b, p, q = line[i], line[i + 1], inner[i + 1], inner[i]
+        mid = f.u * ((a[0] + b[0]) / 2 - c) + f.v * ((a[1] + b[1]) / 2 - (z0 + z1) / 2)
+        uv = [(5, 5), (5.1, 5), (5.1, 5.04), (5, 5.04)]
+        m.face([f.at(*a, face), f.at(*b, face), f.at(*p, face), f.at(*q, face)], f.n, uv, (FAR, FAR), tone, 0.5, 0.2)
+        m.face([f.at(*q, face), f.at(*p, face), f.at(*p, back), f.at(*q, back)], -unit(mid), uv, (FAR, FAR), tone, 0.5, 0.2)
+        m.face([f.at(*a, face), f.at(*b, face), f.at(*b, back - 1), f.at(*a, back - 1)], unit(mid), uv, (FAR, FAR), tone, 0.5, 0.2)
 
 
 def solid(m, verts, polys, normals, place, turn, scale, tone=1.0, style=CARVED):

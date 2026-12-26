@@ -79,6 +79,10 @@ const UDataTable* UGPGameInstance::GetWaveTable() const { return WaveTable.LoadS
 UMaterialParameterCollection* UGPGameInstance::GetPalette() const { return PaletteCollection.LoadSynchronous(); }
 UMaterialInterface* UGPGameInstance::GetSnapMaterial() const { return SnapMaterial.LoadSynchronous(); }
 
+UMaterialInterface* UGPGameInstance::GetGradeMaterial() const { return GradeMaterial.LoadSynchronous(); }
+
+bool UGPGameInstance::IsFiveColorMap(const FString& MapName) const { return FiveColorMaps.Contains(MapName); }
+
 UMaterialInterface* UGPGameInstance::GetOutlineMaterial(bool bDepthOnly) const
 {
 	return bDepthOnly ? OutlineDepthOnlyMaterial.LoadSynchronous() : OutlineMaterial.LoadSynchronous();

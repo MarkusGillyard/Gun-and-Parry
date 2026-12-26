@@ -292,6 +292,7 @@ void AGPHUD::DrawHUD()
 		case EGPScreen::Leaderboard:
 		case EGPScreen::Stats:
 		case EGPScreen::Credits:
+		case EGPScreen::Lore:
 			DrawMenu();
 			break;
 		case EGPScreen::Playing:
