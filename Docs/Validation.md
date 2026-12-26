@@ -864,7 +864,7 @@ wider view in Rage is comfortable.
 
 ## The hall in the Bleak (2026-12-26, branch `hall-of-the-round`, not released)
 
-Editor build; every fight is a bot's. The engine tests ran just before the last small vault fix (hidden lids above the ceiling); every other row is the final hall. Pictures and logs: `evidence/hall-20261225/` on the storage drive.
+Editor build; every fight is a bot's. Every row is the final hall. Before and after: `Docs/Evidence/Hall/`. Pictures and logs: `evidence/hall-20261225/` on the storage drive.
 
 | Check | How | Result |
 |---|---|---|
