@@ -8,6 +8,24 @@ repository.
 
 ## Next version (not released yet)
 
+### Weight
+
+- **You have a body.** Look down and it is there: chest, hips and legs that run, sidestep, back away, jump and land
+  with you, in step with your footsteps.
+- **Your arms do everything on purpose.** Eighteen actions, each from the shoulder: ready, running, firing, the Hand
+  Cannons, the empty click, reloading, guarding, parrying, being hit, leaping, falling, landing, turning on Rage, dying.
+  They used to be a hand held in front of the camera.
+- **The Finger Gun points.** You see the finger, not only the thumb, and the flash sits on its tip while the arm is
+  thrown up.
+- **Starting, stopping and landing take effort.** The body leans into a start, rocks back on a stop and sinks when it
+  lands; the view follows a little (Camera Kick in Settings turns that off).
+- **Every Shadow moves like a person.** Their runs, blows, stances, staggers and falls are made from recorded human
+  performances. Red Eyes throw their whole body into a blow, a shot runs down a Green Eye to its feet, and the Boss
+  has its own stance and its own shot. There are three ways to die instead of one.
+- **Feet stay where they are put.** A Shadow that turns on the spot steps round.
+- **Every movement is smoother.** The engine had been storing the animation too coarsely, up to a centimetre off.
+- Damage, health, speeds, the parry window and every warning's length are unchanged.
+
 ### The hall in the Bleak
 
 - **The Undercroft is rebuilt.** Real stone, vaulted ceilings, fire, moonlight, carpets, banners, books and old

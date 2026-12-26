@@ -52,6 +52,7 @@ void UGPMotionProbe::Initialize(FSubsystemCollectionBase& Collection)
 	FParse::Value(Cmd, TEXT("-GPMotion="), ReportPath);
 	FParse::Value(Cmd, TEXT("-GPFrames="), FramesDir);
 	FParse::Value(Cmd, TEXT("-GPFramesAt="), FramesAt);
+	FParse::Value(Cmd, TEXT("-GPFramesGameAt="), FramesGameAt);
 	FParse::Value(Cmd, TEXT("-GPFramesCount="), FramesWanted);
 	bActive = !ReportPath.IsEmpty() || !FramesDir.IsEmpty();
 	RightTip.Name = TEXT("right fingertip");
@@ -100,6 +101,12 @@ void UGPMotionProbe::Tick(float DeltaTime)
 	const double GameDt = GameNow - LastGame;
 	LastReal = RealNow;
 	LastGame = GameNow;
+	if (!FramesDir.IsEmpty() && !bFramePending && FramesSaved < FramesWanted && (FramesGameAt >= 0.0 ? GameNow >= FramesGameAt : RealNow - StartReal >= FramesAt))
+	{
+		bFramePending = true;
+		FrameHandle = UGameViewportClient::OnScreenshotCaptured().AddUObject(this, &UGPMotionProbe::OnFrame);
+		FScreenshotRequest::RequestScreenshot(false);
+	}
 	// The first seconds load and settle; judge only the game itself.
 	if (RealNow - StartReal < 3.0)
 	{
@@ -117,12 +124,6 @@ void UGPMotionProbe::Tick(float DeltaTime)
 			}
 		}
 		SampleShadows(*World, GameDt);
-	}
-	if (!FramesDir.IsEmpty() && !bFramePending && FramesSaved < FramesWanted && RealNow - StartReal >= FramesAt)
-	{
-		bFramePending = true;
-		FrameHandle = UGameViewportClient::OnScreenshotCaptured().AddUObject(this, &UGPMotionProbe::OnFrame);
-		FScreenshotRequest::RequestScreenshot(false);
 	}
 }
 

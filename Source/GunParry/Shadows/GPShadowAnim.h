@@ -31,6 +31,10 @@ struct FGPPosture
 {
 	float SpineLean = 0.f; // degrees forward, shared by the three spine bones
 	float BodyTurn = 0.f;  // degrees the body component is turned; the legs undo it while travelling
+	float Sink = 0.f;      // centimetres the hips drop with the feet where they are: the knees give
+	float HipTurn = 0.f;   // degrees the hips stay behind a body that turns on the spot
+	float FootTurn[2] = {0.f, 0.f}; // the same for each foot, left and right (GPCore/GPBody.h)
+	float FootRaise[2] = {0.f, 0.f}; // centimetres off the ground as it steps round
 };
 
 /** Evaluates the layers on the animation thread: each newer clip blended over the older ones. */
@@ -69,6 +73,8 @@ public:
 	/** The way the body is really going, degrees from its facing: the hips of travelling clips follow. */
 	void SetTravel(float Degrees);
 	void SetPosture(const FGPPosture& InPosture);
+	/** Puts every travelling clip at this point of its loop (0..1), so the feet land with the player's own steps. */
+	void SyncTravel(double Phase);
 	/** Changes the rate of the clip on top. */
 	void SetRate(float Rate);
 	/** How far through its length the clip on top is (0..1), or -1 with nothing playing. */

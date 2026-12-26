@@ -677,7 +677,7 @@ What still separates it from a big-budget game, in order:
 3. **The music** is composed for the game but played by a small General MIDI soundfont. Better
    sampled instruments would be heard at once. (Done in 0.14.0, below.)
 4. **The animation** is keyframed in code. It is clean now, but a hand animator or motion capture
-   would give it more weight and character.
+   would give it more weight and character. (Made from recorded performances since 2026-12-26, below.)
 5. **Scale:** one arena and three kinds of enemy. That is the game's chosen size, not a fault.
 
 Release: `GunParry-0.13.0-linux-x86_64` from `813fe92`, folder
@@ -904,3 +904,25 @@ Editor build except the package row; every fight is a bot's. Pictures: `Docs/Evi
 Not photographed: the Boss from close by (it wears the same body and skin) and Green Eyes from close by.
 
 **Needs a person:** whether the Shadows are black enough and never lost in a dark corner, and whether the azure veins read as well in a fight as the blue arm did.
+
+## Weight (2026-12-26, branch `weight`, not released)
+
+Markus, after playing: the character felt like "a floating gun with no real weight". Editor build except the package
+row; every fight is a bot's. Pictures: `Docs/Evidence/Weight/`. Logs: `evidence/weight-20261226/` on the storage drive.
+
+| Check | How | Result |
+|---|---|---|
+| Rules, engine tests | `Tools/ue.sh run_tests` | 456 checks, 0 failed; 14 of 14 pass. New: the body's lean, sink and foot planting (`GPBody.h`), and that every arm clip and body mesh exists. |
+| The clips | `build_shadow.py` | Every travelling clip plants its feet at exactly the speed the game moves at (650, 440, 600 and 950 cm/s), straying 0. |
+| Clips as the game stores them | source against compressed, 58 clips, every frame, seven joints | Before: up to 1.09 cm off, in 1 cm steps. After: at most 0.01 cm. |
+| Pops | `-GPMotion=`: wave 3 (25 s), the Boss's wave (25 s), every player action in Rage (18 s) | 0 for hands and Shadows in all three. The first tries had 4 to 9, and led to the row above. |
+| Sliding feet | the same | Red Eyes 13 to 14%, Green Eyes 21 to 26%, the Boss 32 to 53% (it travelled under 2 s). In a run 7 to 9%; setting off is still about 100% for its first 0.2 s. |
+| Frame rate, 1920 x 1080 | wave 5, play bot, 24 s, cap 165 | 3,631 frames, slowest 6.08 ms; GPU median 4.36 ms, p99 5.67 ms (4.29 and 5.92 before). |
+| Frame rate, 3440 x 1440 | the same, 20 s | median 8.74 ms (about 114 frames a second), p99 10.03 ms, slowest 12.03 ms. |
+| Replay | play bot, 3 retries, 15 s apart | 7 waves compared, 0 differ. |
+| Colors | `check_colors.py` on `L_ColorProof`, and `--signals` with `-GPNatural` | 45 of 45, 0 off-palette pixels; 9 of 9. |
+| Sources | `get_mocap.py` into an empty folder | 6 files, 14.0 MB, every checksum matches. |
+| Shipping package | PACKAGE_ROW |
+
+**Needs a person:** whether it feels heavy or only slow; whether the view's lean and dip are comfortable; whether heads
+that move more are still fair to aim at; whether the arms cover too much.

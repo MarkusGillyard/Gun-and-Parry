@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GPCore/GPBody.h"
 #include "GPCore/GPFeel.h"
 #include "GPCore/GPGait.h"
 #include "GPCore/GPPalette.h"
@@ -14,7 +15,7 @@ class USceneComponent;
 class USkeletalMeshComponent;
 class UStaticMeshComponent;
 
-/** The Shadow's animation clips (Tools/blender/shadow_anim.py), in the order of their assets. */
+/** The Shadow's animation clips (Tools/blender/shadow_clips.py), in the order of their assets. */
 enum class EGPClip : uint8
 {
 	Idle,
@@ -47,6 +48,16 @@ enum class EGPClip : uint8
 	WindUpBossSweep,
 	SweepBoss,
 	GuardBoss,
+	IdleBoss,
+	Rise,
+	ShootBoss,
+	DeathFold,
+	DeathThrown,
+	Land,
+	LongRun,
+	LongBack,
+	LongLeft,
+	LongRight,
 	Count
 };
 
@@ -88,6 +99,12 @@ struct FGPShadowLook
 	GP::Feel::FSpring Twist;
 	GP::Feel::FSpring KickLean;
 	GP::Feel::FSpring KickTwist;
+	// Weight: leaning into starts and stops, knees that give, feet that stay planted (GPCore/GPBody.h).
+	GP::Body::FMomentum Momentum;
+	GP::Body::FFootPlant Feet;
+	float LastYaw = 0.f;
+	bool bHaveYaw = false;
+	bool bLongStride = false; // the player's legs: the Long clips
 
 	/** Creates the parts as default subobjects of Owner under Parent (a capsule of half-height 92). */
 	static FGPShadowLook Create(AActor* Owner, USceneComponent* Parent, const TCHAR* Prefix, bool bHeadCollider);
@@ -107,6 +124,14 @@ struct FGPShadowLook
 	 * keeps the stride.
 	 */
 	void PlayTravel(const FVector& Velocity, bool bAiming, float Scale);
+	/**
+	 * The body's weight, once a frame before SetPose: Velocity in the actor's own space (cm/s) and Yaw, the way
+	 * the actor faces. bOnFeet: on the ground in a clip that stands or runs; a clip that throws itself forward
+	 * (a lunge) has its own lean and its own feet. Scale is the actor's size.
+	 */
+	void Carry(const FVector& Velocity, float Yaw, bool bOnFeet, float Dt, float Scale);
+	/** The knees give by about this much (cm): a landing, a heavy hit. */
+	void Give(float Centimetres);
 	/** Restarts the clip even if it is playing (a second shot, a second stagger). */
 	void Restart(EGPClip Clip, bool bLoop, float Rate = 1.f, float StartPhase = 0.f);
 	/** How far through the clip on top (0..1), or -1. */

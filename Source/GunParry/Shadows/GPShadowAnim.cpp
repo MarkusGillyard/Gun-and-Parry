@@ -6,6 +6,7 @@
 #include "AnimationRuntime.h"
 #include "Animation/AnimNodeBase.h"
 #include "GPCore/GPGait.h"
+#include "TwoBoneIK.h"
 
 namespace
 {
@@ -77,6 +78,71 @@ namespace
 		}
 	}
 
+	/** A bone in the mesh's space. */
+	FTransform AnimMeshTransform(const FCompactPose& Pose, FCompactPoseBoneIndex Bone)
+	{
+		FTransform Whole = FTransform::Identity;
+		for (; Bone.IsValid(); Bone = Pose.GetParentBoneIndex(Bone))
+		{
+			Whole = Whole * Pose[Bone];
+		}
+		return Whole;
+	}
+
+	/**
+	 * The hips drop and turn while the feet stay where they are: each leg is bent to reach its foot again.
+	 * This is the weight in a landing, a stop, a hit, and in turning on the spot.
+	 */
+	void AnimStand(FCompactPose& Pose, const FGPPosture& Posture)
+	{
+		const bool bTurned = FMath::Abs(Posture.FootTurn[0]) + FMath::Abs(Posture.FootTurn[1]) + Posture.FootRaise[0] + Posture.FootRaise[1] > 0.1f;
+		if (Posture.Sink < 0.05f && !bTurned)
+		{
+			return;
+		}
+		static const FName Legs[2][3] = {{TEXT("thigh_l"), TEXT("calf_l"), TEXT("foot_l")}, {TEXT("thigh_r"), TEXT("calf_r"), TEXT("foot_r")}};
+		const FCompactPoseBoneIndex Pelvis = AnimBone(Pose.GetBoneContainer(), TEXT("pelvis"));
+		FCompactPoseBoneIndex Bones[2][3] = {{Pelvis, Pelvis, Pelvis}, {Pelvis, Pelvis, Pelvis}};
+		FTransform Foot[2];
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			for (int32 Joint = 0; Joint < 3; ++Joint)
+			{
+				Bones[Side][Joint] = AnimBone(Pose.GetBoneContainer(), Legs[Side][Joint]);
+				if (!Bones[Side][Joint].IsValid())
+				{
+					return;
+				}
+			}
+			const FQuat Turn = FRotator(0.f, Posture.FootTurn[Side], 0.f).Quaternion();
+			Foot[Side] = AnimMeshTransform(Pose, Bones[Side][2]) * FTransform(Turn, FVector(0.f, 0.f, Posture.FootRaise[Side]));
+		}
+		AnimPosture(Pose, Posture.HipTurn, 0.f);
+		const FTransform Above = AnimMeshTransform(Pose, Pose.GetParentBoneIndex(Pelvis));
+		FTransform Hips = Pose[Pelvis] * Above;
+		Hips.AddToTranslation(FVector(0.f, 0.f, -Posture.Sink));
+		Pose[Pelvis] = Hips.GetRelativeTransform(Above);
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			FTransform Thigh = Pose[Bones[Side][0]] * Hips;
+			FTransform Calf = Pose[Bones[Side][1]] * Thigh;
+			FTransform End = Pose[Bones[Side][2]] * Calf;
+			// The knee keeps to the plane it is in, a little ahead of a straight leg's.
+			const FVector Middle = (Thigh.GetLocation() + End.GetLocation()) * 0.5;
+			const FVector Knee = Calf.GetLocation() + (Calf.GetLocation() - Middle) * 2.0 + FRotator(0.f, (Posture.HipTurn + Posture.FootTurn[Side]) * 0.5f, 0.f).RotateVector(FVector(0.f, 12.f, 0.f));
+			AnimationCore::SolveTwoBoneIK(Thigh, Calf, End, Knee, Foot[Side].GetLocation(), false, 1.0, 1.0);
+			End.SetRotation(Foot[Side].GetRotation());
+			Pose[Bones[Side][0]] = Thigh.GetRelativeTransform(Hips);
+			Pose[Bones[Side][1]] = Calf.GetRelativeTransform(Thigh);
+			Pose[Bones[Side][2]] = End.GetRelativeTransform(Calf);
+			for (const FCompactPoseBoneIndex Bone : Bones[Side])
+			{
+				Pose[Bone].NormalizeRotation();
+			}
+		}
+		Pose[Pelvis].NormalizeRotation();
+	}
+
 	void AnimExtract(const FGPAnimLayer& Layer, const FGPPosture& Posture, FPoseContext& Context)
 	{
 		FAnimationPoseData Data(Context);
@@ -104,6 +170,7 @@ bool FGPShadowAnimProxy::Evaluate(FPoseContext& Output)
 		FAnimationPoseData Base(Output);
 		FAnimationRuntime::BlendTwoPosesTogetherInPlace(Base, FAnimationPoseData(Next), 1.f - AnimWeight(Layers[Index]));
 	}
+	AnimStand(Output.Pose, Posture);
 	return true;
 }
 
@@ -153,6 +220,18 @@ void UGPShadowAnimInstance::SetPosture(const FGPPosture& InPosture)
 float UGPShadowAnimInstance::WantedHipTurn(const FGPAnimLayer& Layer) const
 {
 	return FMath::Clamp(static_cast<float>(GP::Gait::Wrap(Travel - Layer.Heading - Posture.BodyTurn)), -AnimMaxHipTurn, AnimMaxHipTurn);
+}
+
+void UGPShadowAnimInstance::SyncTravel(double Phase)
+{
+	for (FGPAnimLayer& Layer : Layers)
+	{
+		if (Layer.bTravel && Layer.Sequence)
+		{
+			Layer.Rate = 0.f;
+			Layer.Time = (Phase - FMath::FloorToDouble(Phase)) * Layer.Sequence->GetPlayLength();
+		}
+	}
 }
 
 void UGPShadowAnimInstance::SetRate(float Rate)

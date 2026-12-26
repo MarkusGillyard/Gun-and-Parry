@@ -37,6 +37,12 @@ launch.
 - [ ] **Running (0.12.0):** watch a Green Eye back away and one circle you. Do the legs look right?
   Do the feet feel planted?
 - [ ] **Misses (0.12.0):** shoot a wall. Are the dash, the ink blot and the tick good, or too much?
+- [ ] **Weight (next version):** run, stop dead, strafe, jump and land. Do you feel like a body now, or still a floating
+  gun? Heavy, or only slow? Any motion sickness?
+- [ ] **Your arms and body (next version):** fire, reload, guard, parry, use Rage, look down while running. Does any
+  action look wrong or cover too much of the screen?
+- [ ] **The Shadows' moves (next version):** watch a Red Eye punch, a Green Eye shoot, the Boss do each attack, and all
+  three die. Their heads move more now: are they still fair to hit?
 - [ ] **The rebuilt hall (next version):** does it feel old, mysterious and all one place? Too bright, too dark, too
   busy? Do you ever lose a Shadow, a shot or an eye against it, or bump into something you could not see? Do the
   floor lines help you find your way? Do the four Gallery columns get in the way?

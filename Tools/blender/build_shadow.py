@@ -10,9 +10,10 @@ triangles, with slanted almond eyes as their own material slots.
 
 Writes to SourceArt/Shadow/ (not versioned; this script rebuilds it):
   SK_Shadow.fbx            the skinned body on the MPFB game rig; slots 0 Body, 1 EyeLeft, 2 EyeRight
-  AN_Shadow_<clip>.fbx     one per clip in shadow_anim.py (the rig only, baked at 30 fps)
+  AN_Shadow_<clip>.fbx     one per clip in shadow_clips.py and shadow_anim.py (the rig only, baked)
   SK_Shadow_Arms.fbx       both arms, skinned to the same skeleton: the first-person hands, whose
                            fingers play the FP* clips
+  SK_Shadow_Trunk.fbx      the body below the neck without arms: what the player sees looking down
   shadow_front.png, shadow_side.png, shadow_pose_<clip>.png, shadow_report.json
 """
 import importlib
@@ -199,7 +200,7 @@ def smooth_weights(body, factor, repeat, limit=4, only=None):
             for j in near[i]:
                 for g, x in w[j].items():
                     avg[g] = avg.get(g, 0.0) + x / len(near[i])
-            keys = set(avg) | set(w[i])
+            keys = sorted(set(avg) | set(w[i]))
             new.append({g: (1 - factor) * w[i].get(g, 0.0) + factor * avg.get(g, 0.0) for g in keys})
         w = new
     for group in body.vertex_groups:
@@ -355,7 +356,8 @@ def clean_head(body, centre, radii):
     # What is left of the old skin inside the jaw goes too: only the one ring round the neck may be open.
     rim = {v for e in bm.edges if e.is_boundary for v in e.verts if above(v.co, -0.03)}
     ring, seen = [], set()
-    for v in rim:
+    bm.verts.index_update()
+    for v in sorted(rim, key=lambda v: v.index):  # in the same order every time: a set's order is chance
         if v in seen:
             continue
         loop, stack = [], [v]
@@ -402,6 +404,8 @@ def clean_head(body, centre, radii):
         if f.normal.dot(outward(f.calc_center_median())) < 0:
             f.normal_flip()
     log("a fresh head:", len(fresh), "points inside an edge of", len(ring))
+    # Now and then the cut leaves a slit of three or four points under the chin, beside the ring: closed too.
+    bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary and above(e.verts[0].co, -0.03)], sides=8)
     left = [tuple(round(c, 4) for c in e.verts[0].co) for e in bm.edges if e.is_boundary and above(e.verts[0].co, -0.03)]
     if left:
         raise RuntimeError("the head is open at %s" % left[:6])
@@ -497,6 +501,58 @@ def skinned_arms(body):
     return arms
 
 
+def skinned_trunk(body):
+    """The body below the neck without its arms, for looking down in first person: the neck and the arm
+    holes are closed, since the player looks straight into them. No armpit is left behind either: what
+    follows the arms or the shoulder blades more than the chest goes."""
+    trunk = body.copy()
+    trunk.data = body.data.copy()
+    bpy.context.scene.collection.objects.link(trunk)
+    names = {g.index: g.name for g in trunk.vertex_groups}
+    gone = set()
+    for v in trunk.data.vertices:
+        arm = sum(g.weight for g in v.groups if names[g.group] in ARM_BONES)
+        head = sum(g.weight for g in v.groups if names[g.group] in ("head", "neck_01"))
+        if arm > 0.35 or head > 0.35:
+            gone.add(v.index)
+    bm = bmesh.new()
+    bm.from_mesh(trunk.data)
+    bm.verts.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[bm.verts[i] for i in gone], context="VERTS")
+    # Islands (a fingertip's worth of skin) go too: only the largest piece stays.
+    left, pieces = set(bm.verts), []
+    while left:
+        stack, piece = [left.pop()], []
+        while stack:
+            v = stack.pop()
+            piece.append(v)
+            for e in v.link_edges:
+                w = e.other_vert(v)
+                if w in left:
+                    left.discard(w)
+                    stack.append(w)
+        pieces.append(piece)
+    pieces.sort(key=len)
+    bmesh.ops.delete(bm, geom=[v for piece in pieces[:-1] for v in piece], context="VERTS")
+    # The edges it leaves are ragged: drawn smooth before they are closed.
+    for _ in range(14):
+        rim = {}
+        for e in bm.edges:
+            if e.is_boundary:
+                for v in e.verts:
+                    rim.setdefault(v, []).append(e.other_vert(v).co.copy())
+        for v, near in rim.items():
+            v.co = v.co.lerp(sum(near, Vector()) / len(near), 0.5)
+    bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary], sides=0)
+    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(trunk.data)
+    bm.free()
+    trunk.name = "SK_Shadow_Trunk"
+    log("first-person trunk vertices", len(trunk.data.vertices))
+    return trunk
+
+
 def render(objs, path, view, rig=None):
     # GP_SKIP_RENDERS=1 skips the review images (they need a working GPU); the exports do not.
     if os.environ.get("GP_SKIP_RENDERS") == "1":
@@ -554,13 +610,13 @@ def export_skeletal(rig, body, path):
                              armature_nodetype="NULL", bake_anim=False, path_mode="STRIP", embed_textures=False, colors_type="NONE")
 
 
-def export_clip(rig, action, last, path):
+def export_clip(rig, action, last, fps, path):
     """One clip, armature only. Unreal drops the "Armature" root node and with it the metres-to-
     centimetres scale, so Tools/editor/import_shadow.py imports clips at uniform scale 100."""
     scene = bpy.context.scene
     rig.animation_data.action = action
     scene.frame_start, scene.frame_end = 0, last
-    scene.render.fps = shadow_anim.FPS
+    scene.render.fps = fps
     bpy.ops.object.select_all(action="DESELECT")
     rig.select_set(True)
     bpy.context.view_layer.objects.active = rig
@@ -619,15 +675,17 @@ def main():
     rig.name = "Armature"
     rig.data.name = "SK_Shadow_Skeleton"
 
+    # GP_SAVE_RIG=<file.blend>: only the finished body on its skeleton, for shadow_mocap.py to try clips on.
+    if os.environ.get("GP_SAVE_RIG"):
+        bpy.ops.wm.save_as_mainfile(filepath=os.environ["GP_SAVE_RIG"])
+        return
     render([body], os.path.join(OUT, "shadow_front.png"), "front")
     render([body], os.path.join(OUT, "shadow_side.png"), "side")
     clips = shadow_anim.make_actions(rig)
-    for name, frame, view in (("WindUpRed", 14, "side"), ("LungeRed", 11, "side"), ("Run", 13, "side"), ("Backpedal", 13, "side"), ("WindUpBoss", 21, "side"),
-                              ("WindUpGreen", 17, "front"), ("Defend", 5, "front"), ("Stagger", 12, "side"),
-                              ("Reload", 12, "side"), ("Death", 5, "side"), ("Transition", 4, "front"), ("Bounce", 7, "side"),
-                              ("StrafeLeft", 12, "front"), ("RunShoot", 20, "side"), ("Parry", 5, "front"), ("Hurt", 4, "side"),
-                              ("WindUpBossLunge", 14, "side"), ("LungeBoss", 0, "side"), ("WindUpBossHeld", 24, "front"),
-                              ("Shoot", 0, "hand"), ("Idle", 0, "hand"), ("FPShootR", 2, "hand"), ("FPDefend", 4, "hand")):
+    for name, frame, view in (("WindUpRed", 24, "side"), ("LungeRed", 6, "side"), ("Run", 13, "side"), ("Backpedal", 13, "side"), ("WindUpBoss", 40, "side"),
+                              ("WindUpGreen", 34, "front"), ("Stagger", 12, "side"), ("Death", 16, "side"), ("Transition", 4, "front"),
+                              ("StrafeLeft", 22, "front"), ("RunShoot", 20, "side"), ("WindUpBossLunge", 26, "side"), ("WindUpBossHeld", 40, "front"),
+                              ("Shoot", 0, "hand"), ("Idle", 0, "hand"), ("FPShoot", 2, "hand"), ("FPDefend", 4, "hand")):
         shadow_anim.pose_at(rig, name, frame)
         suffix = "_hand" if view == "hand" else ""
         render([body], os.path.join(OUT, "shadow_pose_%s%s.png" % (name, suffix)), view, rig)
@@ -645,8 +703,8 @@ def main():
     speeds = shadow_anim.foot_speeds(rig)
     for name, (speed, stray) in speeds.items():
         log("%s: planted foot %.1f cm/s, strays %.1f" % (name, speed, stray))
-        gait = shadow_anim.GAITS["run" if name.startswith("Run") else "back" if name.startswith("Back") else "side"]
-        if stray > 0.03 * speed or abs(speed - 100 * gait["speed"]) > 0.03 * speed:
+        kind = "long" if name.startswith("Long") else "run" if name.startswith("Run") else "back" if name.startswith("Back") else "side"
+        if stray > 0.03 * speed or abs(speed - 100 * shadow_anim.GAITS[kind]["speed"]) > 0.03 * speed:
             raise RuntimeError("%s: the planted foot is not steady (the leg cannot reach its path)" % name)
     shadow_anim.pose_at(rig, "Idle", 0)
     for pb in rig.pose.bones:
@@ -656,8 +714,11 @@ def main():
     export_skeletal(rig, body, os.path.join(OUT, "SK_Shadow.fbx"))
     arms = skinned_arms(body)
     export_skeletal(rig, arms, os.path.join(OUT, "SK_Shadow_Arms.fbx"))
-    for name, (action, last) in clips.items():
-        export_clip(rig, action, last, os.path.join(OUT, "AN_Shadow_%s.fbx" % name))
+    trunk = skinned_trunk(body)
+    render([trunk], os.path.join(OUT, "shadow_trunk.png"), "front")
+    export_skeletal(rig, trunk, os.path.join(OUT, "SK_Shadow_Trunk.fbx"))
+    for name, (action, last, fps) in clips.items():
+        export_clip(rig, action, last, fps, os.path.join(OUT, "AN_Shadow_%s.fbx" % name))
 
     tris = {"body": sum(len(p.vertices) - 2 for p in body.data.polygons), "arms (first person)": sum(len(p.vertices) - 2 for p in arms.data.polygons)}
     report = {"height_m": HEIGHT_M, "source_triangles": source_tris, "triangles": tris, "bones": len(rig.data.bones),

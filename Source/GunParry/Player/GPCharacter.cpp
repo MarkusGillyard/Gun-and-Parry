@@ -23,11 +23,13 @@
 #include "EnhancedInputSubsystems.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/HUD.h"
 #include "GameFramework/PlayerController.h"
 #include "GPCollision.h"
 #include "GPCore/GPBindings.h"
 #include "GPCore/GPPalette.h"
 #include "GPGameInstance.h"
+#include "GunParry.h"
 #include "Input/GPInput.h"
 #include "InputActionValue.h"
 #include "Kismet/GameplayStatics.h"
@@ -74,10 +76,54 @@ namespace
 		return Actor->GetWorld() ? Actor->GetWorld()->GetSubsystem<UGPRunSubsystem>() : nullptr;
 	}
 
-	// The first-person hands' clips (Tools/blender/shadow_anim.py, FP*).
-	enum EHandClip : int32 { HandIdle, HandShootR, HandShootL, HandRage, HandDefend, HandClipCount };
-	const TCHAR* const HandClipNames[] = {TEXT("FPIdle"), TEXT("FPShootR"), TEXT("FPShootL"), TEXT("FPRage"), TEXT("FPDefend")};
+	// What the player's own arms perform (Tools/blender/shadow_hands.py). Every clip has both arms.
+	enum EHandClip : int32
+	{
+		HandIdle, HandRun, HandShoot, HandCannon, HandRageShot, HandDry, HandReload, HandDefend, HandParry, HandHurt, HandLeap, HandAir,
+		HandLand, HandRage, HandRageRun, HandRageOn, HandDraw, HandDeath, HandClipCount
+	};
+	const TCHAR* const HandClipNames[] = {
+		TEXT("FPIdle"), TEXT("FPRun"), TEXT("FPShoot"), TEXT("FPCannon"), TEXT("FPRageShot"), TEXT("FPDry"), TEXT("FPReload"), TEXT("FPDefend"),
+		TEXT("FPParry"), TEXT("FPHurt"), TEXT("FPLeap"), TEXT("FPAir"), TEXT("FPLand"), TEXT("FPRage"), TEXT("FPRageRun"), TEXT("FPRageOn"),
+		TEXT("FPDraw"), TEXT("FPDeath")};
 	static_assert(UE_ARRAY_COUNT(HandClipNames) == HandClipCount, "one name per hand clip");
+
+	// The arms stand under the eye as a body's do: where the shoulder joints are (ahead, to the side, up of the
+	// camera, cm) and their size. shadow_hands.py makes the clips for exactly these.
+	const FVector PlayerShoulder(-7.f, 17.7f, -25.f);
+	constexpr float PlayerArmSize = 0.85f;
+	constexpr double PlayerHandsRun = 0.45;  // of the top speed: from here the arms swing with the stride
+
+	// The body you see looking down: the Shadow's own, below the neck, standing a little behind the eye.
+	constexpr float PlayerTrunkSize = 0.92f;
+	constexpr float PlayerTrunkBack = 14.f; // cm its neck is kept behind the eye
+	constexpr double PlayerDeathFall = 0.75; // seconds the view takes to sink when the player dies
+
+	/** What one arm does until its clip ends, unless something that matters more comes along. */
+	int32 HandRank(int32 Clip)
+	{
+		switch (Clip)
+		{
+		case HandDeath: return 9;
+		case HandRageOn: return 5;
+		case HandShoot: case HandCannon: case HandRageShot: case HandParry: return 4;
+		case HandReload: case HandDry: return 3;
+		case HandHurt: return 2;
+		default: return 1; // leaping, landing, drawing
+		}
+	}
+
+	/** Seconds each clip takes to blend in: a shot at once, the calm ones slowly. */
+	float HandBlend(int32 Clip)
+	{
+		switch (Clip)
+		{
+		case HandShoot: case HandCannon: case HandRageShot: case HandDry: case HandParry: case HandDefend: return 0.03f;
+		case HandHurt: case HandLand: case HandLeap: return 0.05f;
+		case HandReload: case HandRageOn: case HandDeath: return 0.08f;
+		default: return 0.16f;
+		}
+	}
 
 	USkeletalMeshComponent* MakePlayerArm(AActor* Owner, const TCHAR* Name, USkeletalMesh* Mesh, UMaterialInterface* Material, USceneComponent* Parent)
 	{
@@ -136,6 +182,22 @@ AGPCharacter::AGPCharacter()
 	LeftForearm = MakePlayerArm(this, TEXT("LeftForearm"), ArmMesh.Object, ArmBodyMaterial.Object, HandsRoot);
 	RightHand = MakePlayerArm(this, TEXT("RightHand"), ArmMesh.Object, ArmBodyMaterial.Object, HandsRoot);
 
+	// The body itself, for looking down: the hidden body's own pose, without its head and arms (those are the
+	// first-person ones). Only the owner sees it.
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> TrunkMesh(TEXT("/Game/GunParry/Characters/SK_Shadow_Trunk.SK_Shadow_Trunk"));
+	Trunk = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Trunk"));
+	Trunk->SetupAttachment(PlayerLook.Body);
+	Trunk->SetSkeletalMesh(TrunkMesh.Object);
+	Trunk->SetMaterial(0, ArmBodyMaterial.Object);
+	Trunk->SetLeaderPoseComponent(PlayerLook.Body);
+	Trunk->SetRelativeScale3D(FVector(PlayerTrunkSize));
+	Trunk->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Trunk->SetGenerateOverlapEvents(false);
+	Trunk->SetCastShadow(false); // the whole body casts it
+	Trunk->SetOnlyOwnerSee(true);
+	Trunk->SetBoundsScale(3.f);
+	PlayerLook.bLongStride = true;
+
 	UCharacterMovementComponent* Move = GetCharacterMovement();
 	Move->bOrientRotationToMovement = false;
 	bUseControllerRotationYaw = true;
@@ -168,7 +230,11 @@ void AGPCharacter::BeginPlay()
 	Weapon->OnFingerShot.AddUObject(this, &AGPCharacter::OnFingerShot);
 	Weapon->OnCannonShot.AddUObject(this, &AGPCharacter::OnCannonShot);
 	Weapon->OnRageShot.AddUObject(this, &AGPCharacter::OnRageShot);
-	Weapon->OnReloadStarted.AddLambda([this]() { UGPAudio::Play2D(this, EGPSound::Reload, 1.f, 0.6f); });
+	Weapon->OnReloadStarted.AddLambda([this]()
+	{
+		UGPAudio::Play2D(this, EGPSound::Reload, 1.f, 0.6f);
+		HandZ.Kick(-20.0);
+	});
 	Weapon->OnDryFire.AddUObject(this, &AGPCharacter::OnDryFire);
 	Defend->Setup(Tuning);
 	Defend->OnAttackResolved.AddUObject(this, &AGPCharacter::OnAttackResolved);
@@ -195,8 +261,9 @@ void AGPCharacter::BeginPlay()
 	}
 	RightHand->HideBoneByName(TEXT("upperarm_l"), PBO_None);
 	LeftForearm->HideBoneByName(TEXT("upperarm_r"), PBO_None);
-	LeftClip = RightClip = -1;
-	UpdateHandClips();
+	LeftHand = RightHandAct = FHandAct();
+	Perform(true, HandDraw);
+	Perform(false, HandDraw);
 	ApplySettings();
 	if (UGPRunSubsystem* Run = PlayerRun(this))
 	{
@@ -205,7 +272,8 @@ void AGPCharacter::BeginPlay()
 	FString Bot;
 	if (FParse::Value(FCommandLine::Get(), TEXT("-GPBot="), Bot))
 	{
-		BotMode = Bot == TEXT("parry") ? 1 : Bot == TEXT("block") ? 2 : Bot == TEXT("idle") ? 3 : Bot == TEXT("play") ? 4 : Bot == TEXT("crowd") ? 5 : Bot == TEXT("duel") ? 6 : Bot == TEXT("average") ? 7 : Bot == TEXT("masher") ? 8 : 0;
+		BotMode = Bot == TEXT("parry") ? 1 : Bot == TEXT("block") ? 2 : Bot == TEXT("idle") ? 3 : Bot == TEXT("play") ? 4 : Bot == TEXT("crowd") ? 5 : Bot == TEXT("duel") ? 6 : Bot == TEXT("average") ? 7 : Bot == TEXT("masher") ? 8 : Bot == TEXT("tour") ? 9 : 0;
+		FParse::Value(FCommandLine::Get(), TEXT("-GPTourPitch="), TourPitch);
 	}
 }
 
@@ -447,6 +515,10 @@ void AGPCharacter::OnRagePressed()
 	RageSlowEndReal = FPlatformTime::Seconds() + PlayerRageSlowMo;
 	UntouchableUntil = GetWorld()->GetTimeSeconds() + PlayerRageSlowMo;
 	UGameplayStatics::SetGlobalTimeDilation(this, 0.3f * BaseDilation());
+	// Both fists drawn in, then thrown open into Hand Cannons. It starts now and never holds up a shot.
+	Perform(true, HandRageOn);
+	Perform(false, HandRageOn);
+	LastImpulseFrame = GFrameCounter;
 }
 
 // ---- Combat ----
@@ -482,6 +554,9 @@ void AGPCharacter::ReceiveAttack(AActor* Attacker, double ContactTime, int32 Dam
 			SwayRoll.Kick(Side * 120.0);
 			Rumble(0.8f, 0.25f, true, false);
 			LastHurtTime = GetWorld()->GetTimeSeconds();
+			Perform(true, HandHurt);
+			Perform(false, HandHurt);
+			PlayerLook.Jolt(9.f, Side * 6.f);
 			if (UGPRunSubsystem* Run = PlayerRun(this))
 			{
 				Run->OnPlayerDamaged(Attacker);
@@ -511,6 +586,7 @@ void AGPCharacter::OnAttackResolved(EGPAttackResult Result, AActor* Attacker)
 		LeftBack.Kick(-140.0);
 		LastImpulseFrame = GFrameCounter;
 		LeftPitch.Kick(-160.0);
+		PlayerLook.Give(4.f);
 		if (bCameraKick)
 		{
 			CamPitch.Kick(-45.0);
@@ -544,10 +620,12 @@ void AGPCharacter::OnAttackResolved(EGPAttackResult Result, AActor* Attacker)
 		Effects->Play(EGPEffect::ParryRing, Ahead, GP::EPaletteColor::Azure, 48.f, 18.f);
 	}
 	ForearmFlashUntil = RealNow + 0.15;
-	// The parry snap: the forearm whips outward and the whole frame flinches with it.
-	LeftYaw.Kick(-900.0);
+	// The parry: the forearm bats the blow aside (the clip), starting with a jolt that is there even while the
+	// world holds its breath, and the whole frame flinches with it.
+	Perform(true, HandParry);
+	LeftYaw.Kick(-420.0);
 	LastImpulseFrame = GFrameCounter;
-	LeftPitch.Kick(250.0);
+	LeftPitch.Kick(120.0);
 	if (bCameraKick)
 	{
 		CamYaw.Kick(-40.0);
@@ -610,13 +688,15 @@ void AGPCharacter::OnCannonShot(const FGPShotResult& Result)
 {
 	LastShotTime = GetWorld()->GetTimeSeconds();
 	UGPAudio::Play2D(this, EGPSound::Cannon);
-	// The Hand Cannon is the big one: the hand flies up and back and the view kicks hard.
-	HandShot(false);
-	RecoilPitch.Kick(2200.0);
+	// The Hand Cannon is the big one: the whole arm is thrown up and back (the clip), it rocks the body behind
+	// it, and the view kicks hard. The springs make no two the same.
+	Perform(false, HandCannon);
+	RecoilPitch.Kick(500.0);
 	LastImpulseFrame = GFrameCounter;
-	RecoilBack.Kick(-700.0);
+	RecoilBack.Kick(-160.0);
 	RecoilYaw.Kick(FMath::FRandRange(-200.0, 200.0));
 	HandZ.Kick(45.0);
+	PlayerLook.Jolt(7.f, 4.f);
 	if (bCameraKick)
 	{
 		CamPitch.Kick(280.0);
@@ -637,18 +717,21 @@ void AGPCharacter::OnRageShot(const FGPShotResult& Result)
 	LastShotTime = GetWorld()->GetTimeSeconds();
 	UGPAudio::Play2D(this, EGPSound::Cannon, 1.1f, 0.7f);
 	// Two Hand Cannons, alternating: each hand kicks in turn.
-	HandShot(Weapon->LastShotLeft());
+	Perform(Weapon->LastShotLeft(), HandRageShot);
+	PlayerLook.Jolt(4.f, Weapon->LastShotLeft() ? -3.f : 3.f);
 	LastImpulseFrame = GFrameCounter;
 	if (Weapon->LastShotLeft())
 	{
-		LeftPitch.Kick(1500.0);
-		LeftBack.Kick(-500.0);
+		LeftPitch.Kick(350.0);
+		LeftBack.Kick(-120.0);
+		LeftYaw.Kick(FMath::FRandRange(-150.0, 150.0));
 		LeftCharge = 2.f;
 	}
 	else
 	{
-		RecoilPitch.Kick(1500.0);
-		RecoilBack.Kick(-500.0);
+		RecoilPitch.Kick(350.0);
+		RecoilBack.Kick(-120.0);
+		RecoilYaw.Kick(FMath::FRandRange(-150.0, 150.0));
 		RightCharge = 2.f;
 	}
 	if (bCameraKick)
@@ -665,13 +748,13 @@ void AGPCharacter::OnFingerShot(const FGPShotResult& Result)
 {
 	LastShotTime = GetWorld()->GetTimeSeconds();
 	UGPAudio::Play2D(this, EGPSound::FingerShot, FMath::FRandRange(0.94f, 1.06f), 0.8f);
-	HandShot(false);
-	// The Finger Gun's kick: the hand snaps up about 8 degrees and back 2.5 cm, with a little
-	// random sideways flick so no two shots look the same, and the view nudges up half a degree.
+	Perform(false, HandShoot);
+	// The Finger Gun's kick: the clip drives the forearm back and up; on top of it a little of each shot is
+	// its own, with a sideways flick, so no two look the same, and the view nudges up half a degree.
 	// Shot after shot it climbs a little harder, until the trigger rests.
 	const double Climb = ShotStreak.Shot(GetWorld()->GetTimeSeconds());
-	RecoilPitch.Kick(790.0 * Climb * FMath::FRandRange(0.9f, 1.1f));
-	RecoilBack.Kick(-250.0 * Climb);
+	RecoilPitch.Kick(260.0 * Climb * FMath::FRandRange(0.9f, 1.1f));
+	RecoilBack.Kick(-80.0 * Climb);
 	LastImpulseFrame = GFrameCounter;
 	RecoilYaw.Kick(FMath::FRandRange(-150.0, 150.0));
 	if (bCameraKick)
@@ -702,8 +785,7 @@ void AGPCharacter::OnDryFire()
 	// lost press. The HUD says why (AGPHUD::DrawGameHud).
 	LastDryRealTime = FPlatformTime::Seconds();
 	UGPAudio::Play2D(this, EGPSound::DryFire, FMath::FRandRange(0.95f, 1.05f));
-	HandShot(false);
-	RecoilPitch.Kick(-110.0);
+	Perform(false, HandDry);
 	LastImpulseFrame = GFrameCounter;
 }
 
@@ -714,7 +796,12 @@ FVector AGPCharacter::Fingertip(bool bLeft) const
 	const USkeletalMeshComponent* Hand = bLeft ? LeftForearm : RightHand;
 	const FVector Joint = Hand->GetBoneLocation(bLeft ? TEXT("index_03_l") : TEXT("index_03_r"));
 	const FVector Before = Hand->GetBoneLocation(bLeft ? TEXT("index_02_l") : TEXT("index_02_r"));
-	return Joint + (Joint - Before).GetSafeNormal() * 3.f;
+	return Joint + (Joint - Before).GetSafeNormal() * 4.5f;
+}
+
+TConstArrayView<const TCHAR*> AGPCharacter::GetHandClipNames()
+{
+	return HandClipNames;
 }
 
 void AGPCharacter::SetOffstage(bool bInOffstage)
@@ -725,6 +812,7 @@ void AGPCharacter::SetOffstage(bool bInOffstage)
 	// The first-person arms belong to the first-person view alone.
 	LeftForearm->SetHiddenInGame(bOffstage);
 	RightHand->SetHiddenInGame(bOffstage);
+	Trunk->SetHiddenInGame(bOffstage);
 }
 
 void AGPCharacter::ShotEffects(const FGPShotResult& Shot, bool bCannon, bool bLeft)
@@ -755,7 +843,8 @@ void AGPCharacter::ShotEffects(const FGPShotResult& Shot, bool bCannon, bool bLe
 	const FVector Muzzle = Fingertip(bLeft);
 	// The cards sit half a metre from the eye, so they are drawn small.
 	const float Star = bCannon ? 13.f : 8.f;
-	Effects->Play(EGPEffect::MuzzleStar, Muzzle, GP::EPaletteColor::Chalk, Star * Flash, 40.f, bCannon ? 4 : 3);
+	Effects->PlayOn(EGPEffect::MuzzleStar, bLeft ? LeftForearm : RightHand, bLeft ? TEXT("index_03_l") : TEXT("index_03_r"), Muzzle,
+		GP::EPaletteColor::Chalk, Star * Flash, 40.f, bCannon ? 4 : 3);
 	// The shot itself: a dash of chalk from the fingertip to wherever it landed.
 	Effects->Tracer(Muzzle, Result.End, bCannon ? 1.6f : 0.7f);
 	// A miss marks the wall: a blot that stays a while, a chip flying off it and a dry tick, so every
@@ -861,6 +950,11 @@ void AGPCharacter::ResetForRetry(const FTransform& Start)
 	bRageOn = false;
 	DeathRealTime = -1.0;
 	RetryHeldSince = -1.0;
+	LeftHand = RightHandAct = FHandAct();
+	Perform(true, HandDraw);
+	Perform(false, HandDraw);
+	PlayerLook.Momentum.Reset();
+	PlayerLook.Feet = GP::Body::FFootPlant();
 	for (FHurt& Hurt : Hurts)
 	{
 		Hurt = FHurt();
@@ -975,25 +1069,38 @@ void AGPCharacter::Tick(float DeltaTime)
 	UpdateAimCover();
 	UpdateFooting(DeltaTime);
 	UpdateHands(RealNow, DeltaTime);
-	UpdateBody(Now);
+	UpdateBody(Now, DeltaTime);
 }
 
-void AGPCharacter::UpdateBody(double Now)
+void AGPCharacter::UpdateBody(double Now, float DeltaTime)
 {
-	if (!IsAlive())
-	{
-		return;
-	}
-	// Most urgent first: a hit, the parry snap, Defend, the reload, a shot, the air, then the feet.
+	// The body under the eyes, and the shadow it casts. On the move its legs carry it whatever the arms are at.
+	// Standing, most urgent first: a hit, the parry snap, Defend, the reload, a shot.
 	const FVector Velocity = GetVelocity();
 	const float Speed = Velocity.Size2D();
 	const bool bGrounded = GetCharacterMovement()->IsMovingOnGround();
 	const FVector Local = GetActorTransform().InverseTransformVectorNoScale(Velocity);
-	if (Now - LastHurtTime < 0.3)
+	if (!IsAlive())
+	{
+		PlayerLook.Play(EGPClip::DeathFold, false);
+	}
+	else if (!bGrounded)
+	{
+		PlayerLook.Play(EGPClip::Bounce, false);
+	}
+	else if (Speed > 60.f)
+	{
+		PlayerLook.PlayTravel(Local, false, PlayerTrunkSize);
+		if (UGPShadowAnimInstance* Anim = Cast<UGPShadowAnimInstance>(PlayerLook.Body->GetAnimInstance()))
+		{
+			Anim->SyncTravel(StridePhase()); // the feet land with the step you hear
+		}
+	}
+	else if (Now - LastHurtTime < 0.3)
 	{
 		PlayerLook.Play(EGPClip::Hurt, false);
 	}
-	else if (Now - LastParryTime < 0.2)
+	else if (Now - LastParryTime < 0.3)
 	{
 		PlayerLook.Play(EGPClip::Parry, false);
 	}
@@ -1007,28 +1114,32 @@ void AGPCharacter::UpdateBody(double Now)
 	}
 	else if (Now - LastShotTime < 0.35)
 	{
-		if (bGrounded && Speed > 60.f)
-		{
-			PlayerLook.PlayTravel(Local, true, 1.f);
-		}
-		else
-		{
-			PlayerLook.Play(EGPClip::Point, false);
-		}
+		PlayerLook.Play(EGPClip::Point, false);
 	}
-	else if (!bGrounded)
+	else if (Now - LastLandTime < 0.35)
 	{
-		PlayerLook.Play(EGPClip::Bounce, false);
-	}
-	else if (Speed > 60.f)
-	{
-		PlayerLook.PlayTravel(Local, false, 1.f);
+		PlayerLook.Play(EGPClip::Land, false);
 	}
 	else
 	{
 		PlayerLook.Play(EGPClip::Idle, true);
 	}
+	PlayerLook.Carry(Local, static_cast<float>(GetActorRotation().Yaw), bGrounded && IsAlive(), DeltaTime, 1.f);
+	PlayerLook.SetPose(0.f, 0.f, 0.f, DeltaTime);
 	PlayerLook.ShadeFloor(bOffstage ? 0.f : 1.f);
+	// The eyes carry the body, not the feet: whichever way it leans, its neck stays under the head and the legs
+	// swing out behind, or the chest would fall into view at every start.
+	const FTransform Stands = PlayerLook.Body->GetRelativeTransform();
+	const FVector Neck = Stands.TransformPosition(PlayerLook.Body->GetSocketTransform(TEXT("neck_01"), RTS_Component).GetLocation() * PlayerTrunkSize);
+	Trunk->SetRelativeLocation(Stands.InverseTransformVector(FVector(-PlayerTrunkBack - Neck.X, -Neck.Y, 0.0)));
+	Trunk->SetVisibility(IsAlive() && !bHideHands);
+	Trunk->SetCustomPrimitiveDataFloat(0, bRageOn ? 0.5f : 0.f); // M_ShadowSkin: Charge
+}
+
+double AGPCharacter::StridePhase() const
+{
+	// A step lands every half turn of the stride; in the clips the left foot lands at a quarter of the loop.
+	return Stride.Phase / (2.0 * PI) + 0.25;
 }
 
 void AGPCharacter::UpdateRage(double Now, double RealNow)
@@ -1096,7 +1207,9 @@ void AGPCharacter::UpdateBounce(double Now)
 		bBouncedSinceGround = true;
 		UGPAudio::Play2D(this, EGPSound::Bounce, 1.f, 0.6f);
 		// The push off the ground: the arms drop and come back as the body rises.
-		HandZ.Kick(-80.0);
+		HandZ.Kick(-45.0);
+		Perform(true, HandLeap);
+		Perform(false, HandLeap);
 		LastImpulseFrame = GFrameCounter;
 		if (bCameraKick)
 		{
@@ -1156,7 +1269,14 @@ void AGPCharacter::UpdateFooting(float DeltaTime)
 		const double Weight = GP::Feel::LandingWeight(FallSpeed);
 		if (Weight > 0.0)
 		{
-			HandZ.Kick(-110.0 * Weight);
+			HandZ.Kick(-60.0 * Weight);
+			if (Weight > 0.35)
+			{
+				Perform(true, HandLand);
+				Perform(false, HandLand);
+			}
+			LastLandTime = GetWorld()->GetTimeSeconds();
+			PlayerLook.Give(static_cast<float>(14.0 * Weight));
 			LastImpulseFrame = GFrameCounter;
 			SwayPitch.Kick(-60.0 * Weight);
 			if (bCameraKick)
@@ -1220,7 +1340,8 @@ void AGPCharacter::UpdateHands(double RealNow, float DeltaTime)
 	SwayRoll.Step(Right * 5.0, RealDt, 4.0, 0.7);
 	// Offsets: pulled back running forward, trailing a strafe, lagging the bounce in the air.
 	const double AirLag = bGrounded ? 0.0 : FMath::Clamp(-Velocity.Z * 0.004, -3.0, 2.5);
-	HandX.Step(-1.4 * Forward, RealDt, 6.0, 0.6);
+	// Setting off leaves the hands behind; a stop throws them forward.
+	HandX.Step(-1.0 * Forward - 0.35 * PlayerLook.Momentum.Lean[0].Value, RealDt, 5.0, 0.5);
 	HandY.Step(-0.9 * Right + FMath::Clamp(-LookRate.Yaw * 0.004, -1.5, 1.5), RealDt, 6.0, 0.6);
 	HandZ.Step(AirLag, RealDt, 6.0, 0.5);
 	// Defend: the forearm rises in about 60 ms with a hint of overshoot, so a parry still reads
@@ -1236,15 +1357,21 @@ void AGPCharacter::UpdateHands(double RealNow, float DeltaTime)
 	LeftBack.Step(0.0, RealDt, 10.0, 0.5);
 	CamPitch.Step(0.0, RealDt, 10.0, 0.6);
 	CamYaw.Step(0.0, RealDt, 10.0, 0.6);
-	const double CamBob = bCameraKick ? 0.9 * Stride.Dip() : 0.0;
-	const double CamLean = bCameraKick ? Right * 0.8 + 0.3 * Stride.Sway() : 0.0;
+	// The head rides on the body: it sinks as each foot lands and as the knees give, dips into a start and
+	// rides back against a stop.
+	const GP::Body::FMomentum& Momentum = PlayerLook.Momentum;
+	const double CamBob = bCameraKick ? 1.5 * Stride.Dip() - 0.3 * Momentum.Drop() : 0.0;
+	const double CamLean = bCameraKick ? Right * 0.9 + 0.4 * Stride.Sway() + 0.06 * Momentum.Lean[1].Value : 0.0;
 	CamZ.Step(CamBob, RealDt, 6.0, 0.55);
 	CamRoll.Step(CamLean, RealDt, 5.0, 0.7);
+	// Dead: the knees go and the view sinks to the floor and tips over.
+	const double Fallen = !IsAlive() && bCameraKick && DeathRealTime >= 0.0 ? FMath::Clamp((RealNow - DeathRealTime) / PlayerDeathFall, 0.0, 1.0) : 0.0;
+	const double Down = Fallen * Fallen * (3.0 - 2.0 * Fallen);
 
 	// ---- The view ----
 	// Visual only: the aim (the camera component's own rotation) is untouched, so every shot
 	// still goes where the crosshair was. The arms ride with the kicked view.
-	const FTransform CamOffset(FRotator(CamPitch.Value, CamYaw.Value, CamRoll.Value), FVector(0.f, 0.f, CamZ.Value));
+	const FTransform CamOffset(FRotator(CamPitch.Value - (bCameraKick ? 0.09 * Momentum.Lean[0].Value : 0.0) - 6.0 * Down, CamYaw.Value, CamRoll.Value + 16.0 * Down), FVector(0.0, 0.7 * (bCameraKick ? Stride.Sway() : 0.0), CamZ.Value - 95.0 * Down));
 	FirstPersonCamera->ClearAdditiveOffset();
 	if (bCameraKick)
 	{
@@ -1255,41 +1382,27 @@ void AGPCharacter::UpdateHands(double RealNow, float DeltaTime)
 	// Shared motion for both arms: sway, offsets, the step bob (a figure eight), the breath.
 	const double Breath = FMath::Sin(FeelClock * 2.0 * PI / 3.4);
 	const FVector Shared(HandX.Value,
-		HandY.Value + 0.9 * Stride.Sway(),
-		HandZ.Value + 1.2 * Stride.Dip() + 0.3 * Breath * Rest);
-	const FRotator SharedTurn(SwayPitch.Value + 0.8 * Stride.Dip() + 0.35 * Breath * Rest, SwayYaw.Value, SwayRoll.Value);
+		HandY.Value + 0.5 * Stride.Sway(),
+		HandZ.Value + 0.6 * Stride.Dip() + 0.2 * Breath * Rest);
+	const FRotator SharedTurn(SwayPitch.Value + 0.4 * Stride.Dip() + 0.2 * Breath * Rest, SwayYaw.Value, SwayRoll.Value);
 	const FTransform Hands(SharedTurn, Shared);
 	HandsRoot->SetRelativeTransform(bCameraKick ? Hands * CamOffset : Hands);
 
-	// The arm mesh hangs down its -Z with the body facing its +Y; this turns it to reach forward
-	// along the camera's +X with the back of the hand up.
-	static const FQuat Reach = FMatrix(FVector(0, -1, 0), FVector(0, 0, 1), FVector(-1, 0, 0), FVector::ZeroVector).ToQuat();
-	// Rest: both arms reach forward low in the frame. Defend: the left forearm stands up with the
-	// fist at the top, left of the crosshair, without hiding what it is defending against. (Until
-	// 0.15.1 it lay flat across the view, and the fist looked broken at the wrist.) The raise may
-	// overshoot a touch past the pose; the lerp follows it.
-	const float Raise = FMath::Clamp(static_cast<float>(DefendRaise.Value), -0.1f, 1.15f);
-	const FRotator LeftRest(10.f, 9.f, 0.f), LeftUp(55.f, 20.f, 0.f);
-	const FVector LeftRestAt(-14, -22, -24), LeftUpAt(8, -18, -46.5);
-	// Against a wall both hands draw back and sink, rather than reach into the stone. Defend goes
-	// up all the same.
+	// The arms stand under the camera as a body does, and the clips move them from the shoulder down
+	// (Tools/blender/shadow_hands.py). Here they only take what cannot be known beforehand: the kick that differs
+	// from shot to shot, and the wall in front of the nose, where both hands draw back and sink rather than reach
+	// into the stone. Defend goes up all the same.
+	const float Raise = FMath::Clamp(static_cast<float>(DefendRaise.Value), 0.f, 1.f);
 	const double Back = FMath::Clamp(Tuck.Value, 0.0, 1.0);
-	const double LeftBackOff = Back * FMath::Clamp(1.0 - Raise, 0.0, 1.0);
-	const FRotator LeftPose = FMath::Lerp(LeftRest, LeftUp, Raise) + FRotator(LeftPitch.Value + PlayerTuckPitch * LeftBackOff, LeftYaw.Value, 0.f);
-	// Each arm pivots at its shoulder joint: shift the mesh so the joint sits at the origin, then
-	// place and turn it.
-	const FVector ArmScale(0.85f);
-	const FTransform LeftPlace(LeftPose.Quaternion() * Reach, FMath::Lerp(LeftRestAt, LeftUpAt, Raise) + FVector(LeftBack.Value - PlayerTuckBack * LeftBackOff, 0.f, -PlayerTuckDown * LeftBackOff), ArmScale);
-	LeftForearm->SetRelativeTransform(FTransform(-LeftShoulder) * LeftPlace);
-
-	// The right hand: the Finger Gun's recoil, and the reload (raised to the face to blow on the
-	// fingertip, then back down in time).
-	const double ReloadT = Weapon->GetReloadFraction();
-	const double Lift = GP::Feel::ReloadLift(ReloadT);
-	const double Blow = GP::Feel::ReloadBlow(ReloadT);
-	const FRotator RightPose(10.f + RecoilPitch.Value + PlayerTuckPitch * Back * (1.0 - Lift) + 55.0 * Lift + 3.0 * Blow, -9.f + RecoilYaw.Value - 22.0 * Lift, 0.f);
-	const FTransform RightPlace(RightPose.Quaternion() * Reach, FVector(-14.0 + RecoilBack.Value - PlayerTuckBack * Back - 2.0 * Lift, 22.0 - 10.0 * Lift, -24.0 + 10.0 * Lift - PlayerTuckDown * Back), ArmScale);
-	RightHand->SetRelativeTransform(FTransform(-RightShoulder) * RightPlace);
+	const auto Place = [](USkeletalMeshComponent* Arm, const FVector& Joint, double Side, double Pitch, double Yaw, double Pull, double Tucked)
+	{
+		// Each arm turns about its shoulder joint. The mesh faces +Y, the camera +X.
+		const FQuat Turn = FRotator(Pitch + PlayerTuckPitch * Tucked, Yaw, 0.0).Quaternion() * FRotator(0.f, -90.f, 0.f).Quaternion();
+		const FVector At(PlayerShoulder.X + Pull - PlayerTuckBack * Tucked, PlayerShoulder.Y * Side, PlayerShoulder.Z - PlayerTuckDown * Tucked);
+		Arm->SetRelativeTransform(FTransform(-Joint) * FTransform(Turn, At, FVector(PlayerArmSize)));
+	};
+	Place(LeftForearm, LeftShoulder, -1.0, LeftPitch.Value, LeftYaw.Value, LeftBack.Value, Back * (1.0 - Raise));
+	Place(RightHand, RightShoulder, 1.0, RecoilPitch.Value, RecoilYaw.Value, RecoilBack.Value, Back);
 	UpdateHandClips();
 
 	// The parry lights the forearm from inside, azure; in Rage both arms burn, brighter for a moment with
@@ -1302,7 +1415,7 @@ void AGPCharacter::UpdateHands(double RealNow, float DeltaTime)
 	};
 	Burn(LeftForearm, LeftCharge, bFlash ? 1.4f : bRageOn ? 1.f : 0.f);
 	Burn(RightHand, RightCharge, bRageOn ? 1.f : 0.f);
-	const bool bShowHands = IsAlive() && !bHideHands;
+	const bool bShowHands = (IsAlive() || (DeathRealTime >= 0.0 && RealNow - DeathRealTime < PlayerDeathFall)) && !bHideHands;
 	LeftForearm->SetVisibility(bShowHands);
 	RightHand->SetVisibility(bShowHands);
 
@@ -1325,27 +1438,48 @@ const TCHAR* AGPCharacter::HandClipName(int32 Clip)
 	return Clip >= 0 && Clip < HandClipCount ? HandClipNames[Clip] : TEXT("none");
 }
 
-void AGPCharacter::PlayHandClip(USkeletalMeshComponent* Hand, int32 Clip, bool bLoop, float Blend, int32& Current, bool bRestart)
+void AGPCharacter::PlayHandClip(bool bLeft, int32 Clip, bool bLoop, float Rate, float StartPhase, bool bRestart)
 {
-	if ((Clip == Current && !bRestart) || !Hand || !HandClips.IsValidIndex(Clip) || !HandClips[Clip])
+	USkeletalMeshComponent* Arm = bLeft ? LeftForearm.Get() : RightHand.Get();
+	int32& Current = bLeft ? LeftClip : RightClip;
+	UGPShadowAnimInstance* Anim = Arm ? Cast<UGPShadowAnimInstance>(Arm->GetAnimInstance()) : nullptr;
+	if (!Anim || !HandClips.IsValidIndex(Clip) || !HandClips[Clip])
 	{
 		return;
 	}
-	if (UGPShadowAnimInstance* Anim = Cast<UGPShadowAnimInstance>(Hand->GetAnimInstance()))
+	const bool bRun = Clip == HandRun || Clip == HandRageRun;
+	if (Clip != Current || bRestart)
 	{
-		Anim->PlayClip(HandClips[Clip], bLoop, 1.f, Current < 0 ? 0.f : Blend);
+		Anim->PlayClip(HandClips[Clip], bLoop, Rate, Current < 0 ? 0.f : HandBlend(Clip), StartPhase);
+		if (bRun)
+		{
+			Anim->SetHeading(0.f); // a clip in step with the stride
+		}
 		Current = Clip;
+	}
+	if (bRun)
+	{
+		Anim->SyncTravel(StridePhase());
 	}
 }
 
-void AGPCharacter::HandShot(bool bLeft)
+void AGPCharacter::Perform(bool bLeft, int32 Clip)
 {
+	if (!GetWorld() || !HandClips.IsValidIndex(Clip) || !HandClips[Clip])
+	{
+		return;
+	}
 	const double Now = GetWorld()->GetTimeSeconds();
-	USkeletalMeshComponent* Hand = bLeft ? LeftForearm.Get() : RightHand.Get();
-	const int32 Clip = bLeft ? HandShootL : HandShootR;
-	PlayHandClip(Hand, Clip, false, 0.03f, bLeft ? LeftClip : RightClip, true);
-	const double Length = HandClips.IsValidIndex(Clip) && HandClips[Clip] ? HandClips[Clip]->GetPlayLength() : 0.0;
-	(bLeft ? LeftShotUntil : RightShotUntil) = Now + Length;
+	FHandAct& Act = bLeft ? LeftHand : RightHandAct;
+	// A guard or a reload is not dropped for a jolt; the springs carry that.
+	const bool bBusy = Defend->IsBlocking() || Defend->GetState() == EGPDefendState::ParryWindow || (!bLeft && Weapon->IsReloading());
+	if ((Now < Act.Until && HandRank(Clip) < HandRank(Act.Clip)) || (bBusy && HandRank(Clip) <= HandRank(HandHurt)))
+	{
+		return;
+	}
+	Act.Clip = Clip;
+	Act.Until = Now + HandClips[Clip]->GetPlayLength();
+	PlayHandClip(bLeft, Clip, false, 1.f, 0.f, true);
 }
 
 void AGPCharacter::UpdateHandClips()
@@ -1355,18 +1489,44 @@ void AGPCharacter::UpdateHandClips()
 		return;
 	}
 	const double Now = GetWorld()->GetTimeSeconds();
-	// Right: the Finger Gun held ready (both guns in Rage), or its shot until the shot ends.
-	if (Now >= RightShotUntil)
+	const EGPDefendState State = Defend ? Defend->GetState() : EGPDefendState::Idle;
+	const bool bRaised = State == EGPDefendState::ParryWindow || State == EGPDefendState::Block;
+	const bool bAir = GetCharacterMovement()->IsFalling() && Now - LastGroundedTime > 0.12;
+	// Swinging with the stride from a fair pace; a little slower to let go of it, so a pace between does not flicker.
+	bHandsRun = Stride.Amount > (bHandsRun ? PlayerHandsRun - 0.12 : PlayerHandsRun) && !bAir;
+	for (const bool bLeft : {true, false})
 	{
-		PlayHandClip(RightHand, bRageOn ? HandRage : HandIdle, true, 0.12f, RightClip, false);
-	}
-	// Left: loose, a fist while defending, a gun in Rage.
-	if (Now >= LeftShotUntil)
-	{
-		const EGPDefendState State = Defend ? Defend->GetState() : EGPDefendState::Idle;
-		const bool bRaised = State == EGPDefendState::ParryWindow || State == EGPDefendState::Block;
-		const int32 Want = bRaised ? HandDefend : bRageOn ? HandRage : HandIdle;
-		PlayHandClip(LeftForearm, Want, Want != HandDefend, Want == HandDefend ? 0.03f : 0.15f, LeftClip, false);
+		const FHandAct& Act = bLeft ? LeftHand : RightHandAct;
+		if (!IsAlive())
+		{
+			PlayHandClip(bLeft, HandDeath, false, 1.f, 0.f, false);
+		}
+		else if (Now < Act.Until && (!bRaised || HandRank(Act.Clip) >= HandRank(HandShoot)))
+		{
+			continue; // in the middle of something
+		}
+		else if (bRaised)
+		{
+			// The left forearm goes up; the gun is drawn in (in Rage too: the body closes up).
+			PlayHandClip(bLeft, HandDefend, false, 1.f, 0.f, false);
+		}
+		else if (!bLeft && Weapon->IsReloading())
+		{
+			// Timed to end with the reload; after a guard it goes on from where the reload is.
+			PlayHandClip(false, HandReload, false, HandClips[HandReload] ? HandClips[HandReload]->GetPlayLength() / FMath::Max(0.1f, Tuning->ReloadTime) : 1.f, static_cast<float>(Weapon->GetReloadFraction()), false);
+		}
+		else if (bAir)
+		{
+			PlayHandClip(bLeft, HandAir, true, 1.f, 0.f, false);
+		}
+		else if (bHandsRun)
+		{
+			PlayHandClip(bLeft, bRageOn ? HandRageRun : HandRun, true, 1.f, 0.f, false);
+		}
+		else
+		{
+			PlayHandClip(bLeft, bRageOn ? HandRage : HandIdle, true, 1.f, 0.f, false);
+		}
 	}
 }
 
@@ -1445,8 +1605,80 @@ void AGPCharacter::Rumble(float Intensity, float Duration, bool bLarge, bool bSm
 	}
 }
 
+void AGPCharacter::UpdateTour(double Now)
+{
+	// Every move, one after another: seconds, then ahead, right, turn (degrees a second), and what is pressed.
+	enum EPress : int32 { Nothing, Bounce, Guard, Shoot, Reload, Hurt, Burn };
+	struct FMove { double Seconds; float Ahead; float Right; float Turn; EPress Then; };
+	static const FMove Moves[] = {
+		{0.8, 0, 0, 0, Nothing}, {1.1, 1, 0, 0, Nothing}, {0.7, 0, 0, 0, Nothing},   // stand, run, stop
+		{0.8, 0, 1, 0, Nothing}, {0.8, 0, -1, 0, Nothing}, {0.9, -1, 0, 0, Nothing}, // right, left, back
+		{0.5, 0, 0, 0, Nothing}, {0.9, 0, 0, 0, Bounce}, {0.4, 0, 0, 0, Nothing},    // jump on the spot
+		{1.0, 0, 0, 180, Nothing}, {0.4, 0, 0, 0, Nothing},                          // turn round
+		{0.35, 1, 0, 0, Nothing}, {0.8, 1, 0, 0, Bounce}, {0.5, 0, 0, 0, Nothing},    // run and jump
+		{0.6, 0, 0, 0, Guard}, {0.4, 0, 0, 0, Nothing}, {0.8, 0, 0, 0, Shoot}, {1.2, 0, 0, 0, Reload},
+		{0.7, 0, 0, 0, Hurt}, {1.4, 0, 0, 0, Burn}, {0.8, 0, 0, 0, Shoot}, {0.8, 1, 0, 0, Nothing}};
+	if (TourStart < 0.0)
+	{
+		TourStart = Now;
+		TourYaw = static_cast<float>(GetControlRotation().Yaw) + 180.f;
+		if (const APlayerController* Mine = Cast<APlayerController>(GetController()); Mine && Mine->GetHUD() && FParse::Param(FCommandLine::Get(), TEXT("GPNoHud")))
+		{
+			Mine->GetHUD()->bShowHUD = false;
+		}
+	}
+	// Alone in the hall: whatever rises stands still, unseen.
+	Health->SetInvulnerable(true);
+	for (TActorIterator<AGPShadow> It(GetWorld()); It; ++It)
+	{
+		It->SetActorTickEnabled(false);
+		It->SetActorHiddenInGame(true);
+		It->SetActorEnableCollision(false);
+	}
+	double At = Now - TourStart;
+	int32 Step = 0;
+	for (; Step < UE_ARRAY_COUNT(Moves) && At >= Moves[Step].Seconds; ++Step)
+	{
+		At -= Moves[Step].Seconds;
+	}
+	const FMove Move = Step < UE_ARRAY_COUNT(Moves) ? Moves[Step] : FMove{0.0, 0.f, 0.f, 0.f, Nothing};
+	if (Step != TourStep)
+	{
+		UE_LOG(LogGunParry, Log, TEXT("tour: move %d at %.2f"), Step, Now);
+		TourStep = Step;
+		Defend->Release();
+		switch (Move.Then)
+		{
+		case Bounce: OnBouncePressed(); break;
+		case Guard: Defend->Press(); break;
+		case Reload: Weapon->StartReload(); break;
+		case Hurt: Health->SetInvulnerable(false); ReceiveAttack(nullptr, Now, 5, GetActorLocation() + GetActorForwardVector() * 200.f); break;
+		case Burn:
+			OnRagePressed(); // with -GPRageAlways
+			break;
+		default: break;
+		}
+	}
+	if (Move.Then == Shoot)
+	{
+		Weapon->PullTrigger();
+	}
+	const FRotator Facing(0.f, GetControlRotation().Yaw, 0.f);
+	AddMovementInput(Facing.RotateVector(FVector(Move.Ahead, Move.Right, 0.f)), 1.f);
+	if (AController* Turned = GetController())
+	{
+		TourYaw += Move.Turn * GetWorld()->GetDeltaSeconds();
+		Turned->SetControlRotation(FRotator(TourPitch, TourYaw, 0.f));
+	}
+}
+
 void AGPCharacter::UpdateBot(double Now)
 {
+	if (BotMode == 9)
+	{
+		UpdateTour(Now);
+		return;
+	}
 	AGPShadow* Nearest = nullptr;
 	float NearestDistance = TNumericLimits<float>::Max();
 	for (TActorIterator<AGPShadow> It(GetWorld()); It; ++It)

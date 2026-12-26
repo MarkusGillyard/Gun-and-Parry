@@ -57,6 +57,8 @@ public:
 	void ReceiveAttack(AActor* Attacker, double ContactTime, int32 Damage, const FVector& FromLocation);
 	/** A Shadow died: its eye light streaks in (Red: health, Green: ammo, Boss: everything). */
 	void OnShadowKilled(AGPShadow* Shadow);
+	/** The clips the arms perform, without their AN_Shadow_ (for the test that none is missing). */
+	static TConstArrayView<const TCHAR*> GetHandClipNames();
 	/** In-place retry: back to the start with full health and ammo. */
 	void ResetForRetry(const FTransform& Start);
 	/** Onboarding's "READY": health and ammo back to their starting values. */
@@ -128,9 +130,9 @@ private:
 	void UpdateBounce(double Now);
 	void UpdateRage(double Now, double RealNow);
 	/**
-	 * The first-person feel (the arms and the camera), all on springs (GP::Feel): Defend raises the
-	 * forearm, shots kick the hand and the view, the arms lag behind the look and the movement,
-	 * bob with each step, dip on landing, and lift to the face to reload. Camera motion follows
+	 * The first-person feel on top of what the arms perform, all on springs (GP::Feel): shots kick the
+	 * hand and the view, the arms lag behind the look and the movement, the view sinks with each step,
+	 * dips on landing and rides with the body through starts and stops. Camera motion follows
 	 * the Camera Kick setting; the aim itself never moves (shots still go down the crosshair).
 	 */
 	void UpdateHands(double RealNow, float DeltaTime);
@@ -138,13 +140,15 @@ private:
 	void UpdateFooting(float DeltaTime);
 	/** A hit on a Shadow: the marker, the sound, and on a kill a short pause. */
 	void OnShotHit(const FGPShotResult& Result, bool bCannon);
-	/** The fingers: which clip each hand plays, crossfaded. */
+	/** What each arm performs, crossfaded: guard, shots, reload, the run, the air. */
 	void UpdateHandClips();
-	void PlayHandClip(class USkeletalMeshComponent* Hand, int32 Clip, bool bLoop, float Blend, int32& Current, bool bRestart);
-	/** A shot from one hand: the hammer-thumb clip. */
-	void HandShot(bool bLeft);
-	/** The hidden body's clip (it casts the player's shadow): Defend, Point after a shot, Run or Idle. */
-	void UpdateBody(double Now);
+	void PlayHandClip(bool bLeft, int32 Clip, bool bLoop, float Rate, float StartPhase, bool bRestart);
+	/** One arm performs a clip from its start, unless it is in the middle of something that matters more. */
+	void Perform(bool bLeft, int32 Clip);
+	/** Where the stride is in the clips' loop (0..1 and on). */
+	double StridePhase() const;
+	/** The body's clip and weight: it casts the player's shadow, and below the neck it is what you see looking down. */
+	void UpdateBody(double Now, float DeltaTime);
 	/** Section 15's warnings: low ammo, low health, Rage ready, each once as it happens. */
 	void UpdateWarnings();
 	/** The muzzle star, the dash of the shot, and ink where it lands (section 14's effects). */
@@ -192,13 +196,12 @@ private:
 	bool bWarnedHealth = false;
 	bool bWarnedRage = false;
 
-	// Placeholder first-person hands: the left forearm defends, the right hand is the Finger Gun.
+	// The player's own arms: the left forearm defends, the right hand is the Finger Gun.
 	// Both hang from HandsRoot, which carries the shared sway, bob and the camera's kick.
 	UPROPERTY(VisibleAnywhere, Category = "Hands")
 	TObjectPtr<USceneComponent> HandsRoot;
 	// Skinned arms (SK_Shadow_Arms on the Shadow's own skeleton), one component per side, each
-	// hiding the other arm; their fingers play the FP* clips (the thumb drops like a hammer on a
-	// shot, the left hand closes to defend).
+	// hiding the other arm; they perform the FP* clips from the shoulder down (UpdateHandClips).
 	UPROPERTY(VisibleAnywhere, Category = "Hands")
 	TObjectPtr<class USkeletalMeshComponent> LeftForearm;
 	UPROPERTY(VisibleAnywhere, Category = "Hands")
@@ -213,8 +216,18 @@ private:
 	FVector RightShoulder = FVector::ZeroVector;  // each arm with its pivot at the shoulder
 	int32 LeftClip = -1;
 	int32 RightClip = -1;
-	double LeftShotUntil = -1.0;   // game time a hand's shot clip ends
-	double RightShotUntil = -1.0;
+	/** What an arm is in the middle of, and the game time it is done. */
+	struct FHandAct
+	{
+		int32 Clip = -1;
+		double Until = -1.0;
+	};
+	FHandAct LeftHand;
+	FHandAct RightHandAct;
+	bool bHandsRun = false; // the arms swing with the stride
+	/** The player's own body below the neck, seen looking down; it follows PlayerLook's pose. */
+	UPROPERTY(VisibleAnywhere, Category = "Hands")
+	TObjectPtr<class USkeletalMeshComponent> Trunk;
 	/** How much azure burns in each arm: 1 in Rage, more for a parry or a Rage shot, 0 otherwise. */
 	float LeftCharge = 0.f;
 	float RightCharge = 0.f;
@@ -272,6 +285,7 @@ private:
 	bool bHaveControlRotation = false;
 	float FallSpeed = 0.f;      // fastest downward speed in this fall, cm/s
 	bool bWasFalling = false;
+	double LastLandTime = -1e9;
 	double FeelClock = 0.0;     // real seconds, for the breath
 	uint64 LastImpulseFrame = 0;
 
@@ -288,7 +302,13 @@ private:
 
 	// Bot
 	int32 BotMode = 0; // 0 off, 1 parry, 2 block, 3 idle, 4 play, 5 crowd (plays, right up against the Boss), 6 duel (answers the Boss properly),
-	                   // 7 average (body shots, misses every third parry), 8 masher (sprays, presses Defend at nothing)
+	                   // 7 average (body shots, misses every third parry), 8 masher (sprays, presses Defend at nothing),
+	                   // 9 tour (every move the player has, one after another, for filming; -GPTourPitch= looks down)
+	void UpdateTour(double Now);
+	double TourStart = -1.0;
+	int32 TourStep = -1;
+	float TourPitch = 0.f;
+	float TourYaw = 0.f;
 	int32 BotContacts = 0;
 	double BotNextMash = 0.0;
 	TSet<uint32> BotHandledProjectiles;

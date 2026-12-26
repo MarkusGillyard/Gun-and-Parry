@@ -49,6 +49,8 @@ public:
 
 	/** Plays the first FrameCount frames of an effect at Fps, Size centimetres across. */
 	void Play(EGPEffect Effect, const FVector& Location, GP::EPaletteColor Color, float Size, float Fps = 12.f, int32 FrameCount = Frames);
+	/** The same, but it stays on a bone that moves (a muzzle star on the finger the shot throws up). */
+	void PlayOn(EGPEffect Effect, const USceneComponent* On, FName Bone, const FVector& Location, GP::EPaletteColor Color, float Size, float Fps, int32 FrameCount);
 	/** A reward streak from a dead Shadow's eyes to the player; ChimePitch 0 arrives silently. */
 	void Streak(const FVector& From, GP::EPaletteColor Color, float ChimePitch);
 	/** A miss: a blot of ink Size centimetres across on a surface. */
@@ -67,6 +69,9 @@ private:
 		EGPEffect Effect = EGPEffect::InkSplash;
 		FVector Location = FVector::ZeroVector;
 		FVector From = FVector::ZeroVector;
+		TWeakObjectPtr<const USceneComponent> On; // rides on this bone, Offset from it
+		FName Bone;
+		FVector Offset = FVector::ZeroVector;
 		double Start = 0.0;
 		float Fps = 12.f;
 		int32 FrameCount = Frames;
