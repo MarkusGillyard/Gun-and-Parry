@@ -864,7 +864,7 @@ wider view in Rage is comfortable.
 
 ## The hall in the Bleak (2026-12-26, branch `hall-of-the-round`, not released)
 
-Editor build; every fight is a bot's. Every row is the final hall. Before and after: `Docs/Evidence/Hall/`. Pictures and logs: `evidence/hall-20261225/` on the storage drive.
+Editor build except the two package rows; every fight is a bot's. Every row is the final hall. Before and after: `Docs/Evidence/Hall/`. Pictures and logs: `evidence/hall-20261225/` on the storage drive.
 
 | Check | How | Result |
 |---|---|---|
@@ -876,6 +876,10 @@ Editor build; every fight is a bot's. Every row is the final hall. Before and af
 | Paths | the same fights | Shadows reached and fought the bot in both; collision and navigation are the old greybox, unchanged. |
 | Five colors, test map | `check_colors.py` on `L_ColorProof` | 45 of 45 swatches, 0 off-palette pixels of 2,073,600. |
 | Menus | captures of Extras, Credits and The Bleak; the title and Stats one build earlier | Read clearly; each looks at its corner of the new hall. |
+| Shipping package | `package_linux Shipping` from `f485404`, 298 MB unpacked; two 28 s fights from wave 5, empty home folder, 1920 x 1080, cap 120 | Exit 0, both reached wave 7. Slowest frame 10.81 ms on the first launch, 8.34 ms on the second. Memory about 1,600 MB, against 1,528 MB in 0.15.2. |
+| Replay | the package, 4 retries, 15 s apart | 10 waves compared, 0 differ. |
 
-**Not checked:** a packaged build and its size, and the replay comparison (no retries in these runs).
+An earlier package run had one frame over 100 ms while it saved a screenshot; without one there were none.
+Not a release: no archive was made, and only one computer has run it.
+
 **Needs a person:** the mood, the brightness, whether a Shadow is ever lost against the stone, and The Bleak's text.
