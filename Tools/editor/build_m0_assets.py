@@ -192,6 +192,14 @@ def primitive_scalar(material, name, index, x, y):
     return node
 
 
+def signal_glow(material, hue, brightness, x, y):
+    """A palette colour at a brightness that never bleaches it (SignalGlow.hlsl)."""
+    node = custom_node(material, read("SignalGlow.hlsl"), ["Hue", "Glow"], x, y, "Signal glow")
+    connect(hue, node, "Hue")
+    connect(brightness, node, "Glow")
+    return node
+
+
 def build_swatch(mpc, name, unlit):
     """Swatch material: color index in custom primitive data 0, brightness (unlit only) in 1."""
     material = fresh(name, LOOK, unreal.Material, unreal.MaterialFactoryNew())
@@ -203,10 +211,8 @@ def build_swatch(mpc, name, unlit):
         y += 80
     if unlit:
         material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
-        multiply = MEL.create_material_expression(material, unreal.MaterialExpressionMultiply, -150, 0)
-        connect(pick, multiply, "A")
-        connect(primitive_scalar(material, "Brightness", 1, -400, 200), multiply, "B")
-        MEL.connect_material_property(multiply, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+        glow = signal_glow(material, pick, primitive_scalar(material, "Brightness", 1, -400, 200), -150, 0)
+        MEL.connect_material_property(glow, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
     else:
         MEL.connect_material_property(pick, "", unreal.MaterialProperty.MP_BASE_COLOR)
         rough = MEL.create_material_expression(material, unreal.MaterialExpressionConstant, -300, 250)

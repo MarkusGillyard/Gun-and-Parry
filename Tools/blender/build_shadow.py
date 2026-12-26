@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import shadow_anim  # noqa: E402
 from mathutils import Quaternion, Matrix, Vector
 from mathutils.bvhtree import BVHTree
+from mathutils.geometry import delaunay_2d_cdt
 
 ADDON = "bl_ext.user_default.mpfb"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -331,6 +332,100 @@ def decimate(body):
     return tris
 
 
+def clean_head(body, centre, radii):
+    """Filling the mouth and the eye sockets left folds and slivers that light catches as specks. The oval is
+    simple, so its skin from the jaw up is made afresh: even points on it, stitched to the edge that is left
+    of the neck. Then the head is looked at from
+    every side: each ray must meet skin that faces it."""
+    # The cut slopes: under the chin in front, where the mouth's folds reach, and up at the nape, where the
+    # neck runs into the skull.
+    def above(co, more=0.0):
+        return co.z > centre.z - 0.52 * radii.z + 0.36 * radii.z * (co.y - centre.y) / radii.y + more
+
+    def outward(co):
+        return Vector(tuple((co[i] - centre[i]) / radii[i] ** 2 for i in range(3))).normalized()
+
+    def onto(co):
+        local = Vector(tuple((co[i] - centre[i]) / radii[i] for i in range(3))).normalized()
+        return Vector(tuple(centre[i] + local[i] * radii[i] for i in range(3)))
+    bm = bmesh.new()
+    bm.from_mesh(body.data)
+    layer, head = bm.verts.layers.deform.verify(), body.vertex_groups["head"].index
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if above(v.co)], context="VERTS")
+    # What is left of the old skin inside the jaw goes too: only the one ring round the neck may be open.
+    rim = {v for e in bm.edges if e.is_boundary for v in e.verts if above(v.co, -0.03)}
+    ring, seen = [], set()
+    for v in rim:
+        if v in seen:
+            continue
+        loop, stack = [], [v]
+        seen.add(v)
+        while stack:
+            u = stack.pop()
+            loop.append(u)
+            for e in u.link_edges:
+                w = e.other_vert(u)
+                if e.is_boundary and w in rim and w not in seen:
+                    seen.add(w)
+                    stack.append(w)
+        ring = max(ring, loop, key=len)
+    for v in ring:
+        v.co = onto(v.co)
+    count, fresh = 900, []
+    for i in range(count):
+        z = 1 - 2 * (i + 0.5) / count
+        way = Vector((math.cos(2.39996323 * i) * math.sqrt(1 - z * z), math.sin(2.39996323 * i) * math.sqrt(1 - z * z), z))
+        spot = Vector(tuple(centre[k] + way[k] * radii[k] for k in range(3)))
+        if above(spot, 0.004):
+            v = bm.verts.new(spot)
+            v[layer][head] = 1.0
+            fresh.append(v)
+    # Flattened like a map, seen from the neck, the edge is the map's border: every point of it is kept.
+    order = [ring[0]]
+    while len(order) < len(ring):
+        order.append(next(v for v in ring if v not in order and any(e.is_boundary and e.other_vert(v) is order[-1] for e in v.link_edges)))
+    down = Vector((0.0, -0.36, -1.0)).normalized()
+    side = down.cross(Vector((1, 0, 0))).normalized()
+    across = side.cross(down)
+
+    def flat(co):
+        local = Vector(tuple((co[i] - centre[i]) / radii[i] for i in range(3))).normalized()
+        return Vector((local.dot(across), local.dot(side))) / (1.02 - local.dot(down))
+    points = order + fresh
+    _, _, faces, origins, _, _ = delaunay_2d_cdt([flat(v.co) for v in points], [], [list(range(len(order)))], 1, 1e-7)
+    if any(len(o) != 1 for o in origins):
+        raise RuntimeError("the edge of the head crosses itself")
+    for face in faces:
+        f = bm.faces.new([points[origins[i][0]] for i in face])
+        f.smooth = True
+        f.normal_update()
+        if f.normal.dot(outward(f.calc_center_median())) < 0:
+            f.normal_flip()
+    log("a fresh head:", len(fresh), "points inside an edge of", len(ring))
+    left = [tuple(round(c, 4) for c in e.verts[0].co) for e in bm.edges if e.is_boundary and above(e.verts[0].co, -0.03)]
+    if left:
+        raise RuntimeError("the head is open at %s" % left[:6])
+    tree = BVHTree.FromBMesh(bm)
+    bm.to_mesh(body.data)
+    bm.free()
+    bad, count = 0, 4000
+    for i in range(count):
+        z = 1 - 1.85 * (i + 0.5) / count
+        way = Vector((math.cos(2.39996323 * i) * math.sqrt(1 - z * z), math.sin(2.39996323 * i) * math.sqrt(1 - z * z), z))
+        spot = Vector(tuple(centre[k] + way[k] * radii[k] for k in range(3)))
+        if not above(spot, 0.006):
+            continue  # the neck
+        out = outward(spot)
+        hit, normal, _, far = tree.ray_cast(spot + out * 0.05, -out)
+        if hit is None or normal.dot(out) < 0.5 or abs(far - 0.05) > 0.01:
+            bad += 1
+            if bad < 12:
+                log("  at", tuple(round(c, 4) for c in spot), "far", None if far is None else round(far, 3))
+    if bad:
+        raise RuntimeError("%d of %d looks at the head meet a hole or a fold" % (bad, count))
+    log("the head is whole from", count, "sides")
+
+
 def add_eyes(body, rig):
     """Slanted almond eyes on the face, angled down toward the centre (concept sheet)."""
     head, tail = bone_world(rig, "head")
@@ -498,6 +593,7 @@ def main():
     big_hands(body, rig, weights)
     source_tris = decimate(body)
     crown(body, "decimate")
+    clean_head(body, head_centre, head_radii)
     eyes = add_eyes(body, rig)
     body = assign_slots(body, eyes)
     bone_names = {b.name for b in rig.data.bones}

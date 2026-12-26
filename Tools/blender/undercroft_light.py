@@ -6,6 +6,7 @@
 # straight out gives the colour of the light, three tilted ones tell which way it comes from. The materials
 # use both (Tools/editor/shaders/Light.hlsl), so carved detail still catches the light, at no cost per frame.
 import math
+import os
 
 import bpy
 import numpy as np
@@ -130,6 +131,58 @@ def bake(points, normals, samples):
     bpy.data.objects.remove(ob)
     bpy.data.images.remove(image)
     return data.reshape(-1, 4)[:count, :3].astype(float)
+
+
+AIR_CELL, AIR_SIDE = 50.0, 80                       # cm between places; the hall is AIR_SIDE of them square
+AIR_FLOORS = (-110.0, 20.0, 110.0, 200.0, 330.0)    # heights: down in the Pit, shin, chest, over a head, the top of a bounce
+AIR_WAYS = np.array(((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)), dtype=float)
+
+
+def light_air(path, samples=256):
+    """The light in the air where anyone can stand, for the Shadows and the player's hands (ShadowSkin.hlsl):
+    at every place, what a white card facing each of the six ways would show. Written as one picture of
+    30 slices side by side (each way's five heights, lowest first), which the editor folds into a volume."""
+    middle = (np.arange(AIR_SIDE) + 0.5) * AIR_CELL - AIR_CELL * AIR_SIDE / 2
+    y, x = np.meshgrid(middle, middle, indexing="ij")
+    floor = np.stack([x.ravel(), y.ravel()], axis=1)
+    p = np.concatenate([np.column_stack([floor, np.full(len(floor), z)]) for z in AIR_FLOORS])
+    got = np.concatenate([bake(p, np.tile(way, (len(p), 1)), samples) for way in AIR_WAYS]).reshape(6, len(AIR_FLOORS), AIR_SIDE, AIR_SIDE, 3)
+    # Places inside a wall or under the floor see nothing: they take what their neighbours get, so the light
+    # does not fade beside every pillar.
+    luma = got @ np.array((0.2126, 0.7152, 0.0722))
+    seen = (luma > 0.01).sum(axis=0) >= 4
+    print(f"light: air, {len(p)} places, {(~seen).sum()} of them in the stone", flush=True)
+    for _ in range(AIR_SIDE):
+        if seen.all():
+            break
+        total, weight = np.zeros_like(got), np.zeros(seen.shape)
+        for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+            total += np.roll(got * seen[None, ..., None], (dy, dx), axis=(2, 3))
+            weight += np.roll(seen, (dy, dx), axis=(1, 2))
+        fill = ~seen & (weight > 0)
+        if not fill.any():
+            got[:, ~seen] = got[:, seen].mean(axis=1, keepdims=True)
+            break
+        got[:, fill] = (total / np.maximum(weight, 1)[None, ..., None])[:, fill]
+        seen |= fill
+    # Beside a flame the light has no upper end. Level it off, keeping its colour, so one step is never a jump;
+    # then ease each place into its neighbours, so nothing crawls over a body as it walks.
+    luma = got @ np.array((0.2126, 0.7152, 0.0722))
+    got /= (1 + luma / 3.0)[..., None]
+    for axis in (2, 3):
+        wide = np.pad(got, [(1, 1) if a == axis else (0, 0) for a in range(5)], mode="edge")
+        got = 0.5 * got + 0.25 * (np.take(wide, range(AIR_SIDE), axis) + np.take(wide, range(2, AIR_SIDE + 2), axis))
+    print("light: air, median %.3f, 5%% %.3f, 95%% %.3f, most %.2f" % (*np.percentile(luma, (50, 5, 95)), luma.max()), flush=True)
+    slices = got.reshape(-1, AIR_SIDE, AIR_SIDE, 3)
+    wide = np.concatenate(list(slices), axis=1).astype(np.float32)
+    h, w = wide.shape[:2]
+    image = bpy.data.images.new("Air", w, h, float_buffer=True, alpha=False)
+    image.colorspace_settings.name = "Non-Color"
+    # Blender's rows run upward and a texture's run downward: the first row written is the hall's -Y side.
+    image.pixels.foreach_set(np.concatenate([wide[::-1], np.ones((h, w, 1), np.float32)], axis=2).ravel())
+    image.filepath_raw, image.file_format = path, "OPEN_EXR"
+    image.save()
+    np.save(os.path.splitext(path)[0] + ".npy", got.astype(np.float32))
 
 
 def light_vertices(parts, samples=192):

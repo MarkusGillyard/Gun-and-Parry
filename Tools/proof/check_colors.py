@@ -2,7 +2,7 @@
 # Checks a capture of L_ColorProof against the five colors (First Direction section 14).
 # Copyright 2026-2027 Cinqic. All rights reserved.
 #
-#   python3 -I Tools/proof/check_colors.py <capture.png> [--raw] [--json out.json]
+#   python3 -I Tools/proof/check_colors.py <capture.png> [--raw | --signals] [--json out.json]
 #
 # The capture comes from the game's -GPShot=<file.png>, which also writes <file>.json with the
 # screen position of every swatch. Without --raw (color pass on) it requires:
@@ -12,6 +12,8 @@
 #      (Tools/editor/shaders/ColorSnap.hlsl darkens the top band by |grain| * 0.03, |grain| <= 0.5);
 #   3. every pixel of the whole frame is one of the three hues exactly, or a grey on the line from
 #      ink black to chalk white (greys are allowed for shading), within 1/255 per channel.
+# With --signals (the game run with -GPNatural, the look the hall has) it requires only what a fight needs:
+# every Crimson, Azure and Emerald swatch that gives its own light is exactly its hex value, however bright.
 # With --raw (the game run with -GPRawTonemap) it only measures how far the default filmic
 # tonemapper moves each swatch from its hex value, and never fails.
 # Standard library only: FLOWBOX has no numpy.
@@ -123,9 +125,9 @@ def block(pixels, width, height, x, y, radius):
 
 def main(argv):
     if not argv or argv[0].startswith("-"):
-        print(__doc__ or "usage: check_colors.py <capture.png> [--raw] [--json out.json]")
+        print(__doc__ or "usage: check_colors.py <capture.png> [--raw | --signals] [--json out.json]")
         return 2
-    png, raw = argv[0], "--raw" in argv
+    png, raw, signals = argv[0], "--raw" in argv, "--signals" in argv
     out_json = argv[argv.index("--json") + 1] if "--json" in argv else None
     width, height, pixels = read_png(png)
     with open(os.path.splitext(png)[0] + ".json", encoding="utf-8") as handle:
@@ -137,6 +139,8 @@ def main(argv):
     results, failures = [], []
     for swatch in sorted(meta["swatches"], key=lambda s: s["tag"]):
         _, color, kind, level = swatch["tag"].split("|")
+        if signals and not (kind == "Unlit" and color in HUES and float(level) >= 1.0):
+            continue
         sample = block(pixels, width, height, swatch["x"], swatch["y"], 4)
         counts = {}
         for c in sample:
@@ -165,7 +169,7 @@ def main(argv):
         results.append(row)
 
     frame = {"pixels": width * height}
-    if not raw:
+    if not raw and not signals:
         bad = {}
         hues = greys = 0
         cache = {}
@@ -204,7 +208,7 @@ def main(argv):
         for f in failures:
             print("  " + f)
         return 1
-    print(f"PASS: {len(results)} swatches; every pixel of the frame is on the palette")
+    print(f"PASS: {len(results)} swatches" + ("" if signals else "; every pixel of the frame is on the palette"))
     return 0
 
 

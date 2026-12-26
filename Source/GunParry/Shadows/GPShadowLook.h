@@ -52,8 +52,8 @@ enum class EGPClip : uint8
 
 /**
  * The one Shadow body every character shares (section 14 and Markus's "Shadow eye variants"
- * concept sheet): SK_Shadow (built and keyframed by Tools/blender/build_shadow.py), in M_ShadowBody,
- * ink with a chalk rim, plus slanted almond eyes in their own material slots. It plays one clip at
+ * concept sheet): SK_Shadow (built and keyframed by Tools/blender/build_shadow.py), in M_ShadowSkin
+ * (Tools/editor/build_skin.py): ink that takes the hall's light, with a pale edge, plus slanted almond eyes in their own material slots. It plays one clip at
  * a time, crossfading from the old clip into the new one (UGPShadowAnimInstance): attacks blend in
  * within a few frames so every telegraph keeps its timing, calmer changes over up to a quarter
  * second. Posture (lean, twist) moves on springs, and hits kick it. Travelling, the legs follow the
@@ -71,6 +71,9 @@ struct FGPShadowLook
 	TObjectPtr<UStaticMeshComponent> Head = nullptr;  // invisible; collision for headshots, tagged "Head"
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Crack = nullptr; // the Boss's crack, hidden on everyone else
+	/** The dark on the floor under the feet: a flat card (M_FloorShade), placed by ShadeFloor. */
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Shade = nullptr;
 	/** Indexed by EGPClip, loaded in Setup; held here so they are never collected. */
 	UPROPERTY()
 	TArray<TObjectPtr<UAnimSequence>> Clips;
@@ -122,4 +125,9 @@ struct FGPShadowLook
 	/** A hit: the body jolts by about LeanDegrees back and TwistDegrees around, and recovers. */
 	void Jolt(float LeanDegrees, float TwistDegrees);
 	void SetVisible(bool bVisible);
+	/**
+	 * Darkens the floor under the body: tight under a planted foot, wider and fainter as it lifts, so
+	 * nobody seems to float. Once a frame, after the pose. Strength 0 takes it away.
+	 */
+	void ShadeFloor(float Strength = 1.f);
 };

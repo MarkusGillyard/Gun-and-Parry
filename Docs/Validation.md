@@ -883,3 +883,24 @@ An earlier package run had one frame over 100 ms while it saved a screenshot; wi
 Not a release: no archive was made, and only one computer has run it.
 
 **Needs a person:** the mood, the brightness, whether a Shadow is ever lost against the stone, and The Bleak's text.
+
+## Shadows that belong in the hall (2026-12-26, branch `shadow-skin`, not released)
+
+Editor build except the package row; every fight is a bot's. Pictures: `Docs/Evidence/Shadows/`. Logs and more pictures: `evidence/shadows-20261226/` on the storage drive.
+
+| Check | How | Result |
+|---|---|---|
+| Rules, engine tests | `Tools/ue.sh run_tests` | 446 checks, 0 failed; 14 of 14 pass. New: the skin, the floor's shade, the light's size and the bones the shade follows. |
+| Signal colors, the hall's look | `check_colors.py --signals` on `L_ColorProof` with `-GPNatural` | Before: 4 of 9 wrong (crimson #FF6156, azure #72E9ED). After: 9 of 9 exact at brightness 50%, 100% and 150%. |
+| Five colors, test map | `check_colors.py` on `L_ColorProof` | 45 of 45 swatches, 0 off-palette pixels. |
+| Frame rate, 1920 x 1080 | wave 5, play bot, 26 s, cap 165; before the color fix | 3,961 frames, slowest 6.07 ms; GPU median 4.29 ms, p99 5.92 ms (4.32 and 5.80 without the skin). |
+| Frame rate, 3440 x 1440 | the same, 20 s | median 8.54 ms (about 117 frames a second), p99 10.34 ms, slowest 11.84 ms. |
+| Motion | the same fight | 0 pops for hands and Shadows. |
+| Replay | wave 1, play bot, 3 retries, 15 s apart | 7 waves compared, 0 differ. |
+| Shipping package | `package_linux Shipping` from `e96a242`, 299 MB unpacked; two fights from wave 5 (26 s and 20 s), empty home folder, 1920 x 1080, cap 120 | Exit 0, reached waves 7 and 6. 5,039 frames, none over 50 ms. Memory 1,576 to 1,678 MB at the end, 1,754 MB at most. |
+| Replay | the package, 4 retries, 15 s apart | 10 waves compared, 0 differ; 7,082 frames, none over 50 ms. |
+| The Shadow's head | `build_shadow.py`, from 4,000 sides | No fold or hole. The old one had a fold that showed as a white speck on every face. |
+
+Not photographed: the Boss from close by (it wears the same body and skin) and Green Eyes from close by.
+
+**Needs a person:** whether the Shadows are black enough and never lost in a dark corner, and whether the azure veins read as well in a fight as the blue arm did.

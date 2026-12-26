@@ -74,6 +74,14 @@ gp_require_quiet() {
 capped() { systemd-run --user --scope -p MemoryMax="${MEM_MAX:-20G}" -p MemorySwapMax=1G --quiet "$@"; }
 
 
+# The engine is on a spinning disk: once after each boot, before the editor first starts, read what it is
+# about to look for (about a minute and a half, instead of many minutes of seeking).
+gp_warm() {
+	local done="${XDG_RUNTIME_DIR:-/tmp}/gp-engine-warm" # gone when the computer restarts
+	[ -e "$done" ] && return 0
+	python3 -I "$GP_REPO/Tools/warm_engine.py" "$GP_ENGINE" >&2 && : > "$done"
+}
+
 generate_project_files() {
 	gp_check_engine || return 1
 	bash "$GP_ENGINE/Engine/Build/BatchFiles/Linux/GenerateProjectFiles.sh" -project="$GP_PROJECT" -game -vscode
@@ -94,6 +102,7 @@ build_game() {
 # space-free temporary folder runs the real script with runpy. Fails unless the script finished.
 editor_py() {
 	gp_check_engine && gp_check_storage && gp_require_quiet || return 1
+	gp_warm
 	local script; script=$(realpath -e -- "${1:?usage: editor_py <script.py> [args]}") || return 1
 	shift
 	local dir; dir=$(mktemp -d /tmp/gp-editor-py.XXXXXX) || return 1
@@ -113,6 +122,7 @@ run_tests() {
 	local filter="${1:-GunParry}"
 	"$GP_REPO/Tests/Core/run.sh" || return 1
 	gp_check_engine && gp_check_storage && gp_require_quiet || return 1
+	gp_warm
 	local log="$GP_STORAGE/logs/tests-$(date +%Y%m%d-%H%M%S).log"
 	capped "$GP_ENGINE/Engine/Binaries/Linux/UnrealEditor-Cmd" "$GP_PROJECT" "${GP_DDC_ARGS[@]}" \
 		-nullrhi -unattended -nopause -nosplash -NoSound \
@@ -134,6 +144,7 @@ run_tests() {
 # the music and every sound play (and log) without reaching the speakers.
 run_game() {
 	gp_check_engine && gp_check_storage && gp_require_quiet || return 1
+	gp_warm
 	local sound=(-nosound)
 	if [ -n "${GP_SOUND:-}" ]; then
 		sound=()
@@ -151,6 +162,7 @@ run_game() {
 
 editor() {
 	gp_check_engine && gp_check_storage && gp_require_quiet || return 1
+	gp_warm
 	capped "$GP_ENGINE/Engine/Binaries/Linux/UnrealEditor" "$GP_PROJECT" "${GP_DDC_ARGS[@]}" "$@"
 }
 

@@ -31,7 +31,6 @@
 #include "Input/GPInput.h"
 #include "InputActionValue.h"
 #include "Kismet/GameplayStatics.h"
-#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
@@ -58,12 +57,6 @@ namespace
 	constexpr double PlayerTuckDown = 5.0;         // cm they sink ...
 	constexpr double PlayerTuckPitch = -2.0;       // ... and degrees they tip
 	constexpr double PlayerRageSlowMo = 0.25;      // real seconds of slow motion on Rage activation
-
-	void SetPlayerPartColor(UPrimitiveComponent* Part, GP::EPaletteColor Color, float Brightness = 1.f)
-	{
-		Part->SetCustomPrimitiveDataFloat(0, static_cast<float>(Color));
-		Part->SetCustomPrimitiveDataFloat(1, Brightness);
-	}
 
 	/**
 	 * This frame's real seconds (not slowed by hit-stop or slow motion), capped at 0.1. Taken from
@@ -137,7 +130,7 @@ AGPCharacter::AGPCharacter()
 	// First-person arms: the Shadow's own arms, skinned, reaching forward from just below the
 	// camera. Only the owner sees them.
 	static ConstructorHelpers::FObjectFinder<USkeletalMesh> ArmMesh(TEXT("/Game/GunParry/Characters/SK_Shadow_Arms.SK_Shadow_Arms"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> ArmBodyMaterial(TEXT("/Game/GunParry/Look/M_ShadowBody.M_ShadowBody"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> ArmBodyMaterial(TEXT("/Game/GunParry/Look/M_ShadowSkin.M_ShadowSkin"));
 	HandsRoot = CreateDefaultSubobject<USceneComponent>(TEXT("HandsRoot"));
 	HandsRoot->SetupAttachment(FirstPersonCamera);
 	LeftForearm = MakePlayerArm(this, TEXT("LeftForearm"), ArmMesh.Object, ArmBodyMaterial.Object, HandsRoot);
@@ -182,15 +175,6 @@ void AGPCharacter::BeginPlay()
 	Defend->OnCounterDue.AddUObject(this, &AGPCharacter::OnCounterDue);
 
 	PlayerLook.Setup(GP::EPaletteColor::Azure, GP::EPaletteColor::Azure, false);
-	SetPlayerPartColor(LeftForearm, GP::EPaletteColor::Ink);
-	SetPlayerPartColor(RightHand, GP::EPaletteColor::Ink);
-	ArmMaterial = RightHand->GetMaterial(0);
-	if (UMaterialInterface* Eye = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/GunParry/Look/M_Eye.M_Eye")))
-	{
-		AzureArm = UMaterialInstanceDynamic::Create(Eye, this);
-		AzureArm->SetVectorParameterValue(TEXT("Color"), FLinearColor(FColor(0x00, 0x88, 0xFF)));
-	}
-
 	PlayerLook.SetVisible(false);
 	// The hands: each component shows one arm; both pivot at their shoulder joint.
 	HandClips.Reset();
@@ -659,11 +643,13 @@ void AGPCharacter::OnRageShot(const FGPShotResult& Result)
 	{
 		LeftPitch.Kick(1500.0);
 		LeftBack.Kick(-500.0);
+		LeftCharge = 2.f;
 	}
 	else
 	{
 		RecoilPitch.Kick(1500.0);
 		RecoilBack.Kick(-500.0);
+		RightCharge = 2.f;
 	}
 	if (bCameraKick)
 	{
@@ -731,8 +717,10 @@ FVector AGPCharacter::Fingertip(bool bLeft) const
 	return Joint + (Joint - Before).GetSafeNormal() * 3.f;
 }
 
-void AGPCharacter::SetOffstage(bool bOffstage)
+void AGPCharacter::SetOffstage(bool bInOffstage)
 {
+	bOffstage = bInOffstage;
+	PlayerLook.ShadeFloor(bOffstage ? 0.f : 1.f);
 	PlayerLook.Body->SetCastHiddenShadow(!bOffstage);
 	// The first-person arms belong to the first-person view alone.
 	LeftForearm->SetHiddenInGame(bOffstage);
@@ -1040,6 +1028,7 @@ void AGPCharacter::UpdateBody(double Now)
 	{
 		PlayerLook.Play(EGPClip::Idle, true);
 	}
+	PlayerLook.ShadeFloor(bOffstage ? 0.f : 1.f);
 }
 
 void AGPCharacter::UpdateRage(double Now, double RealNow)
@@ -1303,13 +1292,16 @@ void AGPCharacter::UpdateHands(double RealNow, float DeltaTime)
 	RightHand->SetRelativeTransform(FTransform(-RightShoulder) * RightPlace);
 	UpdateHandClips();
 
-	// The parry flashes the forearm azure; in Rage both arms burn azure.
+	// The parry lights the forearm from inside, azure; in Rage both arms burn, brighter for a moment with
+	// each shot. It comes at once and dies away over about a tenth of a second.
 	const bool bFlash = RealNow < ForearmFlashUntil;
-	if (AzureArm)
+	const auto Burn = [RealDt](USkeletalMeshComponent* Arm, float& Charge, float Wanted)
 	{
-		LeftForearm->SetMaterial(0, bFlash || bRageOn ? static_cast<UMaterialInterface*>(AzureArm) : ArmMaterial.Get());
-		RightHand->SetMaterial(0, bRageOn ? static_cast<UMaterialInterface*>(AzureArm) : ArmMaterial.Get());
-	}
+		Charge = Charge < Wanted ? Wanted : FMath::FInterpTo(Charge, Wanted, RealDt, 14.f);
+		Arm->SetCustomPrimitiveDataFloat(0, Charge < 0.01f ? 0.f : Charge); // M_ShadowSkin: Charge
+	};
+	Burn(LeftForearm, LeftCharge, bFlash ? 1.4f : bRageOn ? 1.f : 0.f);
+	Burn(RightHand, RightCharge, bRageOn ? 1.f : 0.f);
 	const bool bShowHands = IsAlive() && !bHideHands;
 	LeftForearm->SetVisibility(bShowHands);
 	RightHand->SetVisibility(bShowHands);

@@ -4,7 +4,7 @@ A small, free first-person score-attack shooter in Unreal Engine 5.8.4, made for
 project, set in the Wyseforge. You are a Shadow with azure eyes and finger guns, in a hall where the dead stop to
 fight; defending is the strongest way to attack.
 
-![A parried blow lands in a crimson clash, with more Shadows coming down the hall](Docs/Evidence/Hall/fight.jpg)
+![Two Shadows with crimson eyes close in on the player's raised hands in a torchlit hall](Docs/Evidence/Hall/fight.jpg)
 
 | The Court | The Gallery |
 |---|---|
@@ -88,6 +88,7 @@ Tools/ue.sh editor_py Tools/editor/build_game.py                 # sounds, Shado
 python3 -I Tools/art/get_cc0.py                                  # the hall's CC0 surfaces and models, once
 Tools/blender/make_undercroft.sh 64                              # shape, light and check the hall (2 min), then lay it:
 Tools/ue.sh editor_py Tools/editor/build_undercroft.py textures materials meshes level
+Tools/ue.sh editor_py Tools/editor/build_skin.py                 # the hall's light on the Shadows, their skin, their shade
 Tools/blender/run_blender.sh Tools/blender/build_shadow.py       # the Shadow and its clips, then:
 Tools/ue.sh editor_py Tools/editor/import_shadow.py
 Tools/blender/run_blender.sh Tools/blender/build_shots.py        # the Shadows' shots, then:

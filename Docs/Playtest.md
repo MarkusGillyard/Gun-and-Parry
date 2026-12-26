@@ -40,6 +40,9 @@ launch.
 - [ ] **The rebuilt hall (next version):** does it feel old, mysterious and all one place? Too bright, too dark, too
   busy? Do you ever lose a Shadow, a shot or an eye against it, or bump into something you could not see? Do the
   floor lines help you find your way? Do the four Gallery columns get in the way?
+- [ ] **The Shadows' skin (next version):** do they belong in the hall now? Still black enough? Do you ever lose one
+  in a dark corner? Do your own hands look right up close?
+- [ ] **Veins of azure (next version):** parry, then use Rage. Better than the blue arms, or too much?
 - [ ] **The Bleak (Extras, next version):** is the page true to the Wyseforge, and in the right voice?
 - [ ] **Menus (0.13.0):** try them with the mouse, then the pad. Is the ink wipe into a run quick
   enough? Is anything hard to read?

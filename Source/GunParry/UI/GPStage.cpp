@@ -160,4 +160,8 @@ void AGPStage::Tick(float DeltaTime)
 	const FStageMark& Hero = S.Marks[0];
 	const float ToEye = FMath::FindDeltaAngleDegrees(Hero.Yaw, static_cast<float>((FVector(Eye.X, Eye.Y, 0.0) - FVector(Hero.Place, 0.0)).Rotation().Yaw));
 	Cast[0].SetPose(0.f, FMath::Lerp(9.f * FMath::Sin(T * 0.31f) * FMath::Sin(T * 0.13f + 1.f), ToEye, Aiming), 0.f, DeltaTime);
+	for (int32 Index = 0; Index < CastCount; ++Index)
+	{
+		Cast[Index].ShadeFloor(S.Marks[Index].bThere ? 1.f : 0.f);
+	}
 }

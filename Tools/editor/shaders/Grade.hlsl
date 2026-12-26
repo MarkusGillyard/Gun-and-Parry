@@ -26,10 +26,10 @@ if (Vivid > 0.55 && Mx > 0.30)
 		D = min(D, 6.2831853 - D);
 		// Fire is orange (0.3 and more from crimson); the reds' window is the narrow one.
 		float Window = k == 0 ? 0.24 : 0.42;
-		float Need = k == 0 ? 0.80 : 0.62;
+		float Need = k == 0 ? 0.76 : 0.62;
 		if (D < Window && Vivid > Need)
 		{
-			return lerp(C, E, saturate((Vivid - Need) * 12.0) * saturate((Mx - 0.30) * 5.0));
+			return lerp(C, E, saturate((Vivid - Need) * 18.0) * saturate((Mx - 0.30) * 5.0));
 		}
 	}
 }

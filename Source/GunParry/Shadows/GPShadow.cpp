@@ -869,6 +869,7 @@ void AGPShadow::UpdateDeath(float DeltaTime)
 	const float Melt = FMath::Clamp((Since - 0.3f) / 0.45f, 0.f, 1.f);
 	Look.Body->SetRelativeScale3D(FVector(1.f + 0.25f * Melt, 1.f + 0.25f * Melt, 1.f - 0.85f * Melt * Melt));
 	Look.SetPose(0.f, 0.f, 30.f * Melt, DeltaTime);
+	Look.ShadeFloor(1.f - Melt * Melt);
 	if (!bDeathPooled && Since >= 0.3f)
 	{
 		// A second, smaller splash low down as the body gives way. Effect cards face the camera, so
@@ -976,4 +977,5 @@ void AGPShadow::UpdateLook(double Now, float DeltaTime)
 		}
 	}
 	Look.SetPose(Hunch, Side, RiseLower, DeltaTime);
+	Look.ShadeFloor(1.f - FMath::Clamp(RiseLower / 120.f, 0.f, 1.f));
 }
