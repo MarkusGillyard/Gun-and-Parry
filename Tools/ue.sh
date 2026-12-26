@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright 2026-2027 Cinqic. All rights reserved.
 # Engine commands for Gun & Parry on FLOWBOX (Linux). Run a command, or source the file and call
 # the functions:
 #

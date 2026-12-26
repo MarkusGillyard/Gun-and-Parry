@@ -4,7 +4,7 @@
 #
 #   Tools/ue.sh editor_py Tools/editor/import_fonts.py
 #
-# Noto Serif Display Bold: titles, the score, large numbers. Noto Sans Regular and Bold: small text.
+# Noto Serif Display Bold: titles, the score, large numbers. Noto Sans Bold: small text.
 import os
 
 import unreal
@@ -42,6 +42,5 @@ def import_face(file):
 
 if __name__ == "__main__":
     display = import_face("NotoSerifDisplay-Bold.ttf")
-    text = import_face("NotoSans-Regular.ttf")
-    text_bold = import_face("NotoSans-Bold.ttf")
+    text = import_face("NotoSans-Bold.ttf")
     log("done")

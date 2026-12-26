@@ -1,3 +1,4 @@
+// The hall's machine: lines of light in the floor (M_Line). Copyright 2026-2027 Cinqic. All rights reserved.
 float3 C = S.Hue(Kind.x);
 float Px = max(fwidth(UV.y), 1e-5);
 float D = abs(UV.y - 0.5);

@@ -156,6 +156,8 @@ def import_textures():
     jobs = []  # file, name, kind, flip green
     for name in SURFACES:
         for file, kind in (("diffuse", "diff"), ("nor_dx", "nor"), ("arm", "arm")):
+            if (name, kind) == ("dirty_carpet", "diff"):
+                continue  # only its weave is used; the carpet's picture is our own (make_cloth.py)
             jobs.append((os.path.join(CC0, "textures", f"{name}_{file}.jpg"), f"T_{name}_{kind}", kind, False))
     for name, files in scans().items():
         for kind, file in files.items():

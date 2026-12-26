@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright 2026-2027 Cinqic. All rights reserved.
 # Runs Blender headless with an isolated user profile (Tools/blender/.blender_user, where the MPFB
 # add-on is installed), in a memory-capped scope. Never touches ~/.config/blender.
 #

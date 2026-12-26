@@ -1,3 +1,4 @@
+// The hall's machine: signs of light in the air (M_Holo). Copyright 2026-2027 Cinqic. All rights reserved.
 float3 C = S.Hue(Kind.x);
 float R = length(UV), A = atan2(UV.y, UV.x) / 6.2831853;
 float Px = max(fwidth(UV.x) + fwidth(UV.y), 1e-5) * 0.7;
