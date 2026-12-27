@@ -2,8 +2,7 @@
 
 For Markus, at your own pace. These are the things the machine checks can't cover. Play the release
 build in `release/<newest>/GunParry-<version>-linux-x86_64/` (run `GunParry.sh`), not the editor, so
-what you feel is what the build does. Points marked *next version* are not in 0.15.2 yet: run
-`Tools/ue.sh run_game` for those. Write down whatever you notice, even "felt off" with no
+what you feel is what the build does. Write down whatever you notice, even "felt off" with no
 reason. That is useful on its own.
 
 **Optional: let the game take notes.** (Needs 0.15.2 or newer.) Settings → Playtest Notes, off
@@ -37,22 +36,22 @@ launch.
 - [ ] **Running (0.12.0):** watch a Green Eye back away and one circle you. Do the legs look right?
   Do the feet feel planted?
 - [ ] **Misses (0.12.0):** shoot a wall. Are the dash, the ink blot and the tick good, or too much?
-- [ ] **Weight (next version):** run, stop dead, strafe, jump and land. Do you feel like a body now, or still a floating
+- [ ] **Weight (0.16.0):** run, stop dead, strafe, jump and land. Do you feel like a body now, or still a floating
   gun? Heavy, or only slow? Any motion sickness?
-- [ ] **Your arms and body (next version):** fire, reload, guard, parry, use Rage, look down while running. Does any
+- [ ] **Your arms and body (0.16.0):** fire, reload, guard, parry, use Rage, look down while running. Does any
   action look wrong or cover too much of the screen?
-- [ ] **The Shadows' moves (next version):** watch a Red Eye punch, a Green Eye shoot, the Boss do each attack, and all
+- [ ] **The Shadows' moves (0.16.0):** watch a Red Eye punch, a Green Eye shoot, the Boss do each attack, and all
   three die. Their heads move more now: are they still fair to hit?
-- [ ] **Smoothness (next version):** watch the moments between two moves: a Shadow stopping to punch, reeling from a
+- [ ] **Smoothness (0.16.0):** watch the moments between two moves: a Shadow stopping to punch, reeling from a
   parry, setting off again; your own hand going from a shot to a guard. Does anything still snap, float or skate?
   Is a head that turns to you alive, or unsettling in the wrong way?
-- [ ] **The rebuilt hall (next version):** does it feel old, mysterious and all one place? Too bright, too dark, too
+- [ ] **The rebuilt hall (0.16.0):** does it feel old, mysterious and all one place? Too bright, too dark, too
   busy? Do you ever lose a Shadow, a shot or an eye against it, or bump into something you could not see? Do the
   floor lines help you find your way? Do the four Gallery columns get in the way?
-- [ ] **The Shadows' skin (next version):** do they belong in the hall now? Still black enough? Do you ever lose one
+- [ ] **The Shadows' skin (0.16.0):** do they belong in the hall now? Still black enough? Do you ever lose one
   in a dark corner? Do your own hands look right up close?
-- [ ] **Veins of azure (next version):** parry, then use Rage. Better than the blue arms, or too much?
-- [ ] **The Bleak (Extras, next version):** is the page true to the Wyseforge, and in the right voice?
+- [ ] **Veins of azure (0.16.0):** parry, then use Rage. Better than the blue arms, or too much?
+- [ ] **The Bleak (Extras, 0.16.0):** is the page true to the Wyseforge, and in the right voice?
 - [ ] **Menus (0.13.0):** try them with the mouse, then the pad. Is the ink wipe into a run quick
   enough? Is anything hard to read?
 - [ ] **HUD (0.13.0):** are the ink strokes, the point pop-ups and the wave banner useful, or too much?
@@ -76,7 +75,7 @@ launch.
   - Is 1,300 health too long? Does Rage still end the fight too easily?
 - [ ] **Shots and parry (0.15.1):** do the new shots look right, and can you still judge when to parry them?
   Does the raised fist feel like a block? Does it ever cover something you need to see?
-- [ ] **Lessons from other shooters (next version):**
+- [ ] **Lessons from other shooters (0.16.0):**
   - When you are hit, does the crimson arc tell you where to look? Is it in the way?
   - Is the empty click clear, and quiet enough?
   - Can you hear that a Shadow is behind a wall, and does it help?

@@ -10,14 +10,11 @@ fight; defending is the strongest way to attack.
 |---|---|
 | ![A vaulted hall around a pillar of glowing glass](Docs/Evidence/Hall/court.jpg) | ![A stone tomb, a carpet and a fireplace under a vaulted ceiling](Docs/Evidence/Hall/gallery.jpg) |
 
-The pictures show the next version. The download below still has the earlier black and white hall
-([before and after](Docs/Evidence/Hall/before_after.jpg)).
-
-**[Download the early test build, 0.15.2](https://github.com/MarkusGillyard/Gun-and-Parry/releases/tag/v0.15.2)**
+**[Download the early test build, 0.16.0](https://github.com/MarkusGillyard/Gun-and-Parry/releases/tag/v0.16.0)**
 for 64-bit Linux: unpack it and run `./GunParry.sh`. The opening implies a suicide (not shown) and shows
 smoking; you can skip it.
 
-**The latest release is 0.15.2** (2026-12-24); `main` is ahead of it. What is new in both is in
+**The latest release is 0.16.0** (2026-12-26). What is new in it is in
 [Docs/RELEASE_NOTES.md](Docs/RELEASE_NOTES.md); what still needs a person to judge is in
 [Docs/Playtest.md](Docs/Playtest.md).
 
