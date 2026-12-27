@@ -6,7 +6,7 @@ This file ships beside every release package. `VERSION.txt` next to it names the
 `SHA256SUMS` lists a checksum for every file. Full evidence is in `Docs/Validation.md` in the
 repository.
 
-## Next version (not released yet)
+## 0.16.0: a body, a hall and an early test build (2026-12-26)
 
 ### Weight
 

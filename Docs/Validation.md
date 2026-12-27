@@ -959,3 +959,13 @@ body's parry clip changed after. The Boss's fight was checked again for motion.
 In the run that goes every way the Boss travelled for only 0.3 s and slid 43% of it; two footfalls are too few to judge.
 
 **Needs a person:** whether it looks natural. The numbers say that nothing jumps, skates or sinks, not that it is good.
+
+## 0.16.0: early test build (2026-12-26)
+
+Everything above since 0.15.2, with the version and notes updated. Release: `GunParry-0.16.0-linux-x86_64` from
+`2e9cc50`, folder `release/2e9cc503ff-20261226-232314/`, archive SHA-256
+`34a38e8b1505083026087841484b523434b7062fa992b0247e82925c6333a4c3` (215 MB). 471 core checks and 14 engine tests pass.
+Smoke test of the archive itself, unpacked in a new folder with an empty home folder (Shipping, offscreen, 1920 x 1080,
+cap 120, wave 5): a 28 s bot fight that reached wave 7, exit 0, 3,085 frames, one over 100 ms (a screenshot was saved
+in this run; the same game code without one had none), memory 1,722 MB at most. Published on GitHub as the pre-release
+`v0.16.0`; the public download has the same checksum. Only one computer has run it.
