@@ -63,16 +63,16 @@ def smooth(x):
     return x * x * (3 - 2 * x)
 
 
-def monotone(times, frames, t):
+def monotone(times, frames, t, settle=False):
     """The source frame at clip time t: through every (time, frame) pair, never running backwards, and
-    without a jolt in speed at any of them (Fritsch and Carlson's cubic)."""
+    without a jolt in speed at any of them (Fritsch and Carlson's cubic). settle: it comes to rest at the last."""
     n = len(times)
     if t <= times[0]:
         return frames[0]
     if t >= times[-1]:
         return frames[-1]
     d = [(frames[i + 1] - frames[i]) / (times[i + 1] - times[i]) for i in range(n - 1)]
-    m = [d[0]] + [0.0 if d[i - 1] * d[i] <= 0 else 2 * d[i - 1] * d[i] / (d[i - 1] + d[i]) for i in range(1, n - 1)] + [d[-1]]
+    m = [d[0]] + [0.0 if d[i - 1] * d[i] <= 0 else 2 * d[i - 1] * d[i] / (d[i - 1] + d[i]) for i in range(1, n - 1)] + [0.0 if settle else d[-1]]
     i = next(k for k in range(n - 1) if t <= times[k + 1])
     h = times[i + 1] - times[i]
     u = (t - times[i]) / h
@@ -177,12 +177,59 @@ def reach(bones, d, hips, upper, lower, end, goal, stretch=0.998):
     old_1 = d[upper] @ (bones[lower].head_local - bones[upper].head_local).normalized()
     old_2 = d[lower] @ (bones[end].head_local - bones[lower].head_local).normalized()
     out = old_1 * a - along * (old_1 * a).dot(along)
+    if upper.startswith("thigh"):
+        # A knee only ever bends forward: one that would turn back is led round to the way the hips face.
+        ahead = d["pelvis"] @ Vector((0, -1, 0))
+        ahead = ahead - along * ahead.dot(along)
+        # With the thigh straight out ahead there is no telling: then it stays as the performer had it.
+        sure = smooth((ahead.length - 0.25) / 0.4)
+        ahead.normalize()
+        straight = smooth(1 - out.length / (0.35 * a))  # nor does a straight leg say which way it will bend
+        out = out.normalized() if out.length > 1e-4 else ahead.copy()
+        out = out.lerp(ahead, sure * max(straight, smooth((0.45 - out.dot(ahead)) / 0.7)))
     if out.length < 1e-4:
         out = Vector((0, -1, 0)) - along * Vector((0, -1, 0)).dot(along)
     cos = (a * a + far * far - b * b) / (2 * a * far)
     mid = along * (a * cos) + out.normalized() * (a * math.sqrt(max(0.0, 1 - cos * cos)))
     d[upper] = align(old_1, mid) @ d[upper]
     d[lower] = align(old_2, along * far - mid) @ d[lower]
+
+
+def stand(bones, d, side, ankle, lay_flat=True):
+    """Where an ankle has to be for its foot to stand on the floor and not in it. A foot down on its heel alone
+    with the toes in the air is laid flat; one up on its toes is left so."""
+    foot = bones["foot_" + side].head_local
+    ball, heel = bones["ball_" + side].head_local - foot, Vector((0, 0.05, -foot.z))
+    turn = d["foot_" + side]
+    toes, back = (ankle + turn @ ball).z - (foot + ball).z, (ankle + turn @ heel).z
+    flat = smooth(1 - back / 0.08) * smooth((toes - back) / 0.04) * 0.9 if lay_flat else 0.0
+    if flat > 0:
+        ahead = turn @ Vector((0, -1, 0))
+        level = Quaternion((0, 0, 1), math.atan2(ahead.x, -ahead.y))
+        stays = ankle + turn @ heel
+        level = level if turn.dot(level) >= 0 else -level
+        d["ball_" + side] = d["ball_" + side].slerp(level if d["ball_" + side].dot(level) >= 0 else -level, flat)
+        turn = d["foot_" + side] = turn.slerp(level, flat)
+        ankle = stays - turn @ heel
+    under = min((ankle + turn @ ball).z - (foot + ball).z, (ankle + turn @ heel).z)
+    return ankle - Vector((0, 0, under)) if under < 0 else ankle
+
+
+def rest_hand(bones, d, hips, side):
+    """A hand that would go into the floor comes to rest on it: the arm folds, and the palm lies down."""
+    wrist = joint(bones, d, hips, "hand_" + side)
+    if wrist.z > 0.30:
+        return
+    goal = wrist.copy()
+    goal.z = 0.07 + 0.23 * math.exp((wrist.z - 0.30) / 0.23) - 0.23 * math.exp(-0.30 / 0.23) if wrist.z > 0 else 0.07
+    reach(bones, d, hips, "upperarm_" + side, "lowerarm_" + side, "hand_" + side, goal)
+    fingers = d["hand_" + side] @ (bones["middle_01_" + side].head_local - bones["hand_" + side].head_local).normalized()
+    most = max(-1.0, -(goal.z - 0.02) / 0.20)  # a hand is 20 cm long
+    if fingers.z < most:
+        flat = Vector((fingers.x, fingers.y, 0))
+        flat = flat.normalized() if flat.length > 0.05 else Vector((0, -1, 0))
+        to = flat * math.sqrt(1 - most * most) + Vector((0, 0, most))
+        d["hand_" + side] = align(fingers, to) @ d["hand_" + side]
 
 
 def lay(p, d, hips):
@@ -207,9 +254,16 @@ class Act:
     home: the clip eases back over its start by its end. sink: metres lower throughout.
     over(p, d, hips, seconds): changes the pose before it is laid (an arm that aims, a hand that opens).
     after(p, seconds): adds to it afterwards, as the hand-made clips do.
+    legs: another Act whose hips and legs carry this one's chest, arms and head.
+    gather: how far (0..1) feet that the performer had out ahead or behind are brought under the hips.
+    settle: the performance comes to rest at the clip's end, for a pose that is then held.
+    steer: ((seconds, degrees), ...): turned this much to the left as it goes, for a performer who ended side on.
+    free: in the air: the legs go where over() puts the hips, and only the floor stops them.
     """
 
-    def __init__(self, name, marks, face=None, turn=0.0, mirrored=False, stay=1.0, sink=0.0, anchor=None, over=None, after=None, hands=("relaxed", "relaxed")):
+    def __init__(self, name, marks, face=None, turn=0.0, mirrored=False, stay=1.0, sink=0.0, anchor=None, over=None, after=None, hands=("relaxed", "relaxed"),
+                 legs=None, gather=0.0, settle=False, steer=None, free=False):
+        self.legs, self.gather, self.settle, self.steer, self.free = legs, gather, settle, steer, free
         self.name, self.marks, self.face, self.extra, self.mirrored = name, marks, face, turn, mirrored
         self.stay, self.sink, self.anchor, self.over, self.after, self.hands = stay, sink, anchor, over, after, hands
         self.seconds = marks[-1][0]
@@ -228,28 +282,55 @@ class Act:
         f = self.marks[0][1] if self.anchor is None else self.anchor
         self.origin = np.array((*t.at["pelvis"][int(f)][:2], 0.0))
         times, frames = [m[0] for m in self.marks], [m[1] for m in self.marks]
-        self.frame = lambda s: monotone(times, frames, s)
+        self.frame = lambda s: monotone(times, frames, s, self.settle)
         # The lowest the performer's sole ever is stands for the floor: some studios' floors were not at zero.
         used = range(int(min(frames)), int(max(frames)) + 1)
         soles = min(min(float(t.at["ball_" + s][q][2]) for q in used) for s in SIDES)
         self.lift = max(-0.06, min(0.06, self.fit.floor - soles)) * self.fit.size
 
-    def pose(self, p, seconds):
+    def perform(self, rig, seconds):
+        """The performance itself: every bone's turn, the hips, and where the ankles go."""
         if self.fit is None:
-            self.prepare(p.rig)
+            self.prepare(rig)
         m = Moment(self.fit.t, self.frame(seconds), self.heading, self.mirrored, self.origin)
-        bones = p.rig.data.bones
         d, hips = self.fit.turns(m), self.fit.hips(m)
         feet = {s: self.fit.ankle(m, s) for s in SIDES}
-        rest = bones["pelvis"].head_local
+        rest = rig.data.bones["pelvis"].head_local
         gone = Vector((hips.x - rest.x, hips.y - rest.y, 0)) * (1 - self.stay)
         up = Vector((0, 0, self.lift))
         hips = hips - gone + up
         hips.z -= self.sink
-        for s in SIDES:
-            reach(bones, d, hips, "thigh_" + s, "calf_" + s, "foot_" + s, feet[s] - gone + up)
+        feet = {s: v - gone + up for s, v in feet.items()}
+        if self.gather:
+            out = (feet["l"].y + feet["r"].y) / 2 - hips.y
+            for s in SIDES:
+                feet[s].y -= self.gather * out
+        if self.steer:
+            q = Quaternion((0, 0, 1), math.radians(monotone([m[0] for m in self.steer], [m[1] for m in self.steer], seconds, True)))
+            for k in d:
+                d[k] = q @ d[k]
+            feet = {s: hips + q @ (v - hips) for s, v in feet.items()}
+        return d, hips, feet
+
+    def pose(self, p, seconds):
+        bones = p.rig.data.bones
+        d, hips, feet = self.perform(p.rig, seconds)
+        if self.legs:
+            low, hips, feet = self.legs.perform(p.rig, min(seconds, self.legs.seconds))
+            for k in d:
+                if k.startswith(("pelvis", "thigh", "calf", "foot", "ball")):
+                    d[k] = low[k]
+            d["spine_01"] = d["pelvis"].slerp(d["spine_03"], 0.35)
+            d["spine_02"] = d["pelvis"].slerp(d["spine_03"], 0.7)
         if self.over:
             hips = self.over(p, d, hips, seconds) or hips
+        # The legs last: however the hips were moved, the feet are where the performer's were, on the floor.
+        for s in SIDES:
+            want = joint(bones, d, hips, "foot_" + s) if self.free else feet[s]
+            goal = stand(bones, d, s, want, not self.free)
+            if not self.free or (goal - want).length > 1e-5:
+                reach(bones, d, hips, "thigh_" + s, "calf_" + s, "foot_" + s, goal)
+            rest_hand(bones, d, hips, s)
         lay(p, d, hips)
         for s, shape in zip(SIDES, self.hands):
             if callable(shape):
@@ -325,8 +406,64 @@ class Cycle:
                 row[2] = {s: q @ v for s, v in row[2].items()}
                 if self.square:
                     self._square(row[0])
-        self.rows = rows
+        self.rows = self._round(rows)
         self._pin(rig)
+        self._rise(rig)
+
+    @staticmethod
+    def _round(rows):
+        """Takes the tremble of a 30 or 120 Hz recording out of a loop: each frame with a little of its neighbours."""
+        n, weights = len(rows), ((-2, 0.06), (-1, 0.24), (0, 0.4), (1, 0.24), (2, 0.06))
+        made = []
+        for i in range(n):
+            turns = {}
+            for k, here in rows[i][0].items():
+                total = Quaternion((0, 0, 0, 0))
+                for step, w in weights:
+                    q = rows[(i + step) % n][0][k]
+                    total = total + (q if q.dot(here) >= 0 else -q) * w
+                turns[k] = total.normalized()
+            hips = sum((rows[(i + step) % n][1] * w for step, w in weights), Vector())
+            made.append([turns, hips, rows[i][2]])
+        return made
+
+    def _leg(self, bones, i):
+        """The body of frame i as it will be laid, down to the hips and feet."""
+        d, hips, _ = self.rows[i]
+        return {k: v.copy() for k, v in d.items()}, hips.copy() - Vector((0, 0, self.sink))
+
+    def _rise(self, rig):
+        """How far each heel has to come up (degrees) for the leg to reach its foot's path, eased over the loop."""
+        n, bones = self.frames, rig.data.bones
+        self.heels = {}
+        for s in SIDES:
+            need = []
+            for i in range(n):
+                d, hips = self._leg(bones, i)
+                top = joint(bones, d, hips, "thigh_" + s)
+                a = 0.99 * ((bones["calf_" + s].head_local - bones["thigh_" + s].head_local).length + (bones["foot_" + s].head_local - bones["calf_" + s].head_local).length)
+                lo, hi = 0.0, 60.0
+                if (self._ankle(bones, d, s, i, 0.0, hips) - top).length <= a:
+                    need.append(0.0)
+                    continue
+                for _ in range(14):
+                    mid = (lo + hi) / 2
+                    if (self._ankle(bones, dict(d), s, i, mid, hips) - top).length <= a:
+                        hi = mid
+                    else:
+                        lo = mid
+                need.append(hi)
+            wide = [max(need[(i + k) % n] for k in (-1, 0, 1)) for i in range(n)]
+            self.heels[s] = [sum(wide[(i + k) % n] * w for k, w in ((-2, 0.1), (-1, 0.24), (0, 0.32), (1, 0.24), (2, 0.1))) for i in range(n)]
+
+    def _ankle(self, bones, d, s, i, heel, hips):
+        """The ankle over the ball of the foot with the heel this many degrees up; behind a body it comes up over
+        the toes, ahead of it the foot tips back on to the heel."""
+        d["foot_" + s] = d["foot_" + s].copy()
+        if heel:
+            behind = smooth((self.feet[s][i].y - hips.y) / 0.3 + 0.5)
+            d["foot_" + s] = Quaternion((1, 0, 0), math.radians(heel * (behind - 0.6 * (1 - behind)))) @ d["foot_" + s]
+        return self.feet[s][i] - d["foot_" + s] @ (bones["ball_" + s].head_local - bones["foot_" + s].head_local)
 
     @staticmethod
     def _mirror(row):
@@ -406,6 +543,10 @@ class Cycle:
                 line.z = ball[s].z
                 i = (i0 + k) % n
                 new[i] = new[i].lerp(line, w)
+            # The swing between is one easy arc; what is down stays on its line.
+            down = {(i0 + k) % n for k in range(held + 1)}
+            for _ in range(3):
+                new = [new[i] if i in down else new[i - 1] * 0.25 + new[i] * 0.5 + new[(i + 1) % n] * 0.25 for i in range(n)]
             self.feet[s] = new
             self.held[s] = (i0, held)
 
@@ -415,26 +556,14 @@ class Cycle:
         # The game counts on the left foot landing a quarter of the way through.
         n = self.frames
         i = (int(round(seconds * FPS)) - int(round(0.25 * n))) % n
-        d, hips, _ = self.rows[i]
-        d = {k: v.copy() for k, v in d.items()}
-        hips = hips.copy() - Vector((0, 0, self.sink))
         bones = p.rig.data.bones
+        d, hips = self._leg(bones, i)
         if self.lean:
             for k, share in (("spine_01", 0.4), ("spine_02", 0.7), ("spine_03", 1.0), ("neck_01", 0.6), ("head", 0.2)):
                 d[k] = Quaternion((1, 0, 0), math.radians(self.lean * share)) @ d[k]
         for s in SIDES:
-            ankle = self.feet[s][i] - d["foot_" + s] @ (bones["ball_" + s].head_local - bones["foot_" + s].head_local)
-            top = joint(bones, d, hips, "thigh_" + s)
-            a = (bones["calf_" + s].head_local - bones["thigh_" + s].head_local).length + (bones["foot_" + s].head_local - bones["calf_" + s].head_local).length
-            over = (ankle - top).length - 0.995 * a
-            if over > 0:
-                # Out of reach: the heel comes up, as it does in a long stride.
-                heel = Vector((0, 0, 1))
-                for _ in range(24):
-                    d["foot_" + s] = Quaternion((1, 0, 0), math.radians(2.0 if (ankle - top).dot(Vector((0, 1, 0))) > 0 else -1.5)) @ d["foot_" + s]
-                    ankle = self.feet[s][i] - d["foot_" + s] @ (bones["ball_" + s].head_local - bones["foot_" + s].head_local)
-                    if (ankle - top).length <= 0.995 * a or heel.dot(ankle) > 0.35:
-                        break
+            # Out of reach, the heel comes up, as it does in a long stride.
+            ankle = self._ankle(bones, d, s, i, self.heels[s][i], hips)
             reach(bones, d, hips, "thigh_" + s, "calf_" + s, "foot_" + s, ankle)
         if self.over:
             hips = self.over(p, d, hips, seconds) or hips

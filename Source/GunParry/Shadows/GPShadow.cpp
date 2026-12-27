@@ -35,6 +35,8 @@ namespace
 {
 	constexpr float ShadowRiseDepth = 200.f;
 	constexpr float ShadowMeltAt = 0.42f;   // seconds after death: it is on the floor by then
+	constexpr float ShadowShotHeld = 0.1f;    // seconds of the Boss's shot; if it is on its way after that, its legs walk
+	constexpr float ShadowStepSpeed = 330.f; // cm/s: thrown along faster than this, no foot is held
 	constexpr float ShadowRiseTime = 1.f;   // section 9: 1 s of rising ink
 	constexpr double ShadowStuckSeconds = 2.0; // the stuck watchdog's window, out of sight
 	constexpr double ShadowStuckSecondsSeen = 6.0; // on screen: a pop is visible, so it waits longer
@@ -806,6 +808,11 @@ void AGPShadow::OnDamaged(int32 Amount, AActor* Instigator)
 	StateEnd = StateStart + Tuning->BossTransition;
 	Health->SetInvulnerable(true);
 	GetCharacterMovement()->MaxWalkSpeed = 650.f;
+	// It stands for this. It used to go on along the path it was on, gliding.
+	if (AAIController* AI = Cast<AAIController>(GetController()))
+	{
+		AI->StopMovement();
+	}
 	UGPAudio::PlayAt(this, EGPSound::WindUpBoss, GetActorLocation(), 0.7f);
 	if (ACharacter* Player = Cast<ACharacter>(GetPlayer()))
 	{
@@ -879,6 +886,10 @@ void AGPShadow::UpdateDeath(float DeltaTime)
 	// Down by 0.4 s, it melts: spreads and flattens into ink, sinking so it never floats.
 	const float Melt = FMath::Clamp((Since - ShadowMeltAt) / 0.36f, 0.f, 1.f);
 	Look.Body->SetRelativeScale3D(FVector(1.f + 0.25f * Melt, 1.f + 0.25f * Melt, 1.f - 0.85f * Melt * Melt));
+	// The dead look at nothing and stand on nothing; once it melts the legs are the clip's alone.
+	Look.bPlanted = false;
+	Look.bFeet = Since < ShadowMeltAt;
+	Look.LookAt(Look.LookTarget, 0.f, DeltaTime);
 	Look.SetPose(0.f, 0.f, 30.f * Melt, DeltaTime);
 	Look.ShadeFloor(1.f - Melt * Melt);
 	if (!bDeathPooled && Since >= ShadowMeltAt)
@@ -941,7 +952,7 @@ EGPClip AGPShadow::WindUpClip() const
 
 void AGPShadow::UpdateLook(double Now, float DeltaTime)
 {
-	// One clip at a time, chosen from the state, crossfaded (FGPShadowLook, Tools/blender/shadow_anim.py).
+	// One clip at a time, chosen from the state, each flowing into the next (FGPShadowLook, Tools/blender/shadow_anim.py).
 	// Posture on top: Red Eyes hunch a little; Green Eyes turn side-on while they aim.
 	const bool bAiming = State == EGPShadowState::WindingUp || Now < ActionUntil;
 	const float Hunch = Kind == EGPShadowKind::RedEye ? 5.f : 0.f; // in the spine, on top of what it performs
@@ -981,6 +992,10 @@ void AGPShadow::UpdateLook(double Now, float DeltaTime)
 	{
 		Look.Play(EGPClip::Hurt, false);
 	}
+	else if (ActionClip == EGPClip::ShootBoss && Speed > 60.f && Now < ActionUntil && Now > ActionUntil - Look.GetLength(ActionClip) + ShadowShotHeld)
+	{
+		Look.PlayTravel(Velocity, true, Size); // already on its way again, the arm still out
+	}
 	else if (Now < ActionUntil)
 	{
 		Look.Play(ActionClip, false, 1.f, ActionClip == EGPClip::Point ? 1.f : 0.f);
@@ -993,11 +1008,23 @@ void AGPShadow::UpdateLook(double Now, float DeltaTime)
 		}
 		else
 		{
-			Look.Play(Kind == EGPShadowKind::Boss ? EGPClip::IdleBoss : EGPClip::Idle, true);
+			// Each picks the loop up somewhere else, by where it stands, so that no two sway together.
+			const FVector At = GetActorLocation();
+			Look.Play(Kind == EGPShadowKind::Boss ? EGPClip::IdleBoss : EGPClip::Idle, true, 1.f, static_cast<float>(FMath::Frac(At.X * 0.0137 + At.Y * 0.0071)));
 		}
 	}
 	const bool bOnFeet = !GetCharacterMovement()->IsFalling() && (Speed <= 60.f || FGPShadowLook::IsTravel(Look.Current)) && State != EGPShadowState::Rising;
-	Look.Carry(Velocity, static_cast<float>(GetActorRotation().Yaw), bOnFeet, DeltaTime, Size);
+	// Its feet stay where they come down in everything it does on the ground, unless it is thrown along faster
+	// than anyone could step.
+	const bool bPlant = !GetCharacterMovement()->IsFalling() && State != EGPShadowState::Rising && State != EGPShadowState::Dead
+		&& (FGPShadowLook::IsTravel(Look.Current) || Speed < ShadowStepSpeed * Size);
+	Look.Carry(Velocity, bOnFeet, bPlant, DeltaTime, Size);
+	// The eyes stay on the player, but for a body that is reeling: what makes it look alive and not posed.
+	if (const APawn* Prey = GetPlayer())
+	{
+		const float Watch = State == EGPShadowState::Staggered || Now < FlinchEnd ? 0.f : State == EGPShadowState::Transition ? 0.25f : 0.75f;
+		Look.LookAt(Prey->GetPawnViewLocation(), Watch, DeltaTime);
+	}
 	Look.SetPose(Hunch, Side, RiseLower, DeltaTime);
 	Look.ShadeFloor(1.f - FMath::Clamp(RiseLower / 120.f, 0.f, 1.f));
 }

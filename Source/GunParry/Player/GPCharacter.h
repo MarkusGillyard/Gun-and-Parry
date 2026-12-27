@@ -140,7 +140,7 @@ private:
 	void UpdateFooting(float DeltaTime);
 	/** A hit on a Shadow: the marker, the sound, and on a kill a short pause. */
 	void OnShotHit(const FGPShotResult& Result, bool bCannon);
-	/** What each arm performs, crossfaded: guard, shots, reload, the run, the air. */
+	/** What each arm performs, each flowing into the next: guard, shots, reload, the run, the air. */
 	void UpdateHandClips();
 	void PlayHandClip(bool bLeft, int32 Clip, bool bLoop, float Rate, float StartPhase, bool bRestart);
 	/** One arm performs a clip from its start, unless it is in the middle of something that matters more. */

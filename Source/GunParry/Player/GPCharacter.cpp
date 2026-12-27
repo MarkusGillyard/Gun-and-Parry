@@ -113,15 +113,15 @@ namespace
 		}
 	}
 
-	/** Seconds each clip takes to blend in: a shot at once, the calm ones slowly. */
+	/** Seconds each clip takes to shake off the motion before it: a shot almost at once, the calm ones slowly. */
 	float HandBlend(int32 Clip)
 	{
 		switch (Clip)
 		{
-		case HandShoot: case HandCannon: case HandRageShot: case HandDry: case HandParry: case HandDefend: return 0.03f;
-		case HandHurt: case HandLand: case HandLeap: return 0.05f;
-		case HandReload: case HandRageOn: case HandDeath: return 0.08f;
-		default: return 0.16f;
+		case HandShoot: case HandCannon: case HandRageShot: case HandDry: case HandParry: case HandDefend: return 0.08f;
+		case HandHurt: case HandLand: case HandLeap: return 0.12f;
+		case HandReload: case HandRageOn: case HandDeath: return 0.18f;
+		default: return 0.3f;
 		}
 	}
 
@@ -953,8 +953,7 @@ void AGPCharacter::ResetForRetry(const FTransform& Start)
 	LeftHand = RightHandAct = FHandAct();
 	Perform(true, HandDraw);
 	Perform(false, HandDraw);
-	PlayerLook.Momentum.Reset();
-	PlayerLook.Feet = GP::Body::FFootPlant();
+	PlayerLook.Forget();
 	for (FHurt& Hurt : Hurts)
 	{
 		Hurt = FHurt();
@@ -1124,7 +1123,7 @@ void AGPCharacter::UpdateBody(double Now, float DeltaTime)
 	{
 		PlayerLook.Play(EGPClip::Idle, true);
 	}
-	PlayerLook.Carry(Local, static_cast<float>(GetActorRotation().Yaw), bGrounded && IsAlive(), DeltaTime, 1.f);
+	PlayerLook.Carry(Local, bGrounded && IsAlive(), bGrounded && IsAlive(), DeltaTime, 1.f);
 	PlayerLook.SetPose(0.f, 0.f, 0.f, DeltaTime);
 	PlayerLook.ShadeFloor(bOffstage ? 0.f : 1.f);
 	// The eyes carry the body, not the feet: whichever way it leans, its neck stays under the head and the legs

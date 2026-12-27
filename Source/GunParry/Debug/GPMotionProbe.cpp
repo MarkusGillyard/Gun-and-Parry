@@ -209,6 +209,28 @@ void UGPMotionProbe::SampleShadows(const UWorld& World, double GameDt)
 			TravelTime[static_cast<int32>(Tracks.Kind)] += GameDt;
 		}
 		Tracks.bTravelling = bTravelling;
+
+		// And in everything else it does on the ground: a foot that is down stays where it is.
+		const bool bActing = !bTravelling && Shadow->GetCharacterMovement()->IsMovingOnGround();
+		if (bActing)
+		{
+			const double Scale = Shadow->GetActorScale3D().Z;
+			const double Floor = Shadow->GetActorLocation().Z - Shadow->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+			const FName Balls[2] = {TEXT("ball_l"), TEXT("ball_r")};
+			for (int32 Foot = 0; Foot < 2; ++Foot)
+			{
+				const FVector Ball = Mesh->GetBoneLocation(Balls[Foot]);
+				GP::Motion::FFootSample S;
+				S.X = Ball.X;
+				S.Y = Ball.Y;
+				S.Height = (Ball.Z - Floor) / Scale;
+				S.Dt = Tracks.bActing ? GameDt : 0.0;
+				S.BodySpeed = Speed;
+				S.Tag = Clip;
+				Tracks.ActFeet[Foot].push_back(S);
+			}
+		}
+		Tracks.bActing = bActing;
 	}
 	// A Shadow that died or rose no longer: its tracks are complete.
 	for (auto It = Shadows.CreateIterator(); It; ++It)
@@ -231,6 +253,10 @@ void UGPMotionProbe::Close(FTrack& Track)
 		SamplesClosed += static_cast<int64>(Track.Samples.size());
 		const std::vector<GP::Motion::FPop> Pops = GP::Motion::FindPops(Track.Samples);
 		(Track.bShadow ? ShadowPops : HandPops) += static_cast<int32>(Pops.size());
+		for (const double Jolt : GP::Motion::ChangeJolts(Track.Samples))
+		{
+			(Track.bShadow ? ShadowJolts : HandJolts).Add(Jolt);
+		}
 		const double P95 = GP::Motion::SpeedPercentile(Track.Samples, 0.95);
 		if (Track.bShadow)
 		{
@@ -287,6 +313,11 @@ void UGPMotionProbe::CloseFeet(FShadowTracks& Tracks)
 		Slides[static_cast<int32>(Tracks.Kind)].Add(GP::Motion::FootSlide(Foot, 3.0, &SlidesByClip));
 		Foot.clear();
 	}
+	for (std::vector<GP::Motion::FFootSample>& Foot : Tracks.ActFeet)
+	{
+		GP::Motion::FootSlide(Foot, 3.0, &ActSlides);
+		Foot.clear();
+	}
 }
 
 void UGPMotionProbe::WriteReport()
@@ -325,6 +356,27 @@ void UGPMotionProbe::WriteReport()
 	{
 		Text += FString::Printf(TEXT("  %s: %.1f s planted, slid %.0f%%\n"), Clip == -1 ? TEXT("setting off") : Clip == -2 ? TEXT("changing way") : FGPShadowLook::ClipName(static_cast<EGPClip>(Clip)), Slide.PlantedTime, 100.0 * Slide.Share());
 	}
+	GP::Motion::FFootSlide Acts;
+	FString ActText;
+	for (const auto& [Clip, Slide] : ActSlides)
+	{
+		Acts.Add(Slide);
+		ActText += FString::Printf(TEXT("  %s: %.1f s planted, slid %.0f cm a second, the body moved %.0f\n"), FGPShadowLook::ClipName(static_cast<EGPClip>(Clip)), Slide.PlantedTime, Slide.Slid / FMath::Max(0.01, Slide.PlantedTime), Slide.Travelled / FMath::Max(0.01, Slide.PlantedTime));
+	}
+	if (Acts.PlantedTime > 0.0)
+	{
+		Text += FString::Printf(TEXT("feet in every other move: %.1f s planted, slid %.1f cm a second\n"), Acts.PlantedTime, Acts.Slid / Acts.PlantedTime) + ActText;
+	}
+	const auto Jolts = [&Text](const TCHAR* Who, TArray<double>& Found)
+	{
+		if (!Found.IsEmpty())
+		{
+			Found.Sort();
+			Text += FString::Printf(TEXT("changes of clip, %s: %d, the speed breaks by %.0f cm/s (median), %.0f (95th percentile)\n"), Who, Found.Num(), Found[Found.Num() / 2], Found[FMath::Min(Found.Num() - 1, Found.Num() * 95 / 100)]);
+		}
+	};
+	Jolts(TEXT("Shadows"), ShadowJolts);
+	Jolts(TEXT("hands"), HandJolts);
 	for (const FFound& Found : Worst)
 	{
 		Text += TEXT("  ") + Found.Text + TEXT("\n");

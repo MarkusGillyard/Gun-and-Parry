@@ -43,6 +43,9 @@ launch.
   action look wrong or cover too much of the screen?
 - [ ] **The Shadows' moves (next version):** watch a Red Eye punch, a Green Eye shoot, the Boss do each attack, and all
   three die. Their heads move more now: are they still fair to hit?
+- [ ] **Smoothness (next version):** watch the moments between two moves: a Shadow stopping to punch, reeling from a
+  parry, setting off again; your own hand going from a shot to a guard. Does anything still snap, float or skate?
+  Is a head that turns to you alive, or unsettling in the wrong way?
 - [ ] **The rebuilt hall (next version):** does it feel old, mysterious and all one place? Too bright, too dark, too
   busy? Do you ever lose a Shadow, a shot or an eye against it, or bump into something you could not see? Do the
   floor lines help you find your way? Do the four Gallery columns get in the way?

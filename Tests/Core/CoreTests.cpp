@@ -11,6 +11,7 @@
 #include "GPMotion.h"
 #include "GPPalette.h"
 #include "GPPlaytest.h"
+#include "GPBlend.h"
 #include "GPBody.h"
 #include "GPRules.h"
 #include "GPScore.h"
@@ -758,6 +759,21 @@ namespace
 		const FFootSlide Both = FootSlide(Tagged, 3.0, &ByTag);
 		Check(ByTag.size() == 2 && Near(ByTag[1].Slid + ByTag[2].Slid, Both.Slid), "the slide splits by clip and adds up");
 		Check(FootSlide(Runner(150.0), 0.5).Plants == 0, "a foot that never comes down is not judged");
+		// From one clip to the next: a hand moving on at its speed does not break, one stopped dead breaks by all of it.
+		const auto Change = [](double After, bool bKicked)
+		{
+			std::vector<FSample> Track;
+			double At = 0.0;
+			for (int Frame = 0; Frame < 40; ++Frame)
+			{
+				At += (Frame < 20 ? 200.0 : After) / 60.0;
+				Track.push_back({At, 0.0, 0.0, Frame == 0 ? 0.0 : 1.0 / 60.0, Frame < 20 ? 1 : 2, bKicked && Frame == 20});
+			}
+			return ChangeJolts(Track);
+		};
+		Check(Change(200.0, false).size() == 1 && Near(Change(200.0, false)[0], 0.0), "momentum kept over a change of clip is no jolt");
+		Check(Near(Change(0.0, false)[0], 200.0), "a hand stopped dead by a new clip jolts by all its speed");
+		Check(Change(0.0, true).empty() && ChangeJolts(Swing).empty(), "a kick, or no change of clip, is not judged");
 		Check(SpeedPercentile(Swing, 0.5) > 50.0 && SpeedPercentile(Swing, 1.0) <= 2.0 * Pi * 2.0 * 10.0 + 1e-6, "speed percentiles stay within the motion's peak");
 	}
 
@@ -818,26 +834,91 @@ namespace
 		Check(Land.Drop() <= FMomentum::MostSink, "never into a squat");
 
 		// Turning on the spot: the feet stay, then step round one at a time.
-		FFootPlant Feet;
-		for (int I = 0; I < 10; ++I) { Feet.Step(3.0, true, Dt); }
-		Check(Near(Feet.Turned[0], -30.0) && Near(Feet.Turned[1], -30.0) && Feet.Raised(0) + Feet.Raised(1) == 0.0, "a small turn leaves the feet where they stand");
-		bool bBoth = false, bRightFirst = false, bAny = false;
+		using EFoot = FFootHold::EFoot;
+		FFootHold Feet;
+		double Yaw = 0.0;
+		FFootHold::FWant Want[2];
+		const auto Stand = [&](double X, double Y)
+		{
+			// A body at X, Y facing Yaw, its feet ten centimetres to either side.
+			const double Turn = Yaw * GP::Feel::Pi / 180.0;
+			for (int I = 0; I < 2; ++I)
+			{
+				const double Out = I == 0 ? -10.0 : 10.0;
+				Want[I] = {X - std::sin(Turn) * Out, Y + std::cos(Turn) * Out, Yaw, 0.9};
+			}
+		};
+		Stand(0.0, 0.0);
+		Feet.Step(Want, true, Dt);
+		Check(Feet.Feet[0].State == EFoot::Down && Feet.Feet[1].State == EFoot::Down, "a foot near the floor is planted");
+		const double PlantedX = Feet.Feet[0].X;
+		for (int I = 0; I < 10; ++I) { Yaw += 3.0; Stand(0.0, 0.0); Feet.Step(Want, true, Dt); }
+		Check(Near(Feet.Feet[0].OffYaw, -30.0) && Near(Feet.Feet[0].X, PlantedX) && Near(Feet.Feet[0].Yaw, 0.0), "a small turn leaves the feet where they stand");
+		bool bBoth = false, bRightFirst = false, bAny = false, bJumped = false;
 		double Furthest = 0.0;
 		for (int I = 0; I < 120; ++I)
 		{
-			Feet.Step(3.0, true, Dt);
-			const bool bLeft = Feet.Swing[0] >= 0.0, bRight = Feet.Swing[1] >= 0.0;
+			const double Was[2] = {Feet.Feet[0].X, Feet.Feet[1].X};
+			Yaw += 3.0;
+			Stand(0.0, 0.0);
+			Feet.Step(Want, true, Dt);
+			const bool bLeft = Feet.Feet[0].State == EFoot::Step, bRight = Feet.Feet[1].State == EFoot::Step;
 			bBoth |= bLeft && bRight;
 			if (!bAny && (bLeft || bRight)) { bAny = true; bRightFirst = bRight; }
-			Furthest = std::max({Furthest, std::abs(Feet.Turned[0]), std::abs(Feet.Turned[1])});
+			Furthest = std::max({Furthest, std::abs(Feet.Feet[0].OffYaw), std::abs(Feet.Feet[1].OffYaw)});
+			bJumped |= std::abs(Feet.Feet[0].X - Was[0]) > 6.0 || std::abs(Feet.Feet[1].X - Was[1]) > 6.0;
 		}
 		Check(bAny && bRightFirst, "turning right, the right foot steps first");
 		Check(!bBoth, "never both feet off the ground at once");
-		Check(Furthest <= FFootPlant::Furthest, "no hip turns too far");
-		for (int I = 0; I < 90; ++I) { Feet.Step(0.0, true, Dt); }
-		Check(std::abs(Feet.Turned[0]) <= FFootPlant::StepAt && std::abs(Feet.Turned[1]) <= FFootPlant::StepAt && Feet.Swing[0] < 0.0 && Feet.Swing[1] < 0.0, "it ends with both feet down");
-		for (int I = 0; I < 40; ++I) { Feet.Step(3.0, false, Dt); }
-		Check(std::abs(Feet.Hips()) < 0.1, "on the move the clip has the feet");
+		Check(Furthest <= FFootHold::FurthestTurn, "no hip turns too far");
+		Check(!bJumped, "a stepping foot travels, it does not jump");
+
+		// Pushed two metres in a third of a second, and left standing: it catches itself, and ends over its feet.
+		FFootHold Pushed;
+		Yaw = 0.0;
+		Stand(0.0, 0.0);
+		Pushed.Step(Want, true, Dt);
+		double Slid = 0.0;
+		int Steps = 0;
+		for (int I = 0; I < 90; ++I)
+		{
+			const FFootHold Was = Pushed;
+			Stand(std::min(200.0, 10.0 * I), 0.0);
+			Pushed.Step(Want, true, Dt);
+			for (int F = 0; F < 2; ++F)
+			{
+				if (Was.Feet[F].State == EFoot::Down && Pushed.Feet[F].State == EFoot::Down) { Slid += std::abs(Pushed.Feet[F].X - Was.Feet[F].X); }
+				if (Was.Feet[F].State != EFoot::Step && Pushed.Feet[F].State == EFoot::Step) { ++Steps; }
+			}
+		}
+		Check(Steps >= 3, "a body that is pushed takes steps");
+		Check(Slid < 40.0, "and hardly slides, though pushed faster than it can step");
+		Check(std::max(FFootHold::Strain(Pushed.Feet[0]), FFootHold::Strain(Pushed.Feet[1])) <= 1.0, "it ends with its feet under it");
+
+		// A foot the clip lifts goes with the clip; off the ground nothing holds it.
+		Want[0].Height = 20.0;
+		Pushed.Step(Want, true, Dt);
+		Check(Pushed.Feet[0].State == EFoot::Free, "the clip lifts a foot");
+		for (int I = 0; I < 60; ++I) { Stand(200.0 + 10.0 * I, 0.0); Pushed.Step(Want, false, Dt); }
+		Check(std::hypot(Pushed.Feet[1].OffX, Pushed.Feet[1].OffY) < 0.5 && std::abs(Pushed.Hips()) < 0.1, "in the air the clip has the feet");
+	}
+
+	void TestBlend()
+	{
+		using namespace GP::Blend;
+		Check(Near(Offset(10.0, 0.0, 0.0, 0.2), 10.0) && Near(Offset(10.0, 50.0, 0.0, 0.2), 10.0), "a blend starts where the body was");
+		Check(Near(Offset(10.0, 50.0, 0.2, 0.2), 0.0) && Near(Offset(10.0, 50.0, 9.0, 0.2), 0.0) && Near(Offset(10.0, 50.0, 0.1, 0.0), 0.0), "and ends on the clip");
+		const double H = 1e-5;
+		Check(std::abs((Offset(10.0, 50.0, H, 0.2) - Offset(10.0, 50.0, 0.0, 0.2)) / H - 50.0) < 0.1, "it sets out at the speed the body had");
+		Check(std::abs(Offset(10.0, 50.0, 0.2 - H, 0.2)) / H < 0.1, "and comes in at rest");
+		double Last = 10.0;
+		bool bFalls = true;
+		for (int I = 1; I <= 20; ++I) { const double Now = Offset(10.0, 0.0, I * 0.01, 0.2); bFalls = bFalls && Now < Last; Last = Now; }
+		Check(bFalls, "from rest it only ever comes closer");
+		double Past = 0.0;
+		for (int I = 0; I <= 20; ++I) { Past = std::max(Past, Offset(0.0, 100.0, I * 0.01, 0.2)); }
+		Check(Past > 1.0 && Past < 5.0, "a body in full swing carries a little past, and comes back");
+		Check(Near(Limit(50.0, 100.0), 1.0) && Near(Limit(400.0, 100.0), 0.25), "a wild speed is held to its limit");
 	}
 
 	void TestGait(const std::string& Root)
@@ -1338,6 +1419,7 @@ int main(int ArgCount, char** Args)
 	TestFeelLessons();
 	TestGait(Root);
 	TestBody();
+	TestBlend();
 	TestAttacks();
 	TestGuard();
 	TestPlaytest();

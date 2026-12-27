@@ -65,9 +65,8 @@ enum class EGPClip : uint8
  * The one Shadow body every character shares (section 14 and Markus's "Shadow eye variants"
  * concept sheet): SK_Shadow (built and keyframed by Tools/blender/build_shadow.py), in M_ShadowSkin
  * (Tools/editor/build_skin.py): ink that takes the hall's light, with a pale edge, plus slanted almond eyes in their own material slots. It plays one clip at
- * a time, crossfading from the old clip into the new one (UGPShadowAnimInstance): attacks blend in
- * within a few frames so every telegraph keeps its timing, calmer changes over up to a quarter
- * second. Posture (lean, twist) moves on springs, and hits kick it. Travelling, the legs follow the
+ * a time, each taking over the momentum of the last (UGPShadowAnimInstance): attacks within a few
+ * frames so every telegraph keeps its timing, calmer changes over up to a third of a second. Posture (lean, twist) moves on springs, and hits kick it. Travelling, the legs follow the
  * way the body really goes (PlayTravel), whichever way it faces. An invisible head collider for headshots and the Boss's crack ride on the head bone. Only the eyes'
  * colors differ between the player, Red Eyes, Green Eyes and the Boss.
  */
@@ -101,9 +100,10 @@ struct FGPShadowLook
 	GP::Feel::FSpring KickTwist;
 	// Weight: leaning into starts and stops, knees that give, feet that stay planted (GPCore/GPBody.h).
 	GP::Body::FMomentum Momentum;
-	GP::Body::FFootPlant Feet;
-	float LastYaw = 0.f;
-	bool bHaveYaw = false;
+	bool bPlanted = false;                    // whether its feet are to stay where they come down
+	bool bFeet = true;                        // or whether the legs are solved at all
+	FVector LookTarget = FVector::ZeroVector; // what the head turns to, in the world
+	GP::Feel::FSpring LookWeight;             // and how much of the way
 	bool bLongStride = false; // the player's legs: the Long clips
 
 	/** Creates the parts as default subobjects of Owner under Parent (a capsule of half-height 92). */
@@ -112,7 +112,7 @@ struct FGPShadowLook
 	/** At BeginPlay: the materials, eye colors, and the head parts placed on the head bone. */
 	void Setup(GP::EPaletteColor LeftEye, GP::EPaletteColor RightEye, bool bCrack);
 	/**
-	 * Plays a clip from its start, crossfading from the current one, unless it is already playing;
+	 * Plays a clip from its start, taking over from the current one, unless it is already playing;
 	 * Rate scales its speed and may change while it plays. Looping clips repeat; the others hold
 	 * their last frame. StartPhase (0..1) starts part-way: 1 goes straight to a clip's held end.
 	 */
@@ -125,11 +125,15 @@ struct FGPShadowLook
 	 */
 	void PlayTravel(const FVector& Velocity, bool bAiming, float Scale);
 	/**
-	 * The body's weight, once a frame before SetPose: Velocity in the actor's own space (cm/s) and Yaw, the way
-	 * the actor faces. bOnFeet: on the ground in a clip that stands or runs; a clip that throws itself forward
-	 * (a lunge) has its own lean and its own feet. Scale is the actor's size.
+	 * The body's weight, once a frame before SetPose: Velocity in the actor's own space (cm/s). bOnFeet: on the
+	 * ground in a clip that stands or runs; a clip that throws itself forward (a lunge) has its own lean.
+	 * bPlant: the feet stay where they come down. Scale is the actor's size.
 	 */
-	void Carry(const FVector& Velocity, float Yaw, bool bOnFeet, float Dt, float Scale);
+	void Carry(const FVector& Velocity, bool bOnFeet, bool bPlant, float Dt, float Scale);
+	/** Turns the head to a place in the world, by Weight (0..1), easing from what it was at. */
+	void LookAt(const FVector& Target, float Weight, float Dt);
+	/** The body was put somewhere else: no momentum carries over and no foot is held. */
+	void Forget();
 	/** The knees give by about this much (cm): a landing, a heavy hit. */
 	void Give(float Centimetres);
 	/** Restarts the clip even if it is playing (a second shot, a second stagger). */

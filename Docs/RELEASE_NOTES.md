@@ -22,7 +22,15 @@ repository.
 - **Every Shadow moves like a person.** Their runs, blows, stances, staggers and falls are made from recorded human
   performances. Red Eyes throw their whole body into a blow, a shot runs down a Green Eye to its feet, and the Boss
   has its own stance and its own shot. There are three ways to die instead of one.
-- **Feet stay where they are put.** A Shadow that turns on the spot steps round.
+- **Movements flow into each other.** A body or an arm carries its own momentum from one action into the next; before,
+  two poses were mixed and everything passed through a half-way pose.
+- **Feet stay where they come down,** in every action and not only when turning. A Shadow that is moved or turned
+  steps after itself.
+- **The blows were reworked.** A Red Eye's punch now leaves from the hip and is fastest as it lands. The Boss stands on
+  braced legs to raise its arm or hold a shot. A stagger throws one arm up and the other back.
+- **The dying fall properly.** Knees and hands come to rest on the floor instead of passing through it.
+- **Fixed: the Boss no longer glides across the floor** while it shudders at half health, or while it shoots.
+- **Shadows look at you** with their heads, breathe when they stand still, and no two sway together.
 - **Every movement is smoother.** The engine had been storing the animation too coarsely, up to a centimetre off.
 - Damage, health, speeds, the parry window and every warning's length are unchanged.
 

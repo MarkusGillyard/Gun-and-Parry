@@ -78,23 +78,41 @@ def long_stride(angle):
 
 # ---- The Red Eye: coils, then throws itself in behind the punch ----
 
+# The performer finishes his advance side on, a fencer's: led round as he lands, so the feet point the way he went.
+STEER = -45
+
+
+def _red_out(s):
+    """How far the punch is out, 0 drawn to 1 through: it leaves in the last tenth of the warning and is through
+    a little after the blow lands, so it is at its fastest as it hits. s: seconds from the blow."""
+    x = min(1.0, max(0.0, (s + 0.10) / 0.18))
+    out = x ** 3 * (10 - 15 * x + 6 * x * x)
+    # Its own weight carries it on, and it is caught.
+    return out + (0.10 * hit((s - 0.05) / 0.22, 0.35) if s > 0.05 else 0.0)
+
+
+def _red_arms(p, d, s, coil, keep):
+    out = _red_out(s)
+    x = min(1.0, out)
+    torso(d, lean=mix(10 * coil, 17, x) * keep, twist=mix(-34 * coil, 28, out) * keep, head=0.05)
+    # The fist comes from past the hip, the elbow high behind it, straight through the shoulder's line.
+    arm(p, d, "r", (way(1, -0.10, -0.06) * x + way(-0.80, -0.50, -0.35) * (1 - x) + way(0.0, -0.45, -0.25) * math.sin(math.pi * x) * 0.5).normalized(),
+        (way(1, 0.12, -0.02) * x + way(0.45, -0.25, -0.80) * (1 - x)).normalized(), max(0.9 * coil, x) * keep)
+    # The open hand measures the distance, and is pulled back as the other goes: the body turns about its spine.
+    arm(p, d, "l", (way(0.85, 0.35, -0.35) * (1 - x) + way(-0.45, 0.55, -0.70) * x).normalized(), (way(0.95, -0.15, 0.10) * (1 - x) + way(0.55, 0.20, -0.55) * x).normalized(), 0.8 * coil * keep)
+
+
 def _red_coil(p, d, hips, s):
-    x = between(s, 0.02, 0.32) * (1 - 0.55 * between(s, 0.44, 0.5))
-    torso(d, lean=10 * x, twist=-34 * x, head=0.05)
-    # The fist drawn back past the hip, the elbow high behind; the open hand measures the distance.
-    arm(p, d, "r", way(-0.80, -0.50, -0.35), way(0.45, -0.25, -0.80), 0.9 * x)
-    arm(p, d, "l", way(0.85, 0.35, -0.35), way(0.95, -0.15, 0.10), 0.8 * x)
-    hips.z -= 0.06 * x
+    x = between(s, 0.02, 0.32)
+    _red_arms(p, d, s - 0.5, x, 1.0)
+    hips.z -= 0.07 * x
+    hips.y += 0.05 * x * (1 - between(s, 0.40, 0.5))  # sat back on the rear leg, then off it
 
 
 def _red_strike(p, d, hips, s):
-    out = back(s / 0.085, 1.2) if s < 0.085 else 1.0
-    keep = 1 - between(s, 0.20, 0.46)
-    torso(d, lean=16 * keep, twist=mix(-26, 26, out) * keep, head=0.05)
-    drawn = 1 - min(1.0, max(0.0, out))
-    arm(p, d, "r", (way(1, -0.10, -0.06) * (1 - drawn) + way(-0.45, -0.60, -0.35) * drawn).normalized(),
-        (way(1, 0.12, -0.02) * (1 - drawn) + way(0.7, -0.25, -0.55) * drawn).normalized(), keep)
-    arm(p, d, "l", way(-0.45, 0.55, -0.70), way(0.55, 0.20, -0.55), 0.8 * keep * min(1.0, max(0.0, out)))
+    keep = 1 - between(s, 0.22, 0.52)
+    _red_arms(p, d, s, 1.0, keep)
+    hips.z -= 0.07 * (1 - between(s, 0.25, 0.6))
 
 
 def mix(a, b, x):
@@ -102,7 +120,7 @@ def mix(a, b, x):
 
 
 WINDUP_RED = Act("Male2_E9_BodyHookLeft", ((0.0, 14), (0.34, 30), (0.5, 31.2)), face=0, mirrored=True, over=_red_coil, hands=("relaxed", shape("relaxed", "fist", 0.05, 0.3)))
-LUNGE_RED = Act("Male2_E7_SuperFastAdvance", ((0.0, 19), (0.08, 22), (0.26, 28), (0.40, 30.5), (0.62, 32)), face=0, mirrored=True, stay=0.0, over=_red_strike, hands=("relaxed", "fist"))
+LUNGE_RED = Act("Male2_E7_SuperFastAdvance", ((0.0, 19), (0.08, 22), (0.26, 28), (0.40, 30.5), (0.62, 32)), face=0, mirrored=True, stay=0.0, gather=0.5, settle=True, steer=((0.0, 0), (0.12, 0), (0.42, STEER), (0.62, STEER)), over=_red_strike, hands=("relaxed", "fist"))
 
 
 # ---- The Finger Gun: raised with the whole body behind it, and a recoil that travels down to the feet ----
@@ -145,7 +163,9 @@ def _boss_raise(p, d, hips, s):
     hips.z -= 0.03 * x
 
 
-WINDUP_BOSS = Act("Male2_D10_Victory2", ((0.0, 31), (0.55, 47), (0.75, 49)), face=34, stay=0.35, over=_boss_raise, hands=("relaxed", shape("relaxed", "gun", 0.05, 0.35)))
+# Hauling back takes a base: the legs are a fighter's, settling on to the rear one.
+BRACED = Act("Male2_E2_JabRight", ((0.0, 14), (0.55, 20), (0.75, 21)), face=0, settle=True, sink=0.03)
+WINDUP_BOSS = Act("Male2_D10_Victory2", ((0.0, 31), (0.55, 47), (0.75, 49)), face=34, stay=0.35, over=_boss_raise, legs=BRACED, hands=("relaxed", shape("relaxed", "gun", 0.05, 0.35)))
 
 
 def _boss_throw(p, d, hips, s):
@@ -199,13 +219,13 @@ def _boss_land(p, d, hips, s):
     hips.z -= 0.09 * held + 0.05 * through
 
 
-LUNGE_BOSS = Act("Male2_E7_SuperFastAdvance", ((0.0, 25), (0.12, 28), (0.45, 31), (0.98, 34)), face=0, mirrored=True, stay=0.0, over=_boss_land, hands=("relaxed", "fist"))
+LUNGE_BOSS = Act("Male2_E7_SuperFastAdvance", ((0.0, 25), (0.12, 28), (0.45, 31), (0.98, 34)), face=0, mirrored=True, stay=0.0, gather=0.5, settle=True, steer=((0.0, 0), (0.05, 0), (0.45, STEER), (0.98, STEER)), over=_boss_land, hands=("relaxed", "fist"))
 
 
 def _boss_held(p, d, hips, s):
-    # Drawn like a bow and held, shaking harder and harder; only in the last tenth does the gun snap out.
+    # Drawn like a bow and held, shaking harder and harder; only at the very end does the gun snap out.
     draw = between(s, 0.04, 0.38)
-    out = back((s - 1.13) / 0.11, 1.0) if s > 1.13 else 0.0
+    out = ease((s - 1.09) / 0.15)
     held = min(1.0, max(0.0, (s - 0.38) / 0.75)) * (1 - min(1.0, out))
     shake = held * (math.sin(s * 50) + 0.6 * math.sin(s * 71 + 1.0))
     w = min(1.0, max(0.0, out))
@@ -217,7 +237,9 @@ def _boss_held(p, d, hips, s):
     hips.z -= 0.05 * draw * (1 - w)
 
 
-WINDUP_HELD = Act("79_86", ((0.0, 262), (0.38, 364), (1.13, 500), (1.25, 512)), face=("hand_l", 440), over=_boss_held, hands=("relaxed", shape("relaxed", "gun", 0.05, 0.3)))
+# An archer from the waist up; the legs are braced wide, a fighter's, and sink as the draw is held.
+ROOTED = Act("Male2_E9_BodyHookLeft", ((0.0, 14), (0.38, 25), (1.25, 29)), face=0, mirrored=True, settle=True)
+WINDUP_HELD = Act("79_86", ((0.0, 262), (0.38, 364), (1.13, 500), (1.25, 512)), face=("hand_l", 440), over=_boss_held, legs=ROOTED, hands=("relaxed", shape("relaxed", "gun", 0.05, 0.3)))
 
 
 def _sweep(p, d, hips, low, across, out):
@@ -256,14 +278,22 @@ GUARD_BOSS = Act("Male2_E15_BlockLeftMiddle", ((0.0, 19), (0.2, 27), (0.3, 28)),
 
 def _shudder(p, d, hips, s):
     j, k = wave(s / 0.6, 3), wave(s / 0.6, 4, 0.3)
-    torso(d, lean=-16 + 3 * j, twist=5 * j, head=0.6)
+    torso(d, lean=-15 + 3 * j, twist=5 * j, side=3 * k, head=0.6)
     look(d, pitch=-16 + 5 * k, roll=4 * j)
-    for side, out, t in (("l", 1, j), ("r", -1, -k)):
-        arm(p, d, side, way(-0.10, 0.90 * out, -0.18 + 0.09 * t), way(0.30, 0.75 * out, 0.45 + 0.12 * t), 1.0)
+    # Every muscle pulls at once: the arms strain out and down from the ribs, the hands clawed, no two parts in time.
+    for side, out, t, u in (("l", 1, j, k), ("r", -1, -k, j)):
+        arm(p, d, side, way(-0.32 + 0.05 * t, 0.62 * out, -0.68 + 0.05 * u), way(0.42 + 0.06 * u, 0.42 * out, -0.52 + 0.09 * t), 1.0)
     hips.z -= 0.05 + 0.008 * k
 
 
-TRANSITION = Loop("Male2_D10_Victory2", 86, 87, 0.6, blend=0.2, face=76, over=_shudder, hands=("gun", "gun"))
+def clawed(p, side, s):
+    p.hand(side, "relaxed")
+    for finger in A.FINGERS[1:]:
+        p.curl(finger, side, -10 + 5 * wave(s / 0.6, 3, 0.1), joints=(1,))
+        p.curl(finger, side, 16, joints=(2, 3))
+
+
+TRANSITION = Loop("Male2_D10_Victory2", 86, 87, 0.6, blend=0.2, face=76, over=_shudder, hands=(clawed, clawed))
 
 
 # ---- Being hit ----
@@ -274,8 +304,10 @@ def _reel(p, d, hips, s):
     look(d, pitch=-22 * head, turn=10 * head)
     hips.z -= 0.07 * chest
     hips.y += 0.05 * chest
-    for side, out in (("l", 1), ("r", -1)):
-        arm(p, d, side, way(-0.35, 0.85 * out, 0.05), way(0.25, 0.80 * out, 0.35), 0.75 * arms)
+    # The near arm is thrown up to ward the next one off; the other trails behind and catches the balance.
+    late = hit(max(0.0, s - 0.07) / 0.73, 0.6)
+    arm(p, d, "l", way(0.42, 0.72, -0.30), way(0.62, 0.10, 0.62), 0.8 * arms)
+    arm(p, d, "r", way(-0.52, -0.52, -0.62), way(0.05, -0.62, -0.52), 0.8 * late)
 
 
 def splay(shape_="relaxed", until=0.6):
@@ -287,7 +319,7 @@ def splay(shape_="relaxed", until=0.6):
 
 
 # Reeling back on its heels, catching itself: a man stopping from a run backwards.
-STAGGER = Act("Male1_C08_RunBackToStand", ((0.0, 62), (0.42, 78), (0.8, 90)), face=130, stay=0.12, over=_reel, hands=(splay(), splay()))
+STAGGER = Act("Male1_C08_RunBackToStand", ((0.0, 62), (0.42, 78), (0.8, 90)), face=130, stay=0.12, settle=True, over=_reel, hands=(splay(), splay()))
 
 
 def _flinch(p, d, hips, s):
@@ -297,19 +329,21 @@ def _flinch(p, d, hips, s):
     gun_up(p, d, s, weight=1 - 0.4 * x)
 
 
-HURT = Act("Male2_E2_JabRight", ((0.0, 24), (0.32, 27)), face=0, over=_flinch, hands=(splay(until=0.3), "gun"))
+HURT = Act("Male2_E2_JabRight", ((0.0, 24), (0.32, 27)), face=0, settle=True, over=_flinch, hands=(splay(until=0.3), "gun"))
 
 
 def _shot_back(p, d, hips, s):
     head, chest, fling = hit(s / 0.34, 0.3), hit(s / 0.42, 0.45), hit(max(0.0, s - 0.03) / 0.5, 0.6)
     torso(d, lean=-20 * chest, twist=14 * chest, head=0.5)
     look(d, pitch=-28 * head)
-    for side, out in (("l", 1), ("r", -1)):
-        arm(p, d, side, way(0.35, 0.80 * out, 0.10), way(0.80, 0.45 * out, 0.30), 0.75 * fling)
+    # Flung after the chest, one arm and then the other: never a mirror of itself.
+    late = hit(max(0.0, s - 0.08) / 0.5, 0.6)
+    arm(p, d, "l", way(0.40, 0.72, 0.10), way(0.80, 0.25, 0.42), 0.75 * fling)
+    arm(p, d, "r", way(0.12, -0.74, -0.34), way(0.72, -0.48, 0.05), 0.7 * late)
 
 
 # Shot off its feet: the legs go out from under it and the back meets the floor.
-DEATH = Act("90_18", ((0.0, 66), (0.12, 84), (0.46, 122), (0.60, 136), (0.8, 146)), face=58, over=_shot_back, hands=(splay(), splay()))
+DEATH = Act("90_18", ((0.0, 66), (0.12, 84), (0.46, 122), (0.60, 136), (0.8, 146)), face=58, settle=True, over=_shot_back, hands=(splay(), splay()))
 
 
 def _crumple(p, d, hips, s):
@@ -317,11 +351,16 @@ def _crumple(p, d, hips, s):
     fold = between(s, 0.20, 0.62)
     torso(d, lean=-22 * chest + 46 * fold, twist=-12 * chest, side=-10 * fold, head=0.8)
     look(d, pitch=-26 * head + 30 * fold)
-    hips.z -= 0.16 * between(s, 0.30, 0.66)
+    hips.z -= 0.08 * between(s, 0.30, 0.66)
+    # Nothing holds the arms any more: they hang from the shoulders and swing once as the body goes over.
+    swing = 0.35 * math.sin((s - 0.2) * 11) * between(s, 0.2, 0.35) * (1 - between(s, 0.5, 0.8))
+    for side, out, lag in (("l", 1, 0.0), ("r", -1, 0.05)):
+        w = between(s, 0.14 + lag, 0.42 + lag)
+        arm(p, d, side, way(0.25 + swing, 0.22 * out, -0.94), way(0.42 + 1.4 * swing, 0.02 * out, -0.88), 0.9 * w)
 
 
 # The knees go: rocked back by the shot, then straight down and over.
-DEATH_FOLD = Act("Male2_A7_Crouch", ((0.0, 165), (0.14, 190), (0.42, 270), (0.60, 330), (0.8, 380)), face=100, over=_crumple, hands=(splay(), splay()))
+DEATH_FOLD = Act("Male2_A7_Crouch", ((0.0, 165), (0.14, 190), (0.42, 270), (0.60, 330), (0.8, 380)), face=100, settle=True, over=_crumple, hands=(splay(), splay()))
 
 
 def _blown(p, d, hips, s):
@@ -332,7 +371,7 @@ def _blown(p, d, hips, s):
 
 
 # The Hand Cannon: lifted, thrown and laid out.
-DEATH_THROWN = Act("90_18", ((0.0, 72), (0.10, 100), (0.40, 128), (0.52, 138), (0.8, 150)), face=58, over=_blown, hands=(splay(), splay()))
+DEATH_THROWN = Act("90_18", ((0.0, 72), (0.10, 100), (0.40, 128), (0.52, 138), (0.8, 150)), face=58, settle=True, free=True, over=_blown, hands=(splay(), splay()))
 
 
 # ---- Everything else ----
@@ -359,7 +398,7 @@ def _parry(p, d, hips, s):
 
 
 DEFEND = Act("Male2_E15_BlockLeftMiddle", ((0.0, 20), (0.12, 26), (0.25, 28)), face=0, over=_block, hands=(shape("relaxed", "fist", 0.0, 0.1), "gun"))
-PARRY = Act("Male2_E15_BlockLeftMiddle", ((0.0, 23), (0.1, 27), (0.36, 33)), face=0, over=_parry, hands=("fist", "gun"))
+PARRY = Act("Male2_E15_BlockLeftMiddle", ((0.0, 23), (0.1, 27), (0.36, 33)), face=0, settle=True, over=_parry, hands=("fist", "gun"))
 
 
 def _blow(p, d, hips, s):
@@ -370,7 +409,7 @@ def _blow(p, d, hips, s):
     torso(d, lean=4 * up, head=0.5)
 
 
-RELOAD = Act("Male2_E2_JabRight", ((0.0, 5), (0.9, 14)), face=0, over=_blow, hands=("relaxed", "gun"))
+RELOAD = Act("Male2_E2_JabRight", ((0.0, 5), (0.9, 14)), face=0, settle=True, over=_blow, hands=("relaxed", "gun"))
 
 
 def _airborne(p, d, hips, s):
@@ -378,8 +417,8 @@ def _airborne(p, d, hips, s):
     hips.z = rest.z + 0.02  # the game lifts the body itself
 
 
-BOUNCE = Act("Male2_C19_RunToJumpToWalk", ((0.0, 13), (0.12, 16), (0.4, 25), (0.7, 29)), face=10, stay=0.0, over=_airborne, hands=("relaxed", "gun"))
-LAND = Act("Male2_C19_RunToJumpToWalk", ((0.0, 33), (0.10, 37), (0.42, 45)), face=40, stay=0.0, hands=("relaxed", "gun"))
+BOUNCE = Act("Male2_C19_RunToJumpToWalk", ((0.0, 13), (0.12, 16), (0.4, 25), (0.7, 29)), face=10, stay=0.0, gather=0.5, settle=True, free=True, over=_airborne, hands=("relaxed", "gun"))
+LAND = Act("Male2_C19_RunToJumpToWalk", ((0.0, 33), (0.10, 37), (0.42, 45)), face=40, stay=0.0, gather=0.85, settle=True, hands=("relaxed", "gun"))
 
 
 BODY = {

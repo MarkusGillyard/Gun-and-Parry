@@ -180,16 +180,16 @@ def pose(p, side, now):
 # ---- The poses everything starts from and comes back to ----
 
 GUN = key(0, (31.5, 14.5, -15.5), (26, -24, 76), "gun", 46)    # the Finger Gun, held ready
-LOOSE = key(0, (28.5, 13.5, -15.5), (22, -32, 55), {"relaxed": 0.85, "fist": 0.15}, 60)  # the other hand, half raised, loosely open
+LOOSE = key(0, (28.5, 13.5, -15.5), (22, -32, 55), {"relaxed": 0.8, "open": 0.2}, 60, index=-3)  # the other hand, half raised, loosely open
 CANNON = key(0, (32, 14, -15), (27, -23, 72), "gun", 48)   # Rage: both hands
 GUARD = key(0, (27, 6, -9), (74, -12, -62), "fist", 12)      # Defend: the forearm stands in the way
 
 
-def breathe(like, length=4.0, depth=0.5):
+def breathe(like, length=4.0, depth=0.85):
     """Never quite still: the chest lifts the arms, the hand settles after it, no two parts together."""
-    return Arm([but(0, like), but(0.27 * length, like, (0.1, 0.1, depth), (1.0, 0.2, 0.6), grip=1.5),
-                but(0.45 * length, like, (0.0, 0.15, 0.8 * depth), (0.3, 0.5, 1.0), grip=0.5),
-                but(0.76 * length, like, (-0.1, 0.0, -0.4 * depth), (-0.8, -0.2, -0.4), grip=-1.0)], True, length)
+    return Arm([but(0, like), but(0.27 * length, like, (0.15, 0.15, depth), (1.5, 0.4, 0.9), grip=2.2),
+                but(0.45 * length, like, (0.0, 0.25, 0.8 * depth), (0.4, 0.8, 1.5), grip=0.8),
+                but(0.76 * length, like, (-0.15, 0.0, -0.45 * depth), (-1.2, -0.3, -0.6), grip=-1.6)], True, length)
 
 
 def shot(like, back, up, lift, length, hammer=40):
@@ -236,8 +236,8 @@ RELOAD = Arm([
 DRY = Arm([but(0, GUN), but(0.03, GUN, (-0.3, 0, -0.2), (-1.5, 0, 0), hammer=42),
            but(0.12, GUN, (-0.1, 0, 0), (1, 0, 0), hammer=30), but(0.26, GUN)])
 
-RAISE = Arm([but(0, LOOSE), but(0.035, GUARD, (-7, 5, -6), (-24, -8, 50), {"relaxed": 0.6, "fist": 0.4}),
-             but(0.075, GUARD, (1.6, -0.8, 1.4), (5, -3, -6)), but(0.15, GUARD, (-0.5, 0.2, -0.4), (-1.5, 1, 1)), but(0.26, GUARD)])
+RAISE = Arm([but(0, LOOSE), but(0.035, GUARD, (-4.5, 4.4, -4.4), (-28, -10, 62), {"relaxed": 0.6, "fist": 0.4}, elbow=43),
+             but(0.08, GUARD, (1.4, -0.7, 1.2), (5, -3, -6), elbow=17), but(0.15, GUARD, (-0.5, 0.2, -0.4), (-1.5, 1, 1), elbow=11), but(0.26, GUARD)])
 # The gun is drawn in to the ribs while the other arm guards: the body closes up.
 COVER = Arm([but(0, GUN), but(0.09, GUN, (-14.5, 1.5, -2.2), (9, -7, 6), elbow=44),
              but(0.17, GUN, (-13.4, 1.2, -1.6), (7, -6, 5), elbow=43), but(0.26, GUN, (-13.7, 1.3, -1.8), (7.5, -6, 5), elbow=43)])
@@ -300,7 +300,7 @@ def drop(like, late):
 
 # name: (right arm, left arm). The game shows one arm of each: every clip has both, so it plays on either.
 CLIPS = {
-    "FPIdle": (breathe(GUN), breathe(LOOSE, 4.0, 0.8)),
+    "FPIdle": (breathe(GUN), breathe(LOOSE, 4.0, 1.1)),
     "FPRun": (run_gun(GUN), run_free()),
     "FPShoot": (shot(GUN, 3.8, 1.6, 12, 0.34), breathe(LOOSE)),
     "FPCannon": (shot(CANNON, 11.0, 8.5, 46, 0.62, 48), shot(CANNON, 11.0, 8.5, 46, 0.62, 48)),
@@ -313,7 +313,7 @@ CLIPS = {
     "FPLeap": (leap(GUN), leap(LOOSE)),
     "FPAir": (fall(GUN), fall(LOOSE)),
     "FPLand": (land(GUN), land(LOOSE)),
-    "FPRage": (breathe(CANNON), breathe(CANNON, 4.0, 0.7)),
+    "FPRage": (breathe(CANNON), breathe(CANNON, 4.0, 1.05)),
     "FPRageRun": (run_gun(CANNON), run_gun(CANNON)),
     "FPRageOn": (rage_on(GUN, 0.0), rage_on(LOOSE, 0.02)),
     "FPDraw": (draw(GUN, 0.0), draw(LOOSE, 0.05)),

@@ -926,3 +926,32 @@ row; every fight is a bot's. Pictures: `Docs/Evidence/Weight/`. Logs: `evidence/
 
 **Needs a person:** whether it feels heavy or only slow; whether the view's lean and dip are comfortable; whether heads
 that move more are still fair to aim at; whether the arms cover too much.
+
+## Smoother animation (2026-12-26, branch `weight`, not released)
+
+Markus: "polishing and improving all of the current animations so they look more realistic, smooth and natural".
+Editor build except the package row; every fight is a bot's. Before is `53a5366`. The same fight each time: wave 3, play
+bot, 24 s, cap 60. Picture: `Docs/Evidence/Motion/before_after.png`. Logs: `evidence/polish-20261226/` on the storage drive.
+
+| Check | How | Before | After |
+|---|---|---|---|
+| Feet that slide while travelling | `-GPMotion=` | Red Eyes 13%, Green Eyes 23%, the Boss 32% of the body's movement | 5%, 1%, 0% |
+| The same while setting off | the same | 82% | 4% |
+| Feet that slide in every other move | the same | 106 cm a second | 14 cm a second. Part of this was the Boss gliding while it shot |
+| How hard a Shadow's speed breaks when its clip changes | the same, new measure (`ChangeJolts`) | median 114 cm/s, 95th percentile 440 | 58 and 236 |
+| The same for the hands | the same | 9 and 145 | 8 and 35 |
+| Pops | wave 3, the Boss's wave, every direction, the player's actions in and out of Rage | 1 in wave 3; the others were not run | 0 in all five |
+| Soles under the floor, clips | `review_clips.py` | up to 15.5 cm (a death), 12.2 cm (the Boss's lunge) | at most 0.2 cm |
+| Sharpest jolt of a running clip | the same | 41.6 m/s in one frame (a knee) | 8.8 m/s |
+
+| Check | How | Result |
+|---|---|---|
+| Rules, engine tests | `Tools/ue.sh run_tests` | 471 checks, 0 failed; 14 of 14 pass. New: the blend's curves, the held feet, the jolt measure. |
+| Frame rate, 1920 x 1080 | wave 5, play bot, 24 s, cap 165 | 3,631 frames, slowest 6.08 ms; GPU median 4.30 ms, p99 5.57 ms. |
+| Frame rate, 3440 x 1440 | the same, 20 s | median 8.38 ms (about 119 frames a second), p99 10.01 ms, slowest 12.03 ms. |
+| Replay | play bot, 3 retries, 12 s apart | 7 waves compared, 0 differ. |
+| Colors | `check_colors.py` on `L_ColorProof`, and `--signals` with `-GPNatural` | 45 of 45, 0 off-palette pixels; 9 of 9. |
+
+In the run that goes every way the Boss travelled for only 0.3 s and slid 43% of it; two footfalls are too few to judge.
+
+**Needs a person:** whether it looks natural. The numbers say that nothing jumps, skates or sinks, not that it is good.

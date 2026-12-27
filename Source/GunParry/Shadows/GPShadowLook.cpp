@@ -11,7 +11,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
-#include "GameFramework/Actor.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GPCollision.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -51,26 +52,26 @@ namespace
 	static_assert(UE_ARRAY_COUNT(LookClipNames) == static_cast<int32>(EGPClip::Count), "one name per clip");
 
 	/**
-	 * How long each clip takes to blend in. Strikes and reactions come in within a few frames (a
-	 * lunge has to read as sudden, and the wind-ups are timed to the strike); the calm states blend
-	 * slowly so the body flows between them.
+	 * How long each clip takes to shake off the motion before it. Strikes and reactions do within a few frames
+	 * (a lunge has to read as sudden, and the wind-ups are timed to the strike); the calm states take their time,
+	 * so the body flows between them. The momentum itself carries over in all of them (GPCore/GPBlend.h).
 	 */
 	float LookBlendIn(EGPClip Clip)
 	{
 		switch (Clip)
 		{
-		case EGPClip::LungeRed: case EGPClip::LungeBoss: case EGPClip::SweepBoss: case EGPClip::Shoot: case EGPClip::Parry: return 0.04f;
-		case EGPClip::Hurt: case EGPClip::Stagger: case EGPClip::Death: case EGPClip::DeathFold: case EGPClip::DeathThrown: case EGPClip::Defend: case EGPClip::Land: case EGPClip::GuardBoss: return 0.06f;
-		case EGPClip::Point: case EGPClip::ShootBoss: return 0.08f;
+		case EGPClip::LungeRed: case EGPClip::LungeBoss: case EGPClip::SweepBoss: case EGPClip::Shoot: case EGPClip::Parry: return 0.09f;
+		case EGPClip::Hurt: case EGPClip::Stagger: case EGPClip::Death: case EGPClip::DeathFold: case EGPClip::DeathThrown: case EGPClip::Defend: case EGPClip::Land: case EGPClip::GuardBoss: return 0.13f;
+		case EGPClip::Point: case EGPClip::ShootBoss: return 0.14f;
 		case EGPClip::WindUpRed: case EGPClip::WindUpGreen: case EGPClip::WindUpBoss: case EGPClip::WindUpBossTwin:
 		case EGPClip::WindUpBossLunge: case EGPClip::WindUpBossHeld: case EGPClip::WindUpBossSweep:
-		case EGPClip::Transition: return 0.1f;
-		case EGPClip::Reload: case EGPClip::Bounce: return 0.12f;
+		case EGPClip::Transition: return 0.2f;
+		case EGPClip::Reload: case EGPClip::Bounce: return 0.22f;
 		case EGPClip::Run: case EGPClip::StrafeLeft: case EGPClip::StrafeRight: case EGPClip::Backpedal:
 		case EGPClip::RunShoot: case EGPClip::StrafeLeftShoot: case EGPClip::StrafeRightShoot: case EGPClip::BackpedalShoot:
-		case EGPClip::LongRun: case EGPClip::LongBack: case EGPClip::LongLeft: case EGPClip::LongRight: return 0.18f;
-		case EGPClip::Idle: case EGPClip::IdleBoss: return 0.25f;
-		default: return 0.1f;
+		case EGPClip::LongRun: case EGPClip::LongBack: case EGPClip::LongLeft: case EGPClip::LongRight: return 0.28f;
+		case EGPClip::Idle: case EGPClip::IdleBoss: return 0.38f;
+		default: return 0.2f;
 		}
 	}
 
@@ -106,7 +107,7 @@ FGPShadowLook FGPShadowLook::Create(AActor* Owner, USceneComponent* Parent, cons
 	Look.Body->SetSkeletalMesh(BodyMesh.Object);
 	Look.Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Look.Body->SetGenerateOverlapEvents(false);
-	// A native anim instance that crossfades clips (no Animation Blueprint asset needed).
+	// A native anim instance that plays the clips (no Animation Blueprint asset needed).
 	Look.Body->SetAnimationMode(EAnimationMode::AnimationBlueprint);
 	Look.Body->SetAnimInstanceClass(UGPShadowAnimInstance::StaticClass());
 	// Shadows off screen still keep their pose (the head collider follows the head bone).
@@ -194,6 +195,12 @@ void FGPShadowLook::Setup(GP::EPaletteColor LeftEye, GP::EPaletteColor RightEye,
 	bHasCrack = bCrack;
 	Crack->SetVisibility(bCrack);
 	Restart(EGPClip::Idle, true);
+	// The pose goes on last: a planted foot is held against where the body has got to this frame.
+	Body->AddTickPrerequisiteActor(Body->GetOwner());
+	if (const ACharacter* Character = Cast<ACharacter>(Body->GetOwner()))
+	{
+		Body->AddTickPrerequisiteComponent(Character->GetCharacterMovement());
+	}
 }
 
 void FGPShadowLook::Play(EGPClip Clip, bool bLoop, float Rate, float StartPhase)
@@ -252,13 +259,12 @@ void FGPShadowLook::Restart(EGPClip Clip, bool bLoop, float Rate, float StartPha
 	{
 		return;
 	}
-	// The first clip ever snaps in (nothing to blend from); a restart of the same clip blends from
-	// its own end pose quickly.
-	float Blend = Current == EGPClip::Count ? 0.f : Clip == Current ? 0.05f : LookBlendIn(Clip);
+	// The first clip ever snaps in (nothing came before it); a restart of the same clip takes over quickly.
+	float Blend = Current == EGPClip::Count ? 0.f : Clip == Current ? 0.1f : LookBlendIn(Clip);
 	// Setting off: a standing pose carried along by a moving body slides, so get into the stride fast.
 	if (IsTravel(Clip) && !IsTravel(Current) && Current != EGPClip::Count)
 	{
-		Blend = 0.1f;
+		Blend = 0.2f;
 	}
 	Current = Clip;
 	bCurrentLoops = bLoop;
@@ -323,12 +329,11 @@ void FGPShadowLook::SetPose(float InLean, float InTwist, float Lower, float Dt)
 		Posture.SpineLean = static_cast<float>(Lean.Value) + L * 0.7f;
 		Posture.BodyTurn = T;
 		Posture.Sink = static_cast<float>(Momentum.Drop());
-		Posture.HipTurn = static_cast<float>(Feet.Hips());
-		for (int32 Side = 0; Side < 2; ++Side)
-		{
-			Posture.FootTurn[Side] = static_cast<float>(Feet.Turned[Side]);
-			Posture.FootRaise[Side] = static_cast<float>(Feet.Raised(Side));
-		}
+		Posture.bFeet = bFeet;
+		Posture.bPlant = bPlanted;
+		Posture.Upright = FRotator(0.f, -90.f + T, 0.f).Quaternion();
+		Posture.LookAt = LookTarget;
+		Posture.LookWeight = static_cast<float>(LookWeight.Value);
 		Anim->SetPosture(Posture);
 	}
 	// It tips about its feet, the way it is thrown or the way it is setting off (the actor faces +X; the mesh +Y).
@@ -338,14 +343,28 @@ void FGPShadowLook::SetPose(float InLean, float InTwist, float Lower, float Dt)
 	Body->SetRelativeRotation(Tipped * FRotator(0.f, -90.f + T, 0.f).Quaternion());
 }
 
-void FGPShadowLook::Carry(const FVector& Velocity, float Yaw, bool bOnFeet, float Dt, float Scale)
+void FGPShadowLook::Carry(const FVector& Velocity, bool bOnFeet, bool bPlant, float Dt, float Scale)
 {
-	const double Turn = bHaveYaw ? GP::Gait::Wrap(Yaw - LastYaw) : 0.0;
-	LastYaw = Yaw;
-	bHaveYaw = true;
 	const double Size = FMath::Max(0.1f, Scale);
 	Momentum.Step(Velocity.X / Size, Velocity.Y / Size, bOnFeet ? 1.0 : 0.25, Dt);
-	Feet.Step(Turn, bOnFeet && Velocity.Size2D() < 60.f, Dt);
+	bPlanted = bPlant;
+}
+
+void FGPShadowLook::LookAt(const FVector& Target, float Weight, float Dt)
+{
+	LookTarget = Target;
+	LookWeight.Step(Weight, Dt, 2.2, 1.0);
+	LookWeight.Value = FMath::Clamp(LookWeight.Value, 0.0, 1.0);
+}
+
+void FGPShadowLook::Forget()
+{
+	Momentum.Reset();
+	LookWeight.Reset();
+	if (UGPShadowAnimInstance* Anim = Body ? Cast<UGPShadowAnimInstance>(Body->GetAnimInstance()) : nullptr)
+	{
+		Anim->Forget();
+	}
 }
 
 void FGPShadowLook::Give(float Centimetres)

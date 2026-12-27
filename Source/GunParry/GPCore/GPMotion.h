@@ -127,6 +127,48 @@ namespace GP::Motion
 		return Speeds[At];
 	}
 
+	/**
+	 * How hard a point's motion breaks as one clip gives way to another: the biggest change of velocity from one
+	 * frame to the next, cm/s, over the first two frames of each new Tag. A body keeps its momentum, so this
+	 * should be small; intended kicks are left out.
+	 */
+	inline std::vector<double> ChangeJolts(const std::vector<FSample>& Track, const FParams& P = FParams())
+	{
+		std::vector<double> Out;
+		for (size_t I = 2; I + 1 < Track.size(); ++I)
+		{
+			if (Track[I].Tag == Track[I - 1].Tag)
+			{
+				continue;
+			}
+			double Most = -1.0;
+			for (size_t K = I; K <= I + 1; ++K)
+			{
+				const FSample& A = Track[K - 2];
+				const FSample& B = Track[K - 1];
+				const FSample& C = Track[K];
+				if (A.bImpulse || B.bImpulse || C.bImpulse)
+				{
+					Most = -1.0;
+					break;
+				}
+				if (B.Dt < P.MinDt || C.Dt < P.MinDt)
+				{
+					continue;
+				}
+				const double X = (C.X - B.X) / C.Dt - (B.X - A.X) / B.Dt;
+				const double Y = (C.Y - B.Y) / C.Dt - (B.Y - A.Y) / B.Dt;
+				const double Z = (C.Z - B.Z) / C.Dt - (B.Z - A.Z) / B.Dt;
+				Most = std::max(Most, std::sqrt(X * X + Y * Y + Z * Z));
+			}
+			if (Most >= 0.0)
+			{
+				Out.push_back(Most);
+			}
+		}
+		return Out;
+	}
+
 	/** One frame of a foot while its body travels: where it is over the floor, and its height. */
 	struct FFootSample
 	{

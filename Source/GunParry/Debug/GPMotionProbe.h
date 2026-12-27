@@ -55,6 +55,8 @@ private:
 		FTrack Hand;
 		// The feet while the body travels, one list per foot; a pause in the travel breaks them.
 		std::vector<GP::Motion::FFootSample> Feet[2];
+		std::vector<GP::Motion::FFootSample> ActFeet[2]; // the same while it stands, strikes, reels or guards
+		bool bActing = false;
 		bool bTravelling = false;
 		int32 TravelClip = -1;
 		double ClipTime = 0.0; // how long that clip has been on top
@@ -106,5 +108,8 @@ private:
 	GP::Motion::FFootSlide Slides[3]; // by EGPShadowKind
 	double TravelTime[3] = {0.0, 0.0, 0.0};
 	std::map<int, GP::Motion::FFootSlide> SlidesByClip; // or -1: setting off, -2: changing way
+	std::map<int, GP::Motion::FFootSlide> ActSlides; // the feet in every clip that does not travel
+	TArray<double> ShadowJolts; // how hard motion breaks at a change of clip, cm/s
+	TArray<double> HandJolts;
 	double HandSpeedP95 = 0.0;
 };
