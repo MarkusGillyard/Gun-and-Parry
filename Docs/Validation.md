@@ -941,7 +941,7 @@ bot, 24 s, cap 60. Picture: `Docs/Evidence/Motion/before_after.png`. Logs: `evid
 | How hard a Shadow's speed breaks when its clip changes | the same, new measure (`ChangeJolts`) | median 114 cm/s, 95th percentile 440 | 58 and 236 |
 | The same for the hands | the same | 9 and 145 | 8 and 35 |
 | Pops | wave 3, the Boss's wave, every direction, the player's actions in and out of Rage | 1 in wave 3; the others were not run | 0 in all five |
-| Soles under the floor, clips | `review_clips.py` | up to 15.5 cm (a death), 12.2 cm (the Boss's lunge) | at most 0.2 cm |
+| Soles under the floor, clips | `review_clips.py` | up to 15.5 cm (a death), 12.2 cm (the Boss's lunge) | at most 1.3 cm (the Boss winding up its lunge; 6.8 before), all others 0.2 or less |
 | Sharpest jolt of a running clip | the same | 41.6 m/s in one frame (a knee) | 8.8 m/s |
 
 | Check | How | Result |

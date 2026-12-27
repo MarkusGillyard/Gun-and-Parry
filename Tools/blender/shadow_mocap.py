@@ -622,6 +622,7 @@ class Then:
             p.q, p.loc = {}, {}
             self.first.pose(p, min(seconds, self.first.seconds))
             blend(p, q, loc, x)
+            ground(p)
 
 
 class Parts:
@@ -646,6 +647,23 @@ def blend(p, q, loc, x):
         a, b = p.q.get(k, Quaternion()), q.get(k, Quaternion())
         p.q[k] = a.slerp(b if a.dot(b) >= 0 else -b, x)
     p.loc["pelvis"] = p.loc["pelvis"].lerp(loc, x)
+
+
+def ground(p):
+    """Puts the feet of a finished pose back on the floor: halfway between two good poses is not always one."""
+    bones, d = p.rig.data.bones, {}
+    chains = [["pelvis"]] + [[k + "_" + s for k in ("thigh", "calf", "foot", "ball")] for s in SIDES]
+    for name in sum(chains, []):
+        rest, parent = bones[name].matrix_local.to_quaternion(), bones[name].parent
+        above = d.get(parent.name, Quaternion()) if parent else Quaternion()
+        d[name] = above @ rest @ p.q.get(name, Quaternion()) @ rest.inverted()
+    hips = bones["pelvis"].head_local + p.loc["pelvis"]
+    for s in SIDES:
+        ankle = joint(bones, d, hips, "foot_" + s)
+        goal = stand(bones, d, s, ankle, False)
+        if (goal - ankle).length > 1e-5:
+            reach(bones, d, hips, "thigh_" + s, "calf_" + s, "foot_" + s, goal)
+    lay(p, d, hips)
 
 
 # ---- Pushing a performance further (in the character's space: used from `over`) ----

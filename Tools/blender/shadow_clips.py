@@ -390,7 +390,7 @@ def _block(p, d, hips, s):
 
 def _parry(p, d, hips, s):
     # The forearm whips outward across the body, and the shoulders go with it.
-    x = back(s / 0.09, 1.8) if s < 0.09 else 1.0
+    x = back(ease(s / 0.12), 1.8)
     home = 1 - between(s, 0.16, 0.36)
     arm(p, d, "l", way(0.92, mix(-0.35, 0.40, x), 0.05), way(0.45, mix(-0.75, 0.55, x), 0.70), home)
     torso(d, twist=mix(-16, 22, x) * home, lean=6 * home, head=0.0)
