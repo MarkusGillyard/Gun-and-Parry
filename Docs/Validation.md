@@ -677,7 +677,7 @@ What still separates it from a big-budget game, in order:
 3. **The music** is composed for the game but played by a small General MIDI soundfont. Better
    sampled instruments would be heard at once. (Done in 0.14.0, below.)
 4. **The animation** is keyframed in code. It is clean now, but a hand animator or motion capture
-   would give it more weight and character.
+   would give it more weight and character. (Made from recorded performances since 2026-12-26, below.)
 5. **Scale:** one arena and three kinds of enemy. That is the game's chosen size, not a fault.
 
 Release: `GunParry-0.13.0-linux-x86_64` from `813fe92`, folder
@@ -904,3 +904,58 @@ Editor build except the package row; every fight is a bot's. Pictures: `Docs/Evi
 Not photographed: the Boss from close by (it wears the same body and skin) and Green Eyes from close by.
 
 **Needs a person:** whether the Shadows are black enough and never lost in a dark corner, and whether the azure veins read as well in a fight as the blue arm did.
+
+## Weight (2026-12-26, branch `weight`, not released)
+
+Markus, after playing: the character felt like "a floating gun with no real weight". Editor build except the package
+row; every fight is a bot's. Pictures: `Docs/Evidence/Weight/`. Logs: `evidence/weight-20261226/` on the storage drive.
+
+| Check | How | Result |
+|---|---|---|
+| Rules, engine tests | `Tools/ue.sh run_tests` | 456 checks, 0 failed; 14 of 14 pass. New: the body's lean, sink and foot planting (`GPBody.h`), and that every arm clip and body mesh exists. |
+| The clips | `build_shadow.py` | Every travelling clip plants its feet at exactly the speed the game moves at (650, 440, 600 and 950 cm/s), straying 0. |
+| Clips as the game stores them | source against compressed, 58 clips, every frame, seven joints | Before: up to 1.09 cm off, in 1 cm steps. After: at most 0.01 cm. |
+| Pops | `-GPMotion=`: wave 3 (25 s), the Boss's wave (25 s), the player's actions in Rage (18 s) and out of it (18 s) | 0 for hands and Shadows in all four. The free hand's shape changed after the first three. The first tries had 4 to 9, and led to the row above. |
+| Sliding feet | the same | Red Eyes 13 to 14%, Green Eyes 21 to 26%, the Boss 32 to 53% (it travelled under 2 s). In a run 7 to 9%; setting off is still about 100% for its first 0.2 s. |
+| Frame rate, 1920 x 1080 | wave 5, play bot, 24 s, cap 165 | 3,631 frames, slowest 6.08 ms; GPU median 4.36 ms, p99 5.67 ms (4.29 and 5.92 before). |
+| Frame rate, 3440 x 1440 | the same, 20 s | median 8.74 ms (about 114 frames a second), p99 10.03 ms, slowest 12.03 ms. |
+| Replay | play bot, 3 retries, 15 s apart | 7 waves compared, 0 differ. |
+| Colors | `check_colors.py` on `L_ColorProof`, and `--signals` with `-GPNatural` | 45 of 45, 0 off-palette pixels; 9 of 9. |
+| Sources | `get_mocap.py` into an empty folder | 6 files, 14.0 MB, every checksum matches. |
+| Shipping package | `package_linux Shipping` from `f9bb269`, 300 MB unpacked; two fights (wave 5 for 26 s; two retries for 47 s), empty home folder, cap 120. The window came up at 888 x 500, not the 1920 x 1080 asked for, so its GPU time is not comparable | Exit 0 both times. 2,872 frames, median 8.33 ms, p99 8.47 ms, one over 50 ms (64 ms; a screenshot was saved in this run). Replay: 4 waves compared, 0 differ. |
+
+**Needs a person:** whether it feels heavy or only slow; whether the view's lean and dip are comfortable; whether heads
+that move more are still fair to aim at; whether the arms cover too much.
+
+## Smoother animation (2026-12-26, branch `weight`, not released)
+
+Markus: "polishing and improving all of the current animations so they look more realistic, smooth and natural".
+Editor build except the package row; every fight is a bot's. Before is `53a5366`. The same fight each time: wave 3, play
+bot, 24 s, cap 60. Picture: `Docs/Evidence/Motion/before_after.png`. Logs: `evidence/polish-20261226/` on the storage drive.
+
+| Check | How | Before | After |
+|---|---|---|---|
+| Feet that slide while travelling | `-GPMotion=` | Red Eyes 13%, Green Eyes 23%, the Boss 32% of the body's movement | 5%, 1%, 0% |
+| The same while setting off | the same | 82% | 4% |
+| Feet that slide in every other move | the same | 106 cm a second | 14 cm a second. Part of this was the Boss gliding while it shot |
+| How hard a Shadow's speed breaks when its clip changes | the same, new measure (`ChangeJolts`) | median 114 cm/s, 95th percentile 440 | 58 and 236 |
+| The same for the hands | the same | 9 and 145 | 8 and 35 |
+| Pops | wave 3, the Boss's wave, every direction, the player's actions in and out of Rage | 1 in wave 3; the others were not run | 0 in all five |
+| Soles under the floor, clips | `review_clips.py` | up to 15.5 cm (a death), 12.2 cm (the Boss's lunge) | at most 1.3 cm (the Boss winding up its lunge; 6.8 before), all others 0.2 or less |
+| Sharpest jolt of a running clip | the same | 41.6 m/s in one frame (a knee) | 8.8 m/s |
+
+| Check | How | Result |
+|---|---|---|
+| Rules, engine tests | `Tools/ue.sh run_tests` | 471 checks, 0 failed; 14 of 14 pass. New: the blend's curves, the held feet, the jolt measure. |
+| Frame rate, 1920 x 1080 | wave 5, play bot, 24 s, cap 165 | 3,631 frames, slowest 6.08 ms; GPU median 4.30 ms, p99 5.57 ms. |
+| Frame rate, 3440 x 1440 | the same, 20 s | median 8.38 ms (about 119 frames a second), p99 10.01 ms, slowest 12.03 ms. |
+| Replay | play bot, 3 retries, 12 s apart | 7 waves compared, 0 differ. |
+| Colors | `check_colors.py` on `L_ColorProof`, and `--signals` with `-GPNatural` | 45 of 45, 0 off-palette pixels; 9 of 9. |
+| Shipping package | `package_linux Shipping` from `d601218`, 300 MB unpacked; two offscreen fights at 1920 x 1080 (wave 5 for 26 s; two retries in 38 s), empty home folder, cap 120 | Exit 0 both times. 2,879 frames, median 8.33 ms, p99 8.47 ms, slowest 11.10 ms; no frame over 50 ms in either. Memory 1,638 and 1,708 MB at most. Replay: 4 waves compared, 0 differ. |
+
+Frame rate, replay and colors were measured one commit before the package; only the Boss's lunge wind-up and the hidden
+body's parry clip changed after. The Boss's fight was checked again for motion.
+
+In the run that goes every way the Boss travelled for only 0.3 s and slid 43% of it; two footfalls are too few to judge.
+
+**Needs a person:** whether it looks natural. The numbers say that nothing jumps, skates or sinks, not that it is good.

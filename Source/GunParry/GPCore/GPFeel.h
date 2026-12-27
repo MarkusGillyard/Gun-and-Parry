@@ -3,7 +3,7 @@
 #pragma once
 
 // Engine-free math for how the game feels in the hand: springs for the first-person arms and the
-// camera, the footstep rhythm, and the shape of the reload. Tested by Tests/Core.
+// camera, and the footstep rhythm. Tested by Tests/Core.
 //
 // Why springs: a pose that jumps straight to its target reads as robotic. A spring gets there
 // fast, carries a little momentum and settles, which is how arms and heads really move. Every
@@ -88,30 +88,6 @@ namespace GP::Feel
 	{
 		X = std::clamp(X, 0.0, 1.0);
 		return X * X * (3.0 - 2.0 * X);
-	}
-
-	/**
-	 * The reload's shape over its time (0..1): the hand comes up to the face quickly, holds while
-	 * the Shadow blows on the fingertip, and drops back in time for the next shot.
-	 */
-	inline double ReloadLift(double T)
-	{
-		if (T <= 0.0 || T >= 1.0)
-		{
-			return 0.0;
-		}
-		return Ease(T / 0.3) * Ease((1.0 - T) / 0.25);
-	}
-
-	/** The breath at the fingertip in the middle of the reload: a small shake, 0 outside it. */
-	inline double ReloadBlow(double T)
-	{
-		if (T < 0.4 || T > 0.7)
-		{
-			return 0.0;
-		}
-		const double U = (T - 0.4) / 0.3;
-		return std::sin(U * Pi) * std::sin(U * 6.0 * Pi);
 	}
 
 	/**

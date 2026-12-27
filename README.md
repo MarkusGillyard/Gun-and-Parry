@@ -89,6 +89,7 @@ python3 -I Tools/art/get_cc0.py                                  # the hall's CC
 Tools/blender/make_undercroft.sh 64                              # shape, light and check the hall (2 min), then lay it:
 Tools/ue.sh editor_py Tools/editor/build_undercroft.py textures materials meshes level
 Tools/ue.sh editor_py Tools/editor/build_skin.py                 # the hall's light on the Shadows, their skin, their shade
+python3 -I Tools/art/get_mocap.py                                # the performances behind the clips, once
 Tools/blender/run_blender.sh Tools/blender/build_shadow.py       # the Shadow and its clips, then:
 Tools/ue.sh editor_py Tools/editor/import_shadow.py
 Tools/blender/run_blender.sh Tools/blender/build_shots.py        # the Shadows' shots, then:
