@@ -951,6 +951,10 @@ bot, 24 s, cap 60. Picture: `Docs/Evidence/Motion/before_after.png`. Logs: `evid
 | Frame rate, 3440 x 1440 | the same, 20 s | median 8.38 ms (about 119 frames a second), p99 10.01 ms, slowest 12.03 ms. |
 | Replay | play bot, 3 retries, 12 s apart | 7 waves compared, 0 differ. |
 | Colors | `check_colors.py` on `L_ColorProof`, and `--signals` with `-GPNatural` | 45 of 45, 0 off-palette pixels; 9 of 9. |
+| Shipping package | `package_linux Shipping` from `d601218`, 300 MB unpacked; two offscreen fights at 1920 x 1080 (wave 5 for 26 s; two retries in 38 s), empty home folder, cap 120 | Exit 0 both times. 2,879 frames, median 8.33 ms, p99 8.47 ms, slowest 11.10 ms; no frame over 50 ms in either. Memory 1,638 and 1,708 MB at most. Replay: 4 waves compared, 0 differ. |
+
+Frame rate, replay and colors were measured one commit before the package; only the Boss's lunge wind-up and the hidden
+body's parry clip changed after. The Boss's fight was checked again for motion.
 
 In the run that goes every way the Boss travelled for only 0.3 s and slid 43% of it; two footfalls are too few to judge.
 
